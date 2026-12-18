@@ -1,0 +1,152 @@
+using System.Text.Json;
+using System.Threading;
+using System.Windows;
+
+namespace Sidebar;
+
+/// <summary>
+/// Runs in the background with no window of its own. Opens the panel on Ctrl+Alt+P or Xbox + Y,
+/// keeps track of the game in the foreground and applies its profile to the engines.
+/// </summary>
+public sealed class App : Application
+{
+    [STAThread]
+    public static void Main()
+    {
+        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Run();
+    }
+
+    private const string MutexName = @"Local\Sidebar.SingleInstance";
+    private const string OpenEventName = @"Local\Sidebar.Open";
+
+    private Mutex? _single;
+    private EventWaitHandle? _openSignal;
+    private RegisteredWaitHandle? _openWait;
+    private PanelWindow? _panel;
+    private HotkeyService? _hotkey;
+    private ControllerService? _controller;
+    private GameTracker? _games;
+    private readonly ProfileStore _profiles = new();
+    private readonly EngineHost _engines = new();
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // A second start just opens the panel of the running instance.
+        _single = new Mutex(true, MutexName, out var first);
+        if (!first)
+        {
+            try { EventWaitHandle.OpenExisting(OpenEventName).Set(); } catch { }
+            Shutdown();
+            return;
+        }
+        _openSignal = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName);
+        _openWait = ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.Invoke(() => OpenPanel()), null, -1, false);
+
+        DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
+        Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started");
+
+        _games = new GameTracker();
+        _games.Changed += game =>
+        {
+            Log.Info($"Game: {game?.Exe ?? "none"}");
+            ApplyCurrent();
+            PushState();
+        };
+
+        _panel = new PanelWindow();
+        _panel.MessageReceived += OnUiMessage;
+        await _panel.InitializeAsync();
+
+        _hotkey = new HotkeyService();
+        _hotkey.Pressed += TogglePanel;
+
+        _controller = new ControllerService();
+        _panel.OpenChanged += open => _controller.PanelOpen = open;
+        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
+        _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
+
+        ApplyCurrent();
+    }
+
+    private void TogglePanel()
+    {
+        if (_panel is null) return;
+        if (_panel.IsOpen) ClosePanel();
+        else OpenPanel();
+    }
+
+    private void OpenPanel()
+    {
+        if (_panel is null || _panel.IsOpen) return;
+        _games?.ForgetIfClosed();
+        PushState();
+        _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
+    }
+
+    private void ClosePanel()
+    {
+        _panel?.Close(returnFocus: true);
+    }
+
+    private void OnUiMessage(JsonElement msg)
+    {
+        var type = msg.TryGetProperty("type", out var t) ? t.GetString() : null;
+        var exe = _games?.Current?.Exe;
+        switch (type)
+        {
+            case "ready":
+                PushState();
+                break;
+            case "close":
+                ClosePanel();
+                break;
+            case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
+                if (_profiles.TrySet(exe, k.GetString() ?? "", v)) ApplyCurrent();
+                PushState();
+                break;
+            case "perGame" when exe is not null && msg.TryGetProperty("value", out var on):
+                _profiles.SetPerGame(exe, on.ValueKind == JsonValueKind.True);
+                ApplyCurrent();
+                PushState();
+                break;
+            case "quit":
+                Quit();
+                break;
+        }
+    }
+
+    private void ApplyCurrent()
+    {
+        var game = _games?.Current;
+        _engines.Apply(game, _profiles.Effective(game?.Exe));
+    }
+
+    private void PushState()
+    {
+        var game = _games?.Current;
+        _panel?.Send(new
+        {
+            type = "state",
+            game = game is null ? null : new { name = game.Name, exe = game.Exe },
+            perGame = _profiles.UsesPerGame(game?.Exe),
+            settings = _profiles.Effective(game?.Exe),
+            hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
+            version = typeof(App).Assembly.GetName().Version?.ToString(3),
+        });
+    }
+
+    private void Quit()
+    {
+        Log.Info("Quit from the panel");
+        _openWait?.Unregister(null);
+        _controller?.Dispose();
+        _hotkey?.Dispose();
+        _games?.Dispose();
+        _panel?.Shutdown();
+        _single?.ReleaseMutex();
+        Shutdown();
+    }
+}

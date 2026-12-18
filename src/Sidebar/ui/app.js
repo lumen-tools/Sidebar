@@ -1,0 +1,216 @@
+// Sidebar UI. Renders the pages, handles mouse, keyboard and controller navigation,
+// and talks to the app through window.chrome.webview messages.
+"use strict";
+
+const host = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+const send = (msg) => { if (host) host.postMessage(msg); else console.log("send", msg); };
+
+let state = {
+  game: null,
+  perGame: false,
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false },
+  hotkey: "Ctrl + Alt + P",
+  version: "",
+};
+let page = "quick";
+let focusIndex = 0;
+
+const pages = ["quick", "settings"];
+
+// Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
+function quickRows() {
+  const s = state.settings;
+  return [
+    { heading: "Game" },
+    { kind: "switch", id: "perGame", label: "Per-game profile",
+      sub: state.game ? "Settings apply to this game only" : "Open the panel over a game to use this",
+      value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
+    { heading: "Performance" },
+    { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
+      options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
+    { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit,
+      options: [["30", "30"], ["40", "40"], ["60", "60"], ["off", "Off"]] },
+    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen,
+      options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"]] },
+    { heading: "Audio and video" },
+    { kind: "switch", id: "surround", label: "Surround", value: s.surround,
+      sub: s.surroundMode === "headphones" ? "Headphones · virtual 7.1" : "Speakers · 7.1 via ASIO" },
+    { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
+      options: [["headphones", "Headphones"], ["speakers", "Speakers"]] },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: "Engine not connected yet" },
+  ];
+}
+
+function settingsRows() {
+  return [
+    { heading: "Open the panel" },
+    { kind: "info", label: "Keyboard", sub: state.hotkey },
+    { kind: "info", label: "Controller", sub: "Xbox + Y" },
+    { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
+    { heading: "About" },
+    { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
+    { kind: "note", text: "Milestone 1: the panel stores your settings per game. The engines (overlay, FPS limit, frame gen, surround, shader) are not connected yet." },
+    { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
+  ];
+}
+
+function rowsFor(p) { return p === "quick" ? quickRows() : settingsRows(); }
+
+// ---------- rendering ----------
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text; // always textContent: game names come from other programs
+  return e;
+}
+
+function render() {
+  document.getElementById("gameName").textContent = state.game ? state.game.name : "Desktop";
+  document.getElementById("gameSub").textContent = state.game
+    ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
+    : "No game detected";
+
+  for (const p of pages) {
+    document.getElementById("page-" + p).hidden = p !== page;
+    document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page);
+  }
+
+  const container = document.getElementById("page-" + page);
+  container.replaceChildren();
+  const focusables = [];
+
+  for (const row of rowsFor(page)) {
+    if (row.heading) { container.append(el("div", "heading", row.heading)); continue; }
+    if (row.kind === "note") { container.append(el("p", "note", row.text)); continue; }
+
+    const r = el("div", "row" + (row.disabled ? " disabled" : ""));
+    const left = el("div");
+    left.append(el("div", "row-label", row.label));
+    if (row.sub) left.append(el("div", "row-sub", row.sub));
+    r.append(left);
+
+    if (row.kind === "seg") {
+      const seg = el("div", "seg");
+      for (const [value, label] of row.options) {
+        const b = el("button", value === row.value ? "on" : "", label);
+        b.type = "button";
+        b.setAttribute("aria-pressed", value === row.value ? "true" : "false");
+        b.addEventListener("click", () => setValue(row, value));
+        seg.append(b);
+      }
+      r.append(seg);
+    } else if (row.kind === "switch") {
+      const sw = el("button", "switch" + (row.value ? " on" : ""));
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", row.value ? "true" : "false");
+      sw.setAttribute("aria-label", row.label);
+      sw.disabled = !!row.disabled;
+      sw.addEventListener("click", () => activate(row));
+      r.append(sw);
+    } else if (row.kind === "action") {
+      const b = el("button", "action" + (row.danger ? " danger" : ""), row.label);
+      b.type = "button";
+      b.addEventListener("click", () => activate(row));
+      r.replaceChildren(b);
+    }
+
+    if (row.kind !== "info") {
+      r.addEventListener("mouseenter", () => { focusIndex = focusables.indexOf(row); paintFocus(); });
+      row.element = r;
+      focusables.push(row);
+    }
+    container.append(r);
+  }
+
+  current = focusables;
+  focusIndex = Math.min(focusIndex, Math.max(0, focusables.length - 1));
+  paintFocus();
+}
+
+let current = [];
+
+function paintFocus() {
+  current.forEach((row, i) => row.element.classList.toggle("focus", i === focusIndex));
+  const f = current[focusIndex];
+  if (f) f.element.scrollIntoView({ block: "nearest" });
+}
+
+// ---------- actions ----------
+
+function setValue(row, value) {
+  if (row.disabled) return;
+  if (row.set) { row.set(value); return; }
+  state.settings[row.id] = value; // optimistic, the app answers with the stored state
+  send({ type: "set", key: row.id, value });
+  render();
+}
+
+function activate(row) {
+  if (!row || row.disabled) return;
+  if (row.kind === "switch") setValue(row, !row.value);
+  else if (row.kind === "action") row.run();
+}
+
+function step(row, dir) {
+  if (!row || row.kind !== "seg" || row.disabled) return;
+  const i = row.options.findIndex(([v]) => v === row.value);
+  const next = row.options[Math.min(row.options.length - 1, Math.max(0, i + dir))];
+  if (next[0] !== row.value) setValue(row, next[0]);
+}
+
+function switchPage(dir) {
+  const i = pages.indexOf(page);
+  page = pages[(i + dir + pages.length) % pages.length];
+  focusIndex = 0;
+  render();
+}
+
+function nav(key) {
+  const row = current[focusIndex];
+  switch (key) {
+    case "up": focusIndex = Math.max(0, focusIndex - 1); paintFocus(); break;
+    case "down": focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
+    case "left": step(row, -1); break;
+    case "right": step(row, +1); break;
+    case "a": activate(row); break;
+    case "b": if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "lb": switchPage(-1); break;
+    case "rb": switchPage(+1); break;
+  }
+}
+
+// ---------- input ----------
+
+document.addEventListener("keydown", (e) => {
+  const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "a", " ": "a", Escape: "b", PageUp: "lb", PageDown: "rb" };
+  const key = map[e.key];
+  if (!key) return;
+  e.preventDefault();
+  nav(key);
+});
+
+for (const b of document.querySelectorAll(".rail-btn")) {
+  b.addEventListener("click", () => { page = b.dataset.page; focusIndex = 0; render(); });
+}
+
+if (host) {
+  host.addEventListener("message", (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "state") {
+      state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
+      render();
+    } else if (msg.type === "nav") {
+      nav(msg.key);
+    } else if (msg.type === "shown") {
+      page = "quick";
+      focusIndex = 0;
+      render();
+    }
+  });
+}
+
+render();
+send({ type: "ready" });
