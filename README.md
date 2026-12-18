@@ -3,33 +3,34 @@
 A Steam Deck–style quick access sidebar for Windows that works over any game, from any launcher.
 Press **Ctrl + Alt + P** or **Xbox + Y** and the panel slides in from the right.
 
+Every part runs as Sidebar's own instance in the background: no tray icons, no taskbar buttons, no windows.
+Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host are never changed.
 
-## Status
+## What it does
 
-| Part | State |
-| --- | --- |
-| Panel window, slide-in over the game, Steam-style UI | done |
-| Keyboard shortcut and Xbox + Y, controller navigation | done |
-| Game detection and per-game profiles | done |
-| Overlay (LT MangoHud engine) | not connected |
-| FPS limit (own RTSS copy) | not connected |
-| Frame Gen (lsfg engine, reads `Lossless.dll` from your Steam copy) | not connected |
-| Surround (engine based on Virtual Surround Host) | not connected |
-| Shader (WinGlass engine) | not connected |
-| Installer and uninstaller | not started |
+| Panel | How | Notes |
+| --- | --- | --- |
+| Overlay | Own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows), levels 0–4 | built with `engines/overlay/ltmh-embedded.patch` |
+| FPS limit | Own copy of RTSS, made from the RTSS installed on this PC | RTSS is never shipped with Sidebar |
+| Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass), CRT Vibe looks | built with `engines/shader/winglass-embedded.patch` |
+| Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
+| Surround · speakers | 5.1 or 7.1 straight to an ASIO device | replaces the VB-Audio ASIO Bridge |
+| Frame Gen | not in version 1 | planned: an lsfg-style engine that reads `Lossless.dll` from your Steam copy |
 
-Every part runs as its own instance. Desktop versions of RTSS, Lossless Scaling, VSH or WinGlass are never changed.
+Settings can be global or per game (*Per-game profile* switch at the top of the panel).
 
-## Try it
+## Install
 
-1. Download `Sidebar-win-x64.zip` from the latest build (Actions tab, or a draft release).
-2. Unzip anywhere and start `Sidebar.exe`. Nothing appears: it runs in the background.
-3. Start a game in borderless or windowed mode and press **Ctrl + Alt + P** or **Xbox + Y**.
-4. Quit from the panel: Settings (gear icon) › Quit Sidebar. Starting `Sidebar.exe` again while it runs opens the panel.
+1. Run `Sidebar-Setup-<version>.exe` (from a release).
+2. The setup page opens. It shows what Sidebar found and links to the official downloads for what is missing:
+   - **RTSS** (for the FPS limit), from Guru3D.
+   - **VB-Audio HiFi-Cable** (for surround), from vb-audio.com. Windows asks once to install the driver.
+   - **Lossless Scaling** (for Frame Gen in a later version), through Steam.
+3. Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon).
 
-Requirements: Windows 10 or 11 (64-bit), [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0), Microsoft Edge WebView2 Runtime (included in Windows 11).
+Requirements: Windows 10 (2004) or 11, 64-bit. .NET is included. Microsoft Edge WebView2 Runtime (part of Windows 11).
 
-### Controls
+## Controls
 
 | | Controller | Keyboard |
 | --- | --- | --- |
@@ -37,25 +38,33 @@ Requirements: Windows 10 or 11 (64-bit), [.NET 8 Desktop Runtime](https://dotnet
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Toggle, press | A | Enter |
-| Close | B | Esc |
+| Back / close | B | Esc |
 | Switch page | LB / RB | Page Up / Page Down |
 
 If the Xbox button also opens the Game Bar, turn off *Open Xbox Game Bar using this button on a controller* in Windows Settings › Gaming › Xbox Game Bar.
 
-### Known limits of milestone 1
+## Surround
 
-- Exclusive fullscreen games may minimise when the panel opens. Borderless fullscreen works.
+- **On**: Sidebar makes *Hi-Fi Cable Input* the Windows default device and sets it to 7.1 (headphones, 7.1 speakers) or 5.1 (5.1 speakers). A running game may need a restart to pick up a new layout; the panel says so.
+- **Headphones**: the mix plays on the device that was the default before surround was switched on.
+- **Speakers**: the first ASIO driver is used. Channel routing (Windows order FL FR FC LFE BL BR SL SR → ASIO outputs) is in `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
+- **Off**: the previous default device comes back.
+
+## Uninstall
+
+Windows Settings › Apps › Sidebar. Everything Sidebar created is removed: its engines, the RTSS copy, profiles, logs, registry keys and the autostart task, and the default audio device is given back. Setup then asks, one by one and with *No* preselected, whether HiFi-Cable and Lossless Scaling should be removed too, since other programs may use them.
+
+## Known limits
+
+- Exclusive fullscreen games can minimise when the panel opens. Borderless fullscreen works.
 - The game still receives controller input while the panel is open.
-- The engines only log what they would do (`%LocalAppData%\Sidebar\log.txt`).
-
-## Data
-
-Everything lives in `%LocalAppData%\Sidebar`: `profiles.json` (global and per-game settings), `log.txt`, and the WebView2 cache. Deleting the folder resets the app.
+- RTSS has no option to run without a tray icon; Sidebar removes the icon after RTSS starts (logged as best effort).
+- Version 1 has not been tested on every combination of hardware. `%LocalAppData%\Sidebar\log.txt` says what each engine did.
 
 ## Build
 
-```
-dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained false
-```
+GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubuntu), the shader engine (MSVC), the app (.NET 8, self-contained) and the setup (Inno Setup). The engines are built from fixed commits of their repositories with the patches in `engines/`. A tag `v*` creates a **draft** release.
 
-GitHub Actions builds every push on `windows-latest`. A tag `v*` creates a **draft** release.
+## Licences
+
+Sidebar's own code: see `LICENSE` (to be chosen). Bundled: LT MangoHud Windows (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
