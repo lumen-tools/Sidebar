@@ -142,8 +142,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             var current = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             if (current.ID != cableOut.ID)
             {
+                // The device in use until now: surround gives it back when it goes off, and plays the
+                // headphone mix on it.
                 _config.PreviousDefaultId = current.ID;
-                _config.HeadphonesDeviceId ??= current.ID;
+                _config.HeadphonesDeviceId = current.ID;
             }
 
             // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.

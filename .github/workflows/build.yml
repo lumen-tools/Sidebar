@@ -123,6 +123,10 @@ jobs:
       - name: Publish
         run: dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained true -o out/Sidebar
 
+      - name: List package
+        shell: pwsh
+        run: Get-ChildItem -Recurse out/Sidebar/engines, out/Sidebar/ui | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.FullName.Substring((Resolve-Path out/Sidebar).Path.Length) }
+
       - name: Version
         shell: bash
         run: |
