@@ -13,6 +13,7 @@ public sealed class PanelSettings
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
     public bool Shader { get; set; }
+    public string ShaderPreset { get; set; } = "any";       // any, 3d, 2d, pixel
 
     public PanelSettings Clone() => (PanelSettings)MemberwiseClone();
 
@@ -29,6 +30,8 @@ public sealed class PanelSettings
                 FrameGen = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
+            case "shaderPreset" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "any", "3d", "2d", "pixel"):
+                ShaderPreset = value.GetString()!; return true;
             case "surround" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 Surround = value.GetBoolean(); return true;
             case "shader" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:

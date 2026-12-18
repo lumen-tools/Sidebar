@@ -29,6 +29,7 @@ public sealed class EngineHost : IDisposable
 {
     private readonly OverlayEngine _overlay = new();
     private readonly RtssEngine _fps = new();
+    private readonly ShaderEngine _shader = new();
     private readonly IReadOnlyList<IEngine> _engines;
 
     public EngineHost()
@@ -39,7 +40,7 @@ public sealed class EngineHost : IDisposable
             _fps,
             new PlaceholderEngine("frame-gen", s => $"mode {s.FrameGen}"),
             new PlaceholderEngine("surround", s => s.Surround ? $"on, {s.SurroundMode}" : "off"),
-            new PlaceholderEngine("shader", s => s.Shader ? "on" : "off"),
+            _shader,
         ];
     }
 
@@ -96,5 +97,6 @@ public sealed class EngineHost : IDisposable
         _worker?.Join(3000);
         _overlay.Dispose();
         _fps.Dispose();
+        _shader.Dispose();
     }
 }

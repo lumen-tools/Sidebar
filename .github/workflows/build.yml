@@ -15,6 +15,8 @@ env:
   LTMH_REPO: lumen-tools/LT-MangoHud-Windows
   LTMH_COMMIT: 272727d5fa62d46013718c6aeb42911a2a0febaf
   IGCL_COMMIT: 1db55c364b15649427a71a05d950ab9c1eaf9a07
+  WINGLASS_REPO: lumen-tools/WinGlass
+  WINGLASS_COMMIT: 87f1ca755bdf5fd54b46491628e3e289b494e373
 
 jobs:
   overlay-engine:
@@ -52,9 +54,37 @@ jobs:
           name: overlay-engine
           path: ltmh/fork/build64/src/LTMangoHudWindows.exe
 
+  shader-engine:
+    name: Shader engine (WinGlass, embedded mode)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get WinGlass
+        shell: bash
+        run: |
+          git init winglass
+          git -C winglass remote add origin https://github.com/${WINGLASS_REPO}
+          git -C winglass fetch --depth 1 origin ${WINGLASS_COMMIT}
+          git -C winglass checkout FETCH_HEAD
+          git -C winglass apply --whitespace=nowarn "$GITHUB_WORKSPACE/engines/shader/winglass-embedded.patch"
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        working-directory: winglass
+        run: msbuild /m /p:Configuration=Release /p:Platform=x64 ShaderGlass.sln
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shader-engine
+          path: |
+            winglass/x64/Release/WinGlass.exe
+            winglass/LICENSE
+
   app:
     name: Sidebar
-    needs: overlay-engine
+    needs: [overlay-engine, shader-engine]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +93,11 @@ jobs:
         with:
           name: overlay-engine
           path: src/Sidebar/engines/overlay
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: shader-engine
+          path: src/Sidebar/engines/shader
 
       - uses: actions/setup-dotnet@v4
         with:

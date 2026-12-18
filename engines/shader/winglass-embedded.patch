@@ -1,0 +1,237 @@
+diff --git a/ShaderGlass/BrowserWindow.cpp b/ShaderGlass/BrowserWindow.cpp
+index efd4a8d..b94c366 100644
+--- a/ShaderGlass/BrowserWindow.cpp
++++ b/ShaderGlass/BrowserWindow.cpp
+@@ -9,6 +9,7 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ */
+ 
+ #include "pch.h"
++#include "Embedded.h"
+ 
+ #include "resource.h"
+ #include "BrowserWindow.h"
+@@ -634,7 +635,7 @@ void BrowserWindow::LoadPersonal()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Personal"), 0, NULL, 0, KEY_READ | KEY_QUERY_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyPersonal(), 0, NULL, 0, KEY_READ | KEY_QUERY_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD   index = 0;
+         auto    done  = false;
+@@ -734,12 +735,12 @@ void BrowserWindow::SavePersonal()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         RegDeleteKey(hkey, L"Personal");
+     }
+ 
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Personal"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyPersonal(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         int index = 0;
+         try
+diff --git a/ShaderGlass/Embedded.h b/ShaderGlass/Embedded.h
+new file mode 100644
+index 0000000..b1e943a
+--- /dev/null
++++ b/ShaderGlass/Embedded.h
+@@ -0,0 +1,32 @@
++/*
++Embedded mode for Sidebar (https://github.com/lumen-tools/Sidebar), added by lumen-tools, 2026.
++With -embedded <dir>, WinGlass runs as Sidebar's own shader engine: its own registry key and default
++profile, no taskbar button and no Alt+Tab entry, so it never touches a desktop WinGlass installation.
++*/
++#pragma once
++#include <string>
++
++namespace Embedded
++{
++inline bool         active = false;
++inline std::wstring dataDir;
++
++inline const wchar_t* RegKey()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader" : L"Software\\WinGlass";
++}
++
++inline const wchar_t* RegKeyPersonal()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Personal" : L"Software\\WinGlass\\Personal";
++}
++inline const wchar_t* RegKeyRecent()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Recent" : L"Software\\WinGlass\\Recent";
++}
++
++inline const wchar_t* RegKeyImports()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Imports" : L"Software\\WinGlass\\Imports";
++}
++} // namespace Embedded
+diff --git a/ShaderGlass/ShaderWindow.cpp b/ShaderGlass/ShaderWindow.cpp
+index 1eb4e45..354c337 100644
+--- a/ShaderGlass/ShaderWindow.cpp
++++ b/ShaderGlass/ShaderWindow.cpp
+@@ -9,6 +9,7 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ */
+ 
+ #include "pch.h"
++#include "Embedded.h"
+ 
+ #include "resource.h"
+ #include "ShaderWindow.h"
+@@ -2777,7 +2778,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD size  = sizeof(DWORD);
+         DWORD value = state ? 1 : 0;
+@@ -2789,7 +2790,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+ bool ShaderWindow::GetRegistryOption(const wchar_t* name, bool default)
+ {
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         DWORD value = (default ? 1 : 0);
+         DWORD size  = sizeof(DWORD);
+@@ -2805,7 +2806,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD size   = sizeof(DWORD);
+         DWORD dvalue = value;
+@@ -2818,7 +2819,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         RegDeleteValue(hkey, name);
+         RegCloseKey(hkey);
+@@ -2828,7 +2829,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+ int ShaderWindow::GetRegistryInt(const wchar_t* name, int default)
+ {
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         DWORD dvalue = default;
+         DWORD size   = sizeof(DWORD);
+@@ -2911,7 +2912,7 @@ void ShaderWindow::LoadRecentProfiles()
+     m_recentProfiles.clear();
+ 
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Recent"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyRecent(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_PROFILES; p++)
+         {
+@@ -2944,7 +2945,7 @@ void ShaderWindow::SaveRecentProfiles()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Recent"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyRecent(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_PROFILES; p++)
+         {
+@@ -3006,7 +3007,7 @@ void ShaderWindow::LoadRecentImports()
+     m_recentImports.clear();
+ 
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Imports"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyImports(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
+         {
+@@ -3039,7 +3040,7 @@ void ShaderWindow::SaveRecentImports()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Imports"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyImports(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
+         {
+@@ -3104,6 +3105,8 @@ void ShaderWindow::UpdateGPUName()
+ std::wstring ShaderWindow::GetDefaultPath() const
+ {
+     wchar_t* path;
++    if(Embedded::active)
++        return Embedded::dataDir + L"\\WinGlassDefault.sgp";
+     if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, NULL, &path)))
+     {
+         return std::wstring(path) + L"\\WinGlassDefault.sgp";
+@@ -3252,7 +3255,9 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
+ 
+         for(int a = 1; a < numArgs; a++)
+         {
+-            if(wcscmp(args[a], L"-paused") == 0 || wcscmp(args[a], L"-p") == 0)
++            if(wcscmp(args[a], L"-embedded") == 0)
++                a++; // its folder was read in wWinMain
++            else if(wcscmp(args[a], L"-paused") == 0 || wcscmp(args[a], L"-p") == 0)
+                 autoStart = false;
+             else if(wcscmp(args[a], L"-fullscreen") == 0 || wcscmp(args[a], L"-f") == 0)
+                 fullScreen = true;
+diff --git a/ShaderGlass/WinMain.cpp b/ShaderGlass/WinMain.cpp
+index 44252e0..3110dfd 100644
+--- a/ShaderGlass/WinMain.cpp
++++ b/ShaderGlass/WinMain.cpp
+@@ -15,6 +15,7 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ #include "ParamsWindow.h"
+ #include "BrowserWindow.h"
+ #include "CompileWindow.h"
++#include "Embedded.h"
+ 
+ #pragma comment(                                                                                                                                                                   \
+     linker,                                                                                                                                                                        \
+@@ -25,7 +26,21 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
+     UNREFERENCED_PARAMETER(hPrevInstance);
+     UNREFERENCED_PARAMETER(lpCmdLine);
+ 
+-    if(!HasCaptureAPI() && !HasCaptureLib())
++    {
++        int  numArgs;
++        auto args = CommandLineToArgvW(GetCommandLineW(), &numArgs);
++        for(int a = 1; args && a < numArgs - 1; a++)
++            if(wcscmp(args[a], L"-embedded") == 0)
++            {
++                Embedded::active  = true;
++                Embedded::dataDir = args[a + 1];
++                CreateDirectoryW(Embedded::dataDir.c_str(), NULL);
++            }
++        if(args)
++            LocalFree(args);
++    }
++
++    if(!Embedded::active && !HasCaptureAPI() && !HasCaptureLib())
+     {
+         MessageBox(NULL, L"No Capture API not present! Only file input will be possible.", L"WinGlass", MB_OK | MB_ICONERROR);
+     }
+@@ -67,6 +82,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
+ 
+     shaderWindow.Start(lpCmdLine, paramsWindow.m_mainWindow, browserWindow.m_mainWindow, compileWindow.m_mainWindow);
+ 
++    if(Embedded::active)
++    {
++        // No taskbar button and no Alt+Tab entry: only the shaded picture is visible.
++        auto ex = GetWindowLongPtr(shaderWindow.m_mainWindow, GWL_EXSTYLE);
++        SetWindowLongPtr(shaderWindow.m_mainWindow, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
++        SetWindowPos(shaderWindow.m_mainWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
++    }
++
+     while(GetMessage(&msg, nullptr, 0, 0))
+     {
+         if(browserWindow.m_searching || !TranslateAccelerator(msg.hwnd, hAccelTable, &msg))

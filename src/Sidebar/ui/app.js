@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -39,7 +39,9 @@ function quickRows() {
       sub: { headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "" },
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: "CRT Vibe" },
+    { kind: "seg", id: "shaderPreset", label: "Look", value: s.shaderPreset,
+      options: [["any", "Any"], ["3d", "3D"], ["2d", "2D"], ["pixel", "Pixel"]] },
   ];
 }
 
@@ -54,7 +56,7 @@ function settingsRows() {
     { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
-    { kind: "note", text: "Overlay and FPS limit are connected. Frame gen, surround and shader follow." },
+    { kind: "note", text: "Overlay, FPS limit and shader are connected. Frame gen and surround follow." },
     { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
   ];
 }
