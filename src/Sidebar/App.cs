@@ -29,6 +29,7 @@ public sealed class App : Application
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
+    private bool _autostartOn;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -47,6 +48,9 @@ public sealed class App : Application
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
         Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started");
+
+        _autostartOn = Autostart.IsEnabled();
+        _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
 
         _games = new GameTracker();
         _games.Changed += game =>
@@ -112,6 +116,11 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
+            case "autostart" when msg.TryGetProperty("value", out var a):
+                Autostart.Set(a.ValueKind == JsonValueKind.True);
+                _autostartOn = Autostart.IsEnabled();
+                PushState();
+                break;
             case "quit":
                 Quit();
                 break;
@@ -133,6 +142,8 @@ public sealed class App : Application
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),
+            status = _engines.Status(),
+            autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),
         });
@@ -143,6 +154,7 @@ public sealed class App : Application
         Log.Info("Quit from the panel");
         _openWait?.Unregister(null);
         _controller?.Dispose();
+        _engines.Dispose();
         _hotkey?.Dispose();
         _games?.Dispose();
         _panel?.Shutdown();

@@ -1,0 +1,264 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace Sidebar;
+
+/// <summary>
+/// FPS limit through Sidebar's own copy of RivaTuner Statistics Server. RTSS is never shipped with Sidebar:
+/// the copy is made from the RTSS installed on this PC, into %LocalAppData%\Sidebar\rtss, with its own profiles.
+/// The desktop RTSS keeps its settings. Only one RTSS can run at a time, so Sidebar leaves a running desktop
+/// RTSS alone and reports it instead of starting its copy.
+/// </summary>
+internal sealed class RtssEngine : IEngine, IDisposable
+{
+    private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "rtss");
+    private Process? _process;
+    private Hooks? _hooks;
+    private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
+
+    public string Name => "fps-limit";
+    public string Status { get; private set; } = "";
+
+    public void Apply(GameInfo? game, PanelSettings settings)
+    {
+        var limit = settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
+        if (game is null) return; // the limit is per game executable
+
+        if (_applied.TryGetValue(game.Exe, out var last) && last == limit && IsOurRtssRunning()) return;
+        if (limit == 0 && !_applied.ContainsKey(game.Exe) && !Directory.Exists(_copyDir)) return; // nothing to undo
+
+        if (!EnsureRunning()) return;
+        try
+        {
+            _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            _hooks.SetFramerateLimit(game.Exe, limit);
+            _applied[game.Exe] = limit;
+            Status = "";
+            Log.Info($"[fps-limit] {game.Exe}: {(limit == 0 ? "off" : limit + " fps")}");
+        }
+        catch (Exception ex)
+        {
+            Status = "FPS limit could not be set";
+            Log.Error("RTSS profile could not be changed", ex);
+        }
+    }
+
+    // ---------- the copy ----------
+
+    private static string? InstalledRtssDir()
+    {
+        foreach (var key in new[] { @"SOFTWARE\WOW6432Node\Unwinder\RTSS", @"SOFTWARE\Unwinder\RTSS" })
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(key);
+            if (k?.GetValue("InstallDir") is string dir && File.Exists(Path.Combine(dir, "RTSS.exe"))) return dir;
+        }
+        foreach (var dir in new[] { @"C:\Program Files (x86)\RivaTuner Statistics Server", @"C:\Program Files\RivaTuner Statistics Server" })
+            if (File.Exists(Path.Combine(dir, "RTSS.exe"))) return dir;
+        return null;
+    }
+
+    /// <summary>Copies RTSS once (and again after the installed RTSS was updated), without its profiles.</summary>
+    private bool EnsureCopy()
+    {
+        var source = InstalledRtssDir();
+        var copyExe = Path.Combine(_copyDir, "RTSS.exe");
+        if (source is null)
+        {
+            if (File.Exists(copyExe)) return true; // a copy made earlier still works
+            Status = "RTSS is not installed";
+            Log.Error("RTSS not found on this PC");
+            return false;
+        }
+
+        var sourceVersion = FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "";
+        var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
+        if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
+
+        Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(source, file);
+            // The desktop profiles stay with the desktop RTSS; the copy keeps its own.
+            if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(_copyDir, rel))) continue;
+            if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && rel.EndsWith(".exe.cfg", StringComparison.OrdinalIgnoreCase)) continue;
+            var dest = Path.Combine(_copyDir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest, overwrite: true);
+        }
+        File.WriteAllText(stamp, sourceVersion);
+        return true;
+    }
+
+    // ---------- the process ----------
+
+    private bool IsOurRtssRunning() => _process is { HasExited: false };
+
+    private bool EnsureRunning()
+    {
+        if (IsOurRtssRunning()) return true;
+
+        var desktop = Process.GetProcessesByName("RTSS").FirstOrDefault(p => !IsOurs(p));
+        if (desktop is not null)
+        {
+            Status = "Desktop RTSS is running. Close it to use the FPS limit here.";
+            Log.Error("A desktop RTSS is running; Sidebar's copy is not started");
+            return false;
+        }
+
+        var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
+        if (ours is not null) { _process = ours; return true; }
+
+        if (!EnsureCopy()) return false;
+        try
+        {
+            _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
+            {
+                UseShellExecute = false,
+                WorkingDirectory = _copyDir,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            });
+            Log.Info("[fps-limit] RTSS copy started");
+            ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(10)));
+            ResetGlobalProfile();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Status = "RTSS could not start";
+            Log.Error("RTSS copy could not start", ex);
+            return false;
+        }
+    }
+
+    private bool IsOurs(Process p)
+    {
+        try
+        {
+            var path = Native.GetProcessPath((uint)p.Id);
+            return path is not null && path.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Sidebar's RTSS only limits frames: its own on-screen display stays off (the overlay engine shows the numbers).</summary>
+    private void ResetGlobalProfile()
+    {
+        try
+        {
+            _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            _hooks.SetGlobal("EnableOSD", 0);
+        }
+        catch (Exception ex) { Log.Error("RTSS global profile could not be set", ex); }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (_process is { HasExited: false })
+            {
+                _process.CloseMainWindow();
+                if (!_process.WaitForExit(2000)) _process.Kill();
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>The profile interface RTSS exports from RTSSHooks64.dll (the same one rtss-cli and other tools use).</summary>
+    private sealed class Hooks
+    {
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ProfileFn([MarshalAs(UnmanagedType.LPStr)] string profile);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate bool PropertyFn([MarshalAs(UnmanagedType.LPStr)] string name, ref int data, uint size);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void UpdateFn();
+
+        private readonly ProfileFn _load, _save;
+        private readonly PropertyFn _set;
+        private readonly UpdateFn _update;
+
+        public Hooks(string dllPath)
+        {
+            var lib = NativeLibrary.Load(dllPath);
+            _load = Marshal.GetDelegateForFunctionPointer<ProfileFn>(NativeLibrary.GetExport(lib, "LoadProfile"));
+            _save = Marshal.GetDelegateForFunctionPointer<ProfileFn>(NativeLibrary.GetExport(lib, "SaveProfile"));
+            _set = Marshal.GetDelegateForFunctionPointer<PropertyFn>(NativeLibrary.GetExport(lib, "SetProfileProperty"));
+            _update = Marshal.GetDelegateForFunctionPointer<UpdateFn>(NativeLibrary.GetExport(lib, "UpdateProfiles"));
+        }
+
+        public void SetFramerateLimit(string exe, int limit) => Set(exe, "FramerateLimit", limit);
+        public void SetGlobal(string property, int value) => Set("", property, value);
+
+        private void Set(string profile, string property, int value)
+        {
+            // Loading a missing app profile loads the global one; saving it under the app's name creates the app profile.
+            _load(profile);
+            if (!_set(property, ref value, sizeof(int))) throw new InvalidOperationException($"RTSS refused {property}");
+            _save(profile);
+            _update();
+        }
+    }
+}
+
+/// <summary>
+/// RTSS has no option to run without a tray icon. After it starts, Sidebar asks the taskbar to drop the icons
+/// of RTSS's windows. Best effort: if Windows refuses, the icon stays and the limiter still works.
+/// </summary>
+internal static class TrayHider
+{
+    private const uint NIM_DELETE = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NOTIFYICONDATA
+    {
+        public int cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public uint uFlags;
+        public uint uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public uint dwState, dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public uint uVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIcon(uint msg, ref NOTIFYICONDATA data);
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+
+    public static void HideIconsOf(Process process, TimeSpan within)
+    {
+        var until = DateTime.UtcNow + within;
+        var removed = 0;
+        while (DateTime.UtcNow < until && removed == 0 && !process.HasExited)
+        {
+            Thread.Sleep(500);
+            foreach (var hwnd in WindowsOf((uint)process.Id))
+                for (uint id = 0; id < 16; id++)
+                {
+                    var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
+                    if (Shell_NotifyIcon(NIM_DELETE, ref nid)) removed++;
+                }
+        }
+        Log.Info(removed > 0 ? "[fps-limit] RTSS tray icon removed" : "[fps-limit] RTSS tray icon could not be removed");
+    }
+
+    private static List<IntPtr> WindowsOf(uint pid)
+    {
+        var list = new List<IntPtr>();
+        EnumWindows((h, _) =>
+        {
+            Native.GetWindowThreadProcessId(h, out var p);
+            if (p == pid) list.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+}

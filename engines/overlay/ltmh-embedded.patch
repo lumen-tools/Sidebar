@@ -1,0 +1,184 @@
+diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
+index febd50e..1f81edd 100644
+--- a/fork/src/app/lt_app.cpp
++++ b/fork/src/app/lt_app.cpp
+@@ -99,6 +99,12 @@ static const wchar_t* kScaleNames[2] = {
+ };
+ 
+ static HINSTANCE g_inst;
++// Embedded mode (--embedded <dir>): run as Sidebar's own overlay engine. Own settings
++// folder and registry key, no tray icon and no window of its own, so it never shows
++// anywhere and never touches a desktop installation of LT MangoHud Windows.
++static bool g_embedded = false;
++static const wchar_t* g_reg_key = REG_KEY;
++static const wchar_t* g_wnd_class = WND_CLASS;
+ static HWND g_msgwnd, g_ui, g_bp;
+ static HFONT g_font, g_font_bold, g_bp_font;
+ static UINT g_taskbar_created;
+@@ -166,14 +172,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
+ static DWORD reg_dword(const wchar_t* name, DWORD def)
+ {
+     DWORD v = def, sz = sizeof(v);
+-    if (RegGetValueW(HKEY_CURRENT_USER, REG_KEY, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
++    if (RegGetValueW(HKEY_CURRENT_USER, g_reg_key, name, RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
+         return def;
+     return v;
+ }
+ 
+ static void set_reg_dword(const wchar_t* name, DWORD v)
+ {
+-    RegSetKeyValueW(HKEY_CURRENT_USER, REG_KEY, name, REG_DWORD, &v, sizeof(v));
++    RegSetKeyValueW(HKEY_CURRENT_USER, g_reg_key, name, REG_DWORD, &v, sizeof(v));
+ }
+ 
+ // Autostart is a scheduled task created by Setup (runs elevated at logon,
+@@ -358,10 +364,10 @@ static void load_bypass()
+ {
+     std::vector<std::wstring> list;
+     DWORD sz = 0;
+-    if (RegGetValueW(HKEY_CURRENT_USER, REG_KEY, L"Bypass", RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &sz) == ERROR_SUCCESS && sz) {
++    if (RegGetValueW(HKEY_CURRENT_USER, g_reg_key, L"Bypass", RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &sz) == ERROR_SUCCESS && sz) {
+         std::vector<wchar_t> buf(sz / sizeof(wchar_t) + 2, 0);
+         DWORD sz2 = (DWORD)(buf.size() * sizeof(wchar_t));
+-        if (RegGetValueW(HKEY_CURRENT_USER, REG_KEY, L"Bypass", RRF_RT_REG_MULTI_SZ, nullptr, buf.data(), &sz2) == ERROR_SUCCESS) {
++        if (RegGetValueW(HKEY_CURRENT_USER, g_reg_key, L"Bypass", RRF_RT_REG_MULTI_SZ, nullptr, buf.data(), &sz2) == ERROR_SUCCESS) {
+             for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1)
+                 list.push_back(p);
+         }
+@@ -379,7 +385,7 @@ static void save_bypass()
+     }
+     data.push_back(0);
+     if (data.size() == 1) data.push_back(0);   // empty list: two terminators
+-    RegSetKeyValueW(HKEY_CURRENT_USER, REG_KEY, L"Bypass", REG_MULTI_SZ, data.data(),
++    RegSetKeyValueW(HKEY_CURRENT_USER, g_reg_key, L"Bypass", REG_MULTI_SZ, data.data(),
+                     (DWORD)(data.size() * sizeof(wchar_t)));
+ }
+ 
+@@ -1443,7 +1449,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+     }
+ 
+     DWORD lvl = (DWORD)g_level.load();
+-    RegSetKeyValueW(HKEY_CURRENT_USER, REG_KEY, L"CrashedAtLevel", REG_DWORD, &lvl, sizeof(lvl));
++    RegSetKeyValueW(HKEY_CURRENT_USER, g_reg_key, L"CrashedAtLevel", REG_DWORD, &lvl, sizeof(lvl));
+     return 0;
+ }
+ 
+@@ -1473,6 +1479,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+ 
+ static void tray_add()
+ {
++    if (g_embedded) return;
+     NOTIFYICONDATAW nid = { sizeof(nid) };
+     nid.hWnd = g_msgwnd;
+     nid.uID = ID_TRAY;
+@@ -1488,6 +1495,7 @@ static void tray_add()
+ 
+ static void tray_update()
+ {
++    if (g_embedded) return;
+     NOTIFYICONDATAW nid = { sizeof(nid) };
+     nid.hWnd = g_msgwnd;
+     nid.uID = ID_TRAY;
+@@ -1498,6 +1506,7 @@ static void tray_update()
+ 
+ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+ {
++    if (g_embedded) return;
+     NOTIFYICONDATAW nid = { sizeof(nid) };
+     nid.hWnd = g_msgwnd;
+     nid.uID = ID_TRAY;
+@@ -1510,6 +1519,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+ 
+ static void tray_remove()
+ {
++    if (g_embedded) return;
+     NOTIFYICONDATAW nid = { sizeof(nid) };
+     nid.hWnd = g_msgwnd;
+     nid.uID = ID_TRAY;
+@@ -1889,6 +1899,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+ 
+ static void open_ui()
+ {
++    if (g_embedded) return;
+     if (g_ui) {
+         ShowWindow(g_ui, SW_SHOWNORMAL);
+         SetForegroundWindow(g_ui);
+@@ -2077,6 +2088,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+ 
+ static void open_bypass()
+ {
++    if (g_embedded) return;
+     if (g_bp) {
+         ShowWindow(g_bp, SW_SHOWNORMAL);
+         SetForegroundWindow(g_bp);
+@@ -2185,10 +2197,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+         return code;
+     }
+ 
++    std::wstring embedded_dir;
++    if (const wchar_t* e = cmdline ? wcsstr(cmdline, L"--embedded") : nullptr) {
++        // --embedded "C:\path" : everything after the flag, without quotes and spaces around it.
++        std::wstring rest = e + wcslen(L"--embedded");
++        size_t b = rest.find_first_not_of(L" \t\""), q = rest.find_last_not_of(L" \t\"");
++        if (b != std::wstring::npos) embedded_dir = rest.substr(b, q - b + 1);
++        if (embedded_dir.empty()) return 2;
++        g_embedded = true;
++        g_reg_key = L"Software\\lumen-tools\\Sidebar\\Overlay";
++        g_wnd_class = L"SidebarOverlayEngine";
++        CreateDirectoryW(embedded_dir.c_str(), nullptr);
++        // MangoHud's core finds its config under %APPDATA%\MangoHud: point it at our folder.
++        _wputenv_s(L"APPDATA", embedded_dir.c_str());
++    }
++
+     bool quit_request = cmdline && wcsstr(cmdline, L"--quit");
+-    HANDLE mtx = CreateMutexW(nullptr, TRUE, L"Local\\LTMangoHudWindows");
++    HANDLE mtx = CreateMutexW(nullptr, TRUE, g_embedded ? L"Local\\SidebarOverlayEngine" : L"Local\\LTMangoHudWindows");
+     if (GetLastError() == ERROR_ALREADY_EXISTS) {
+-        HWND other = FindWindowW(WND_CLASS, nullptr);
++        HWND other = FindWindowW(g_wnd_class, nullptr);
+         if (other) {
+             if (quit_request) {
+                 DWORD pid = 0;
+@@ -2204,7 +2231,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+     }
+     if (quit_request) return 0;
+ 
+-    g_cfg_dir = known_folder(FOLDERID_RoamingAppData) + L"\\MangoHud";
++    g_cfg_dir = (g_embedded ? embedded_dir : known_folder(FOLDERID_RoamingAppData)) + L"\\MangoHud";
+     CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
+     g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
+     wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
+@@ -2220,7 +2247,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+     bool crash_fallback = false;
+     if (crashed != 0xFFFF) {
+         HKEY k;
+-        if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_KEY, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS) {
++        if (RegOpenKeyExW(HKEY_CURRENT_USER, g_reg_key, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS) {
+             RegDeleteValueW(k, L"CrashedAtLevel");
+             RegCloseKey(k);
+         }
+@@ -2249,7 +2276,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+     WNDCLASSEXW wc = { sizeof(wc) };
+     wc.lpfnWndProc = main_proc;
+     wc.hInstance = inst;
+-    wc.lpszClassName = WND_CLASS;
++    wc.lpszClassName = g_wnd_class;
+     wc.hIcon = big;
+     RegisterClassExW(&wc);
+ 
+@@ -2279,13 +2306,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+     oc.lpszClassName = OVL_CLASS;
+     RegisterClassExW(&oc);
+ 
+-    g_msgwnd = CreateWindowExW(0, WND_CLASS, APP_NAME, 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
++    g_msgwnd = CreateWindowExW(0, g_wnd_class, APP_NAME, 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+     g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+     // We run elevated: let Explorer and other instances reach our window.
+     ChangeWindowMessageFilterEx(g_msgwnd, g_taskbar_created, MSGFLT_ALLOW, nullptr);
+     ChangeWindowMessageFilterEx(g_msgwnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
+     ChangeWindowMessageFilterEx(g_msgwnd, WM_APP_EXIT, MSGFLT_ALLOW, nullptr);
+-    if (!register_reset_key(g_reset_key))
++    if (!g_embedded && !register_reset_key(g_reset_key))
+         log_line(L"reset shortcut %ls is used by another program", hotkey_text(g_reset_key).c_str());
+     tray_add();
+ 

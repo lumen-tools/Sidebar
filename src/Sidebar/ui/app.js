@@ -10,6 +10,8 @@ let state = {
   perGame: false,
   settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false },
   hotkey: "Ctrl + Alt + P",
+  status: {},
+  autostart: false,
   version: "",
 };
 let page = "quick";
@@ -28,28 +30,31 @@ function quickRows() {
     { heading: "Performance" },
     { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
-    { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit,
+    { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit, sub: (state.status || {}).fpsLimit || "",
       options: [["30", "30"], ["40", "40"], ["60", "60"], ["off", "Off"]] },
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen,
       options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"]] },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: s.surroundMode === "headphones" ? "Headphones · virtual 7.1" : "Speakers · 7.1 via ASIO" },
+      sub: { headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "" },
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
-      options: [["headphones", "Headphones"], ["speakers", "Speakers"]] },
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: "Engine not connected yet" },
+      options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader },
   ];
 }
 
 function settingsRows() {
   return [
+    { heading: "General" },
+    { kind: "switch", id: "autostart", label: "Start with Windows", sub: "Runs in the background, no tray icon",
+      value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
     { heading: "Open the panel" },
     { kind: "info", label: "Keyboard", sub: state.hotkey },
     { kind: "info", label: "Controller", sub: "Xbox + Y" },
     { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
-    { kind: "note", text: "Milestone 1: the panel stores your settings per game. The engines (overlay, FPS limit, frame gen, surround, shader) are not connected yet." },
+    { kind: "note", text: "Overlay and FPS limit are connected. Frame gen, surround and shader follow." },
     { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
   ];
 }

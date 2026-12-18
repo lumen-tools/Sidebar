@@ -25,23 +25,76 @@ internal sealed class PlaceholderEngine(string name, Func<PanelSettings, string>
 }
 
 /// <summary>Applies the settings of the current game to every engine whenever the game or a setting changes.</summary>
-public sealed class EngineHost
+public sealed class EngineHost : IDisposable
 {
-    private readonly IReadOnlyList<IEngine> _engines =
-    [
-        new PlaceholderEngine("overlay", s => $"level {s.Overlay}"),
-        new PlaceholderEngine("fps-limit", s => $"limit {s.FpsLimit}"),
-        new PlaceholderEngine("frame-gen", s => $"mode {s.FrameGen}"),
-        new PlaceholderEngine("surround", s => s.Surround ? $"on, {s.SurroundMode}" : "off"),
-        new PlaceholderEngine("shader", s => s.Shader ? "on" : "off"),
-    ];
+    private readonly OverlayEngine _overlay = new();
+    private readonly RtssEngine _fps = new();
+    private readonly IReadOnlyList<IEngine> _engines;
+
+    public EngineHost()
+    {
+        _engines =
+        [
+            _overlay,
+            _fps,
+            new PlaceholderEngine("frame-gen", s => $"mode {s.FrameGen}"),
+            new PlaceholderEngine("surround", s => s.Surround ? $"on, {s.SurroundMode}" : "off"),
+            new PlaceholderEngine("shader", s => s.Shader ? "on" : "off"),
+        ];
+    }
+
+    /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
+    public Dictionary<string, string> Status() => new()
+    {
+        ["fpsLimit"] = _fps.Status,
+    };
+
+    // Engines can take a moment (starting a process, copying RTSS), so they run on their own thread.
+    // Only the newest request matters: settings changed three times quickly are applied once.
+    private readonly object _gate = new();
+    private (GameInfo? Game, PanelSettings Settings)? _pending;
+    private readonly AutoResetEvent _wake = new(false);
+    private Thread? _worker;
+    private volatile bool _stopping;
+
+    public event Action? StatusChanged;
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        foreach (var engine in _engines)
+        lock (_gate) _pending = (game, settings.Clone());
+        if (_worker is null)
         {
-            try { engine.Apply(game, settings); }
-            catch (Exception ex) { Log.Error($"engine {engine.Name} failed", ex); }
+            _worker = new Thread(Work) { IsBackground = true, Name = "Sidebar.Engines" };
+            _worker.Start();
         }
+        _wake.Set();
+    }
+
+    private void Work()
+    {
+        while (!_stopping)
+        {
+            _wake.WaitOne();
+            (GameInfo? Game, PanelSettings Settings)? job;
+            lock (_gate) { job = _pending; _pending = null; }
+            if (job is null || _stopping) continue;
+
+            var before = string.Join("|", Status().Values);
+            foreach (var engine in _engines)
+            {
+                try { engine.Apply(job.Value.Game, job.Value.Settings); }
+                catch (Exception ex) { Log.Error($"engine {engine.Name} failed", ex); }
+            }
+            if (string.Join("|", Status().Values) != before) StatusChanged?.Invoke();
+        }
+    }
+
+    public void Dispose()
+    {
+        _stopping = true;
+        _wake.Set();
+        _worker?.Join(3000);
+        _overlay.Dispose();
+        _fps.Dispose();
     }
 }

@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Engines built by the CI jobs (overlay: patched LT MangoHud Windows). Missing ones are skipped. -->
+    <Content Include="engines\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -10,11 +10,59 @@ on:
 permissions:
   contents: write
 
+env:
+  # Engines are built from these exact commits, with Sidebar's patches applied.
+  LTMH_REPO: lumen-tools/LT-MangoHud-Windows
+  LTMH_COMMIT: 272727d5fa62d46013718c6aeb42911a2a0febaf
+  IGCL_COMMIT: 1db55c364b15649427a71a05d950ab9c1eaf9a07
+
 jobs:
-  build:
+  overlay-engine:
+    name: Overlay engine (LT MangoHud, embedded mode)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get LT MangoHud Windows
+        run: |
+          git init ltmh
+          git -C ltmh remote add origin https://github.com/${LTMH_REPO}
+          git -C ltmh fetch --depth 1 origin ${LTMH_COMMIT}
+          git -C ltmh checkout FETCH_HEAD
+          git -C ltmh apply "$GITHUB_WORKSPACE/engines/overlay/ltmh-embedded.patch"
+          mkdir -p ltmh/fork/include/thirdparty
+          curl -fsSL -o ltmh/fork/include/thirdparty/igcl_api.h \
+            "https://raw.githubusercontent.com/intel/drivers.gpu.control-library/${IGCL_COMMIT}/include/igcl_api.h"
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64 glslang-tools ninja-build python3-mako
+          pip install --break-system-packages -q meson mako
+
+      - name: Build
+        working-directory: ltmh/fork
+        run: |
+          meson setup build64 --cross-file mingw64.txt --buildtype=release -Dtests=disabled
+          ninja -C build64 src/LTMangoHudWindows.exe
+          x86_64-w64-mingw32-strip build64/src/LTMangoHudWindows.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay-engine
+          path: ltmh/fork/build64/src/LTMangoHudWindows.exe
+
+  app:
+    name: Sidebar
+    needs: overlay-engine
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: overlay-engine
+          path: src/Sidebar/engines/overlay
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -32,7 +80,7 @@ jobs:
           name: Sidebar-win-x64
           path: Sidebar-win-x64.zip
 
-      # Releases stay drafts until the frame-gen question with the Lossless Scaling developer is settled.
+      # Releases are drafts only, created from a tag v*. No tag is set until the first version is finished.
       - name: Draft release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh

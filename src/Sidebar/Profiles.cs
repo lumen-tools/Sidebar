@@ -11,7 +11,7 @@ public sealed class PanelSettings
     public string FpsLimit { get; set; } = "off";       // off, 30, 40, 60
     public string FrameGen { get; set; } = "off";       // off, x2, x3
     public bool Surround { get; set; }
-    public string SurroundMode { get; set; } = "headphones"; // headphones, speakers
+    public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
     public bool Shader { get; set; }
 
     public PanelSettings Clone() => (PanelSettings)MemberwiseClone();
@@ -27,7 +27,7 @@ public sealed class PanelSettings
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3"):
                 FrameGen = value.GetString()!; return true;
-            case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers"):
+            case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
             case "surround" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 Surround = value.GetBoolean(); return true;
