@@ -19,6 +19,9 @@ public sealed class App : Application
 
     private const string MutexName = @"Local\Sidebar.SingleInstance";
     private const string OpenEventName = @"Local\Sidebar.Open";
+    private const string QuitEventName = @"Local\Sidebar.Quit";
+    private EventWaitHandle? _quitSignal;
+    private RegisteredWaitHandle? _quitWait;
 
     private Mutex? _single;
     private EventWaitHandle? _openSignal;
@@ -35,6 +38,16 @@ public sealed class App : Application
     {
         base.OnStartup(e);
 
+        var args = e.Args.Select(a => a.ToLowerInvariant()).ToHashSet();
+        if (args.Contains("--uninstall")) { Uninstaller.Run(QuitEventName); Shutdown(); return; }
+        if (args.Contains("--quit"))
+        {
+            try { EventWaitHandle.OpenExisting(QuitEventName).Set(); } catch { }
+            Shutdown();
+            return;
+        }
+        if (args.Contains("--install")) Autostart.Set(true);
+
         // A second start just opens the panel of the running instance.
         _single = new Mutex(true, MutexName, out var first);
         if (!first)
@@ -45,6 +58,8 @@ public sealed class App : Application
         }
         _openSignal = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName);
         _openWait = ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.Invoke(() => OpenPanel()), null, -1, false);
+        _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
         Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started");
@@ -73,7 +88,14 @@ public sealed class App : Application
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
         ApplyCurrent();
+
+        // First start (or right after installing): show the setup page.
+        if (!SetupDone || args.Contains("--install")) { _showSetup = true; OpenPanel(); }
     }
+
+    private bool _showSetup;
+    private static readonly string SetupFlag = System.IO.Path.Combine(AppPaths.DataDir, "setup-done");
+    private static bool SetupDone => System.IO.File.Exists(SetupFlag);
 
     private void TogglePanel()
     {
@@ -106,6 +128,17 @@ public sealed class App : Application
                 break;
             case "close":
                 ClosePanel();
+                break;
+            case "components":
+                PushComponents();
+                break;
+            case "openComponent" when msg.TryGetProperty("id", out var cid):
+                Components.Open(cid.GetString() ?? "");
+                break;
+            case "setupDone":
+                try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
+                _showSetup = false;
+                PushState();
                 break;
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v)) ApplyCurrent();
@@ -147,6 +180,16 @@ public sealed class App : Application
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),
+            showSetup = _showSetup,
+        });
+    }
+
+    private void PushComponents()
+    {
+        _panel?.Send(new
+        {
+            type = "components",
+            items = Components.Check().Select(c => new { id = c.Id, name = c.Name, purpose = c.Purpose, found = c.Found, detail = c.Detail, action = c.Action is not null, actionLabel = c.ActionLabel }).ToArray(),
         });
     }
 
@@ -154,6 +197,7 @@ public sealed class App : Application
     {
         Log.Info("Quit from the panel");
         _openWait?.Unregister(null);
+        _quitWait?.Unregister(null);
         _controller?.Dispose();
         _engines.Dispose();
         _hotkey?.Dispose();

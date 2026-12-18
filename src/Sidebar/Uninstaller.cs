@@ -1,0 +1,77 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+
+namespace Sidebar;
+
+/// <summary>
+/// Run by the uninstaller (Sidebar.exe --uninstall). Everything Sidebar created is its own, so it all goes:
+/// the running instance and its engines, the autostart task, the data folder (profiles, the RTSS copy, logs)
+/// and its registry keys. The one setting outside Sidebar, the Windows default audio device, is given back.
+/// External programs (HiFi-Cable, Lossless Scaling) are not touched here: the setup asks about them.
+/// </summary>
+internal static class Uninstaller
+{
+    public static void Run(string quitEventName)
+    {
+        Log.Info("Uninstall");
+
+        // 1. Stop the running Sidebar; it stops its engines and restores the audio device itself.
+        try { EventWaitHandle.OpenExisting(quitEventName).Set(); } catch { }
+        var me = Environment.ProcessId;
+        foreach (var p in Process.GetProcessesByName("Sidebar").Where(p => p.Id != me))
+        {
+            try { if (!p.WaitForExit(10000)) p.Kill(); } catch { }
+        }
+        // Engines that might have been left behind by a crash.
+        foreach (var name in new[] { "LTMangoHudWindows", "WinGlass", "RTSS" })
+            foreach (var p in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    var path = Native.GetProcessPath((uint)p.Id) ?? "";
+                    if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase)) p.Kill();
+                }
+                catch { }
+            }
+
+        // 2. Audio device, in case Sidebar was not running cleanly.
+        RestoreDefaultDevice();
+
+        // 3. Autostart task.
+        Autostart.Set(false);
+
+        // 4. Registry keys of Sidebar and its engines.
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\lumen-tools\Sidebar", throwOnMissingSubKey: false); } catch { }
+
+        // 5. Data folder (profiles, RTSS copy, engine settings, WebView2 cache, logs).
+        var data = AppPaths.DataDir;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try { if (Directory.Exists(data)) Directory.Delete(data, recursive: true); break; }
+            catch { Thread.Sleep(500); }
+        }
+    }
+
+    private static void RestoreDefaultDevice()
+    {
+        try
+        {
+            var path = Path.Combine(AppPaths.DataDir, "surround.json");
+            if (!File.Exists(path)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (!doc.RootElement.TryGetProperty("PreviousDefaultId", out var prev) || prev.GetString() is not { } id) return;
+
+            using var e = new MMDeviceEnumerator();
+            var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (!current.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase)) return;
+            var dev = e.GetDevice(id);
+            if (dev.State == DeviceState.Active) Audio.PolicyConfig.SetDefault(id);
+        }
+        catch { }
+    }
+}

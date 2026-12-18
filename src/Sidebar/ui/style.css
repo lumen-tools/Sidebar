@@ -60,3 +60,4 @@ button { font: inherit; color: inherit; }
 .hints { display: flex; justify-content: space-between; font-size: 13px; color: var(--quiet); padding-top: 12px; }
 
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+.row.disabled .seg button { opacity: 0.4; cursor: default; }

@@ -18,6 +18,8 @@ let page = "quick";
 let focusIndex = 0;
 
 const pages = ["quick", "settings"];
+let components = [];
+let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
 function quickRows() {
@@ -32,7 +34,7 @@ function quickRows() {
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
     { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit, sub: (state.status || {}).fpsLimit || "",
       options: [["30", "30"], ["40", "40"], ["60", "60"], ["off", "Off"]] },
-    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen,
+    { kind: "seg", id: "frameGen", label: "Frame Gen", value: "off", disabled: true, sub: "Coming in a later version",
       options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"]] },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
@@ -58,6 +60,7 @@ function settingsRows() {
     { kind: "info", label: "Keyboard", sub: state.hotkey },
     { kind: "info", label: "Controller", sub: "Xbox + Y" },
     { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
+    { kind: "action", id: "openSetup", label: "Components and setup", run: () => { page = "setup"; focusIndex = 0; render(); } },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
     { kind: "note", text: "Overlay, FPS limit, shader and surround are connected. Frame gen follows." },
@@ -65,7 +68,23 @@ function settingsRows() {
   ];
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : settingsRows(); }
+function setupRows() {
+  const rows = [
+    { heading: "Setup" },
+    { kind: "note", text: "Sidebar brings its own engines. Two programs come from their official sites; Sidebar finds them by itself and uses its own copies, so your desktop versions stay as they are." },
+  ];
+  for (const c of components) {
+    if (c.action) {
+      rows.push({ kind: "action", id: "get-" + c.id, label: c.actionLabel + " \u00b7 " + c.name, sub: c.purpose, run: () => send({ type: "openComponent", id: c.id }) });
+    } else {
+      rows.push({ kind: "info", label: c.name, sub: (c.found ? "\u2713 " : "\u2717 ") + c.detail + " \u00b7 " + c.purpose });
+    }
+  }
+  rows.push({ kind: "action", id: "done", label: "Done", run: () => { send({ type: "setupDone" }); page = "quick"; focusIndex = 0; render(); } });
+  return rows;
+}
+
+function rowsFor(p) { return p === "quick" ? quickRows() : p === "setup" ? setupRows() : settingsRows(); }
 
 // ---------- rendering ----------
 
@@ -82,10 +101,10 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of pages) {
-    document.getElementById("page-" + p).hidden = p !== page;
-    document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page);
-  }
+  for (const p of ["quick", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
+  for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup"));
+  clearInterval(componentsTimer);
+  if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
 
   const container = document.getElementById("page-" + page);
   container.replaceChildren();
@@ -130,7 +149,8 @@ function render() {
       const b = el("button", "action" + (row.danger ? " danger" : ""), row.label);
       b.type = "button";
       b.addEventListener("click", () => activate(row));
-      r.replaceChildren(b);
+      if (row.sub) { const wrap = el("div"); wrap.append(b, el("div", "row-sub", row.sub)); r.replaceChildren(wrap); }
+      else r.replaceChildren(b);
     }
 
     if (row.kind !== "info") {
@@ -147,6 +167,7 @@ function render() {
 }
 
 let current = [];
+let setupShownOnce = false;
 
 function paintFocus() {
   current.forEach((row, i) => row.element.classList.toggle("focus", i === focusIndex));
@@ -201,7 +222,7 @@ function nav(key) {
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": activate(row); break;
-    case "b": if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "b": if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
     case "lb": switchPage(-1); break;
     case "rb": switchPage(+1); break;
   }
@@ -220,6 +241,8 @@ document.addEventListener("keydown", (e) => {
 for (const b of document.querySelectorAll(".rail-btn")) {
   b.addEventListener("click", () => { page = b.dataset.page; focusIndex = 0; render(); });
 }
+// "b" on the setup page goes back to settings instead of closing
+
 
 if (host) {
   host.addEventListener("message", (e) => {
@@ -228,9 +251,14 @@ if (host) {
     if (msg.type === "state") {
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
       render();
+      if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
+    } else if (msg.type === "components") {
+      components = Array.isArray(msg.items) ? msg.items : [];
+      if (page === "setup") render();
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
+      if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); return; }
       page = "quick";
       focusIndex = 0;
       render();
