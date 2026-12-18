@@ -143,6 +143,7 @@ public sealed class App : Application
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),
             status = _engines.Status(),
+            rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),

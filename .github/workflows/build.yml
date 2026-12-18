@@ -17,6 +17,8 @@ env:
   IGCL_COMMIT: 1db55c364b15649427a71a05d950ab9c1eaf9a07
   WINGLASS_REPO: lumen-tools/WinGlass
   WINGLASS_COMMIT: 87f1ca755bdf5fd54b46491628e3e289b494e373
+  ROOMS_REPO: lumen-tools/Decky-Headphone-Surround
+  ROOMS_COMMIT: 47674fffa357b6a859fa957c41e666b6bb632452
 
 jobs:
   overlay-engine:
@@ -75,12 +77,17 @@ jobs:
         working-directory: winglass
         run: msbuild /m /p:Configuration=Release /p:Platform=x64 ShaderGlass.sln
 
+      - name: Stage
+        shell: bash
+        run: |
+          mkdir stage
+          cp winglass/x64/Release/WinGlass.exe stage/
+          cp winglass/LICENSE stage/LICENSE-WinGlass.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: shader-engine
-          path: |
-            winglass/x64/Release/WinGlass.exe
-            winglass/LICENSE
+          path: stage/*
 
   app:
     name: Sidebar
@@ -98,6 +105,16 @@ jobs:
         with:
           name: shader-engine
           path: src/Sidebar/engines/shader
+
+      - name: Room presets (from Decky Headphone Surround)
+        shell: bash
+        run: |
+          git init rooms
+          git -C rooms remote add origin https://github.com/${ROOMS_REPO}
+          git -C rooms fetch --depth 1 origin ${ROOMS_COMMIT}
+          git -C rooms checkout FETCH_HEAD -- defaults/hrir-audio
+          mkdir -p src/Sidebar/engines/surround/rooms
+          cp rooms/defaults/hrir-audio/* src/Sidebar/engines/surround/rooms/
 
       - uses: actions/setup-dotnet@v4
         with:

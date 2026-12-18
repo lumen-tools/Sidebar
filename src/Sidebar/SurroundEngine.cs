@@ -1,0 +1,370 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows.Threading;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using Sidebar.Audio;
+
+namespace Sidebar;
+
+/// <summary>
+/// Surround, built on the idea of Virtual Surround Host: games play into VB-Audio HiFi-Cable (the Windows default
+/// device while surround is on), the engine reads the cable and either renders it binaurally for headphones
+/// (HeSuVi impulse responses, the rooms of the Headphone Surround plugin) or sends the channels unchanged to a
+/// 5.1 or 7.1 speaker system through ASIO. Only one of the two runs at a time. The real devices are never changed.
+/// </summary>
+internal sealed class SurroundEngine : IEngine, IDisposable
+{
+    private const float MixGain = 0.354f;   // as in the Headphone Surround plugin
+    private const double LfeCutoff = 120;
+
+    private sealed class Config
+    {
+        public string? HeadphonesDeviceId { get; set; }
+        public string? PreviousDefaultId { get; set; }
+        public string? AsioDriver { get; set; }
+        // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
+        public int[] Map71 { get; set; } = [0, 1, 2, 3, 6, 7, 4, 5];
+        public int[] Map51 { get; set; } = [0, 1, 2, 3, 4, 5];
+    }
+
+    private readonly string _configPath = Path.Combine(AppPaths.DataDir, "surround.json");
+    private Config _config = new();
+    private readonly Dispatcher _audio; // ASIO drivers want one STA thread with a message loop
+    private string? _running;           // "headphones|room" or "speakers71" etc.
+    private WasapiCapture? _capture;
+    private IWavePlayer? _output;
+    private DriftBuffer? _buffer;
+    private readonly Dictionary<string, Hrir> _hrirCache = new();
+
+    public string Name => "surround";
+    public string Status { get; private set; } = "";
+    public string Detail { get; private set; } = "";
+
+    public SurroundEngine()
+    {
+        LoadConfig();
+        Dispatcher? d = null;
+        using var ready = new ManualResetEventSlim();
+        var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); })
+        {
+            IsBackground = true,
+            Name = "Sidebar.Audio",
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        ready.Wait();
+        _audio = d!;
+    }
+
+    // ---------- rooms ----------
+
+    public static string BundledRoomsDir => Path.Combine(AppContext.BaseDirectory, "engines", "surround", "rooms");
+    public static readonly string HeSuViDir = @"C:\Program Files\EqualizerAPO\config\HeSuVi\hrir";
+
+    private static readonly Dictionary<string, string> RoomNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Studio Small - WDR Control Room 1"] = "Small Studio",
+        ["Studio Medium - WDR Control Room 7"] = "Medium Studio",
+        ["Studio Large - WDR Small Broadcast Studio"] = "Large Studio",
+        ["Studio TV - TU Ilmenau TV Studio"] = "TV Studio",
+        ["Room Listening - University of Salford Listening Room"] = "Listening Room",
+        ["Room Audio Lab - University of Rostock Audio Lab"] = "Audio Lab",
+        ["Room Conference - TU Ilmenau Conference Room"] = "Conference Room",
+        ["Room Lecture Hall - TU Berlin Auditorium 3"] = "Lecture Hall",
+        ["No Room - Neumann KU100 (SADIE II D01)"] = "Dry · Neumann KU100",
+        ["No Room - KEMAR (SADIE II D02)"] = "Dry · KEMAR",
+    };
+
+    /// <summary>The bundled rooms first (in the plugin's order), then every HeSuVi preset found on this PC.</summary>
+    public static List<(string Id, string Name)> Rooms()
+    {
+        var list = new List<(string, string)>();
+        foreach (var (stem, name) in RoomNames)
+            if (File.Exists(Path.Combine(BundledRoomsDir, stem + ".wav"))) list.Add((stem, name));
+        try
+        {
+            if (Directory.Exists(HeSuViDir))
+                foreach (var f in Directory.EnumerateFiles(HeSuViDir, "*.wav").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                    list.Add(("hesuvi:" + Path.GetFileName(f), "HeSuVi · " + Path.GetFileNameWithoutExtension(f)));
+        }
+        catch { }
+        return list;
+    }
+
+    private static string? RoomPath(string id)
+    {
+        if (id.StartsWith("hesuvi:"))
+        {
+            var name = Path.GetFileName(id["hesuvi:".Length..]); // never a path from outside the folder
+            var p = Path.Combine(HeSuViDir, name);
+            return File.Exists(p) ? p : null;
+        }
+        var bundled = Path.Combine(BundledRoomsDir, Path.GetFileName(id) + ".wav");
+        return File.Exists(bundled) ? bundled : null;
+    }
+
+    // ---------- applying ----------
+
+    public void Apply(GameInfo? game, PanelSettings settings)
+    {
+        var want = !settings.Surround ? null
+            : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
+            : settings.SurroundMode;
+        if (want == _running) return;
+        _audio.Invoke(() => Switch(want, game is not null));
+    }
+
+    private void Switch(string? want, bool gameRunning)
+    {
+        StopStreams();
+        if (want is null)
+        {
+            RestoreDefault();
+            _running = null;
+            Status = Detail = "";
+            return;
+        }
+
+        try
+        {
+            var enumerator = new MMDeviceEnumerator();
+            var cableOut = Find(enumerator, DataFlow.Render, "Hi-Fi Cable");
+            var cableIn = Find(enumerator, DataFlow.Capture, "Hi-Fi Cable");
+            if (cableOut is null || cableIn is null)
+            {
+                Status = "VB-Audio HiFi-Cable is not installed";
+                _running = want;
+                return;
+            }
+
+            // Remember the device the user had, to give it back when surround goes off.
+            var current = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (current.ID != cableOut.ID)
+            {
+                _config.PreviousDefaultId = current.ID;
+                _config.HeadphonesDeviceId ??= current.ID;
+            }
+
+            // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.
+            var channels = want == "speakers51" ? 6 : 8;
+            var mix = cableOut.AudioClient.MixFormat;
+            var notice = "";
+            if (mix.Channels != channels)
+            {
+                var ok = PolicyConfig.SetSpeakerLayout(cableOut.ID, channels, channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, mix.SampleRate);
+                notice = !ok ? $"Set Hi-Fi Cable Input to {(channels == 6 ? "5.1" : "7.1")} in the Windows sound settings"
+                    : gameRunning ? "Restart the game so it uses the new speaker layout" : "";
+            }
+            if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the default device");
+            SaveConfig();
+
+            if (want.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, want["headphones|".Length..]);
+            else StartSpeakers(cableIn, channels);
+
+            _running = want;
+            Status = notice;
+            Log.Info($"[surround] {want}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[surround] could not start", ex);
+            StopStreams();
+            Status = "Surround could not start";
+            _running = want;
+        }
+    }
+
+    private static MMDevice? Find(MMDeviceEnumerator e, DataFlow flow, string name) =>
+        e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room)
+    {
+        MMDevice? phones = null;
+        if (_config.HeadphonesDeviceId is { } id)
+            try { phones = enumerator.GetDevice(id); } catch { }
+        if (phones is null || phones.State != DeviceState.Active || phones.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase))
+            phones = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                .FirstOrDefault(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase));
+        if (phones is null) throw new InvalidOperationException("no headphones device");
+
+        var capture = new WasapiCapture(cableIn, true, 10);
+        var inRate = capture.WaveFormat.SampleRate;
+        var inChannels = capture.WaveFormat.Channels;
+        if (capture.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat && capture.WaveFormat is not WaveFormatExtensible)
+            throw new InvalidOperationException($"unexpected cable format {capture.WaveFormat}");
+
+        var path = RoomPath(room) ?? RoomPath("Studio Small - WDR Control Room 1") ?? throw new FileNotFoundException("no room preset");
+        var key = path + "@" + inRate;
+        if (!_hrirCache.TryGetValue(key, out var hrir)) _hrirCache[key] = hrir = Hrir.Load(path, inRate);
+        var convolver = new BinauralConvolver(hrir.Impulses);
+
+        var outRate = phones.AudioClient.MixFormat.SampleRate;
+        var buffer = new DriftBuffer(2, inRate, outRate, inRate / 50); // 20 ms of headroom
+        var lfe = new LowPass(LfeCutoff, inRate);
+        var limiter = new Limiter(inRate);
+        var B = BinauralConvolver.Block;
+
+        // Windows channel order of the cable: FL FR FC LFE BL BR SL SR (6 channels: FL FR FC LFE SL SR).
+        int[] speakerChannel = inChannels >= 8 ? [0, 1, 2, 4, 5, 6, 7] : [0, 1, 2, -1, -1, 4, 5];
+        var lfeChannel = inChannels >= 4 ? 3 : -1;
+        var blocks = new float[7][];
+        for (var s = 0; s < 7; s++) blocks[s] = new float[B];
+        var lfeBlock = new float[B];
+        var left = new float[B];
+        var right = new float[B];
+        var stereo = new float[B * 2];
+        var fill = 0;
+
+        capture.DataAvailable += (_, e) =>
+        {
+            var frames = e.BytesRecorded / (4 * inChannels);
+            var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            for (var f = 0; f < frames; f++)
+            {
+                for (var s = 0; s < 7; s++)
+                {
+                    var c = speakerChannel[s];
+                    blocks[s][fill] = c >= 0 ? samples[f * inChannels + c] : 0f;
+                }
+                lfeBlock[fill] = lfeChannel >= 0 ? samples[f * inChannels + lfeChannel] : 0f;
+                if (++fill < B) continue;
+                fill = 0;
+
+                convolver.Process(blocks, left, right);
+                for (var i = 0; i < B; i++)
+                {
+                    var bass = lfe.Next(lfeBlock[i]);
+                    left[i] = (left[i] + bass) * MixGain;
+                    right[i] = (right[i] + bass) * MixGain;
+                }
+                limiter.Process(left, right, B);
+                for (var i = 0; i < B; i++) { stereo[i * 2] = left[i]; stereo[i * 2 + 1] = right[i]; }
+                buffer.Write(stereo, B);
+            }
+        };
+
+        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, 20);
+        output.Init(new BufferProvider(buffer, outRate));
+        capture.StartRecording();
+        output.Play();
+        _capture = capture;
+        _output = output;
+        _buffer = buffer;
+        Detail = phones.FriendlyName;
+    }
+
+    private void StartSpeakers(MMDevice cableIn, int channels)
+    {
+        var drivers = AsioOut.GetDriverNames();
+        var driver = _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
+        if (driver is null)
+        {
+            Status = "No ASIO driver found";
+            return;
+        }
+
+        var capture = new WasapiCapture(cableIn, true, 10);
+        var inRate = capture.WaveFormat.SampleRate;
+        var inChannels = capture.WaveFormat.Channels;
+        var map = channels == 6 ? _config.Map51 : _config.Map71;
+        var asio = new AsioOut(driver);
+        var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
+        var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100); // ASIO runs at the cable's rate
+        var frame = new float[outChannels];
+
+        capture.DataAvailable += (_, e) =>
+        {
+            var frames = e.BytesRecorded / (4 * inChannels);
+            var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            var block = new float[frames * outChannels];
+            for (var f = 0; f < frames; f++)
+            {
+                Array.Clear(frame);
+                for (var c = 0; c < Math.Min(inChannels, map.Length); c++)
+                    if (map[c] < outChannels) frame[map[c]] = samples[f * inChannels + c];
+                Array.Copy(frame, 0, block, f * outChannels, outChannels);
+            }
+            buffer.Write(block, frames);
+        };
+
+        asio.Init(new BufferProvider(buffer, inRate));
+        capture.StartRecording();
+        asio.Play();
+        _capture = capture;
+        _output = asio;
+        _buffer = buffer;
+        _config.AsioDriver = driver;
+        SaveConfig();
+        Detail = driver;
+    }
+
+    /// <summary>Plays what the drift buffer holds, as 32-bit float at the output's rate.</summary>
+    private sealed class BufferProvider(DriftBuffer buffer, int rate) : IWaveProvider
+    {
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
+        private float[] _scratch = [];
+
+        public int Read(byte[] dest, int offset, int count)
+        {
+            var frames = count / (4 * buffer.Channels);
+            var needed = frames * buffer.Channels;
+            if (_scratch.Length < needed) _scratch = new float[needed];
+            buffer.Read(_scratch, 0, frames);
+            Buffer.BlockCopy(_scratch, 0, dest, offset, needed * 4);
+            return needed * 4;
+        }
+    }
+
+    private void StopStreams()
+    {
+        try { _capture?.StopRecording(); } catch { }
+        try { _output?.Stop(); } catch { }
+        try { _capture?.Dispose(); } catch { }
+        try { _output?.Dispose(); } catch { }
+        _capture = null;
+        _output = null;
+        _buffer = null;
+        Detail = "";
+    }
+
+    private void RestoreDefault()
+    {
+        try
+        {
+            if (_config.PreviousDefaultId is null) return;
+            var e = new MMDeviceEnumerator();
+            var dev = e.GetDevice(_config.PreviousDefaultId);
+            if (dev.State == DeviceState.Active) PolicyConfig.SetDefault(dev.ID);
+            Log.Info($"[surround] default device back to {dev.FriendlyName}");
+        }
+        catch (Exception ex) { Log.Error("[surround] default device could not be restored", ex); }
+    }
+
+    private void LoadConfig()
+    {
+        try { if (File.Exists(_configPath)) _config = JsonSerializer.Deserialize<Config>(File.ReadAllText(_configPath)) ?? new(); }
+        catch (Exception ex) { Log.Error("surround.json could not be read", ex); }
+    }
+
+    private void SaveConfig()
+    {
+        try { File.WriteAllText(_configPath, JsonSerializer.Serialize(_config, new JsonSerializerOptions { WriteIndented = true })); }
+        catch (Exception ex) { Log.Error("surround.json could not be saved", ex); }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            _audio.Invoke(() =>
+            {
+                StopStreams();
+                if (_running is not null) RestoreDefault();
+                _running = null;
+            });
+            _audio.InvokeShutdown();
+        }
+        catch { }
+    }
+}

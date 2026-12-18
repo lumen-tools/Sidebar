@@ -12,6 +12,7 @@ public sealed class PanelSettings
     public string FrameGen { get; set; } = "off";       // off, x2, x3
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
+    public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
     public string ShaderPreset { get; set; } = "any";       // any, 3d, 2d, pixel
 
@@ -30,6 +31,8 @@ public sealed class PanelSettings
                 FrameGen = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
+            case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
+                SurroundRoom = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "any", "3d", "2d", "pixel"):
                 ShaderPreset = value.GetString()!; return true;
             case "surround" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
@@ -39,6 +42,13 @@ public sealed class PanelSettings
             default:
                 return false;
         }
+    }
+
+    private static bool IsRoomId(string? v)
+    {
+        if (string.IsNullOrWhiteSpace(v) || v.Length > 200) return false;
+        var name = v.StartsWith("hesuvi:") ? v["hesuvi:".Length..] : v;
+        return name.Length > 0 && System.IO.Path.GetFileName(name) == name;
     }
 
     private static bool Allowed(string? v, params string[] options) => v is not null && options.Contains(v);

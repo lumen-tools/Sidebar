@@ -1,0 +1,244 @@
+using System.Numerics;
+
+namespace Sidebar.Audio;
+
+/// <summary>Radix-2 complex FFT on separate real/imaginary arrays (in place).</summary>
+internal sealed class Fft
+{
+    private readonly int _n;
+    private readonly int[] _rev;
+    private readonly float[] _cos, _sin;
+
+    public Fft(int n)
+    {
+        if (n < 2 || (n & (n - 1)) != 0) throw new ArgumentException("FFT size must be a power of two");
+        _n = n;
+        _rev = new int[n];
+        var bits = (int)Math.Log2(n);
+        for (var i = 0; i < n; i++)
+        {
+            var r = 0;
+            for (var b = 0; b < bits; b++) if ((i & (1 << b)) != 0) r |= 1 << (bits - 1 - b);
+            _rev[i] = r;
+        }
+        _cos = new float[n / 2];
+        _sin = new float[n / 2];
+        for (var i = 0; i < n / 2; i++)
+        {
+            _cos[i] = (float)Math.Cos(2 * Math.PI * i / n);
+            _sin[i] = (float)Math.Sin(2 * Math.PI * i / n);
+        }
+    }
+
+    /// <summary>Forward transform when inverse is false. The inverse is not scaled by 1/n.</summary>
+    public void Transform(float[] re, float[] im, bool inverse)
+    {
+        var n = _n;
+        for (var i = 0; i < n; i++)
+        {
+            var j = _rev[i];
+            if (j > i)
+            {
+                (re[i], re[j]) = (re[j], re[i]);
+                (im[i], im[j]) = (im[j], im[i]);
+            }
+        }
+        var sign = inverse ? 1f : -1f;
+        for (var size = 2; size <= n; size <<= 1)
+        {
+            var half = size >> 1;
+            var step = n / size;
+            for (var start = 0; start < n; start += size)
+            {
+                for (var k = 0; k < half; k++)
+                {
+                    var wr = _cos[k * step];
+                    var wi = sign * _sin[k * step];
+                    var a = start + k;
+                    var b = a + half;
+                    var tr = re[b] * wr - im[b] * wi;
+                    var ti = re[b] * wi + im[b] * wr;
+                    re[b] = re[a] - tr;
+                    im[b] = im[a] - ti;
+                    re[a] += tr;
+                    im[a] += ti;
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Uniformly partitioned overlap-save convolution of several inputs into two outputs (the two ears).
+/// Every input has one impulse response per ear; all products are summed in the frequency domain, so each
+/// block costs one FFT per input and one inverse FFT per ear. Block size 256 samples.
+/// </summary>
+internal sealed class BinauralConvolver
+{
+    public const int Block = 256;
+    private const int N = Block * 2;
+    private const int Bins = N / 2 + 1;
+    private static readonly int Padded = (Bins + Vector<float>.Count - 1) / Vector<float>.Count * Vector<float>.Count;
+
+    private readonly Fft _fft = new(N);
+    private readonly int _inputs, _partitions;
+    // [input][ear][partition] -> spectrum (re, im)
+    private readonly float[][][][] _hRe, _hIm;
+    // [input][slot] -> spectrum of an input frame (frequency-domain delay line)
+    private readonly float[][][] _xRe, _xIm;
+    private readonly float[][] _history; // last block of each input (overlap-save)
+    private int _head;
+
+    private readonly float[] _re = new float[N], _im = new float[N];
+    private readonly float[] _accRe = new float[Padded], _accIm = new float[Padded];
+
+    /// <param name="impulses">[input][ear] impulse response, all of equal length.</param>
+    public BinauralConvolver(float[][][] impulses)
+    {
+        _inputs = impulses.Length;
+        var length = impulses.Max(i => Math.Max(i[0].Length, i[1].Length));
+        _partitions = Math.Max(1, (length + Block - 1) / Block);
+
+        _hRe = new float[_inputs][][][];
+        _hIm = new float[_inputs][][][];
+        for (var s = 0; s < _inputs; s++)
+        {
+            _hRe[s] = new float[2][][];
+            _hIm[s] = new float[2][][];
+            for (var ear = 0; ear < 2; ear++)
+            {
+                _hRe[s][ear] = new float[_partitions][];
+                _hIm[s][ear] = new float[_partitions][];
+                var h = impulses[s][ear];
+                for (var p = 0; p < _partitions; p++)
+                {
+                    Array.Clear(_re);
+                    Array.Clear(_im);
+                    for (var i = 0; i < Block; i++)
+                    {
+                        var idx = p * Block + i;
+                        if (idx < h.Length) _re[i] = h[idx];
+                    }
+                    _fft.Transform(_re, _im, inverse: false);
+                    var r = new float[Padded];
+                    var m = new float[Padded];
+                    Array.Copy(_re, r, Bins);
+                    Array.Copy(_im, m, Bins);
+                    _hRe[s][ear][p] = r;
+                    _hIm[s][ear][p] = m;
+                }
+            }
+        }
+
+        _xRe = new float[_inputs][][];
+        _xIm = new float[_inputs][][];
+        _history = new float[_inputs][];
+        for (var s = 0; s < _inputs; s++)
+        {
+            _xRe[s] = new float[_partitions][];
+            _xIm[s] = new float[_partitions][];
+            for (var p = 0; p < _partitions; p++)
+            {
+                _xRe[s][p] = new float[Padded];
+                _xIm[s][p] = new float[Padded];
+            }
+            _history[s] = new float[Block];
+        }
+    }
+
+    /// <summary>Processes one block. input[s] holds Block samples of input s; left/right receive Block samples.</summary>
+    public void Process(float[][] input, float[] left, float[] right)
+    {
+        _head = (_head + _partitions - 1) % _partitions;
+        for (var s = 0; s < _inputs; s++)
+        {
+            // Frame = previous block followed by the new block.
+            Array.Copy(_history[s], 0, _re, 0, Block);
+            Array.Copy(input[s], 0, _re, Block, Block);
+            Array.Clear(_im);
+            Array.Copy(input[s], _history[s], Block);
+            _fft.Transform(_re, _im, inverse: false);
+            Array.Copy(_re, _xRe[s][_head], Bins);
+            Array.Copy(_im, _xIm[s][_head], Bins);
+        }
+
+        Ear(0, left);
+        Ear(1, right);
+    }
+
+    private void Ear(int ear, float[] output)
+    {
+        Array.Clear(_accRe);
+        Array.Clear(_accIm);
+        var vc = Vector<float>.Count;
+        for (var s = 0; s < _inputs; s++)
+        {
+            for (var p = 0; p < _partitions; p++)
+            {
+                var slot = (_head + p) % _partitions;
+                var xr = _xRe[s][slot]; var xi = _xIm[s][slot];
+                var hr = _hRe[s][ear][p]; var hi = _hIm[s][ear][p];
+                for (var k = 0; k < Padded; k += vc)
+                {
+                    var a = new Vector<float>(xr, k); var b = new Vector<float>(xi, k);
+                    var c = new Vector<float>(hr, k); var d = new Vector<float>(hi, k);
+                    (new Vector<float>(_accRe, k) + a * c - b * d).CopyTo(_accRe, k);
+                    (new Vector<float>(_accIm, k) + a * d + b * c).CopyTo(_accIm, k);
+                }
+            }
+        }
+
+        // Rebuild the full spectrum from the half spectrum (real signal) and transform back.
+        for (var k = 0; k < Bins; k++) { _re[k] = _accRe[k]; _im[k] = _accIm[k]; }
+        for (var k = Bins; k < N; k++) { _re[k] = _accRe[N - k]; _im[k] = -_accIm[N - k]; }
+        _fft.Transform(_re, _im, inverse: true);
+        const float scale = 1f / N;
+        for (var i = 0; i < Block; i++) output[i] = _re[Block + i] * scale; // overlap-save: keep the second half
+    }
+}
+
+/// <summary>RBJ biquad low-pass (used for the LFE channel).</summary>
+internal sealed class LowPass
+{
+    private readonly float _b0, _b1, _b2, _a1, _a2;
+    private float _x1, _x2, _y1, _y2;
+
+    public LowPass(double cutoff, double sampleRate, double q = 0.707)
+    {
+        var w0 = 2 * Math.PI * cutoff / sampleRate;
+        var alpha = Math.Sin(w0) / (2 * q);
+        var cos = Math.Cos(w0);
+        var a0 = 1 + alpha;
+        _b0 = (float)((1 - cos) / 2 / a0);
+        _b1 = (float)((1 - cos) / a0);
+        _b2 = _b0;
+        _a1 = (float)(-2 * cos / a0);
+        _a2 = (float)((1 - alpha) / a0);
+    }
+
+    public float Next(float x)
+    {
+        var y = _b0 * x + _b1 * _x1 + _b2 * _x2 - _a1 * _y1 - _a2 * _y2;
+        _x2 = _x1; _x1 = x; _y2 = _y1; _y1 = y;
+        return y;
+    }
+}
+
+/// <summary>Keeps the output below the ceiling: instant attack, smooth release. No look-ahead, so no extra latency.</summary>
+internal sealed class Limiter(double sampleRate, float ceiling = 0.89f, double releaseSeconds = 0.1)
+{
+    private readonly float _release = (float)Math.Exp(-1.0 / (releaseSeconds * sampleRate));
+    private float _gain = 1f;
+
+    public void Process(float[] left, float[] right, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var peak = Math.Max(Math.Abs(left[i]), Math.Abs(right[i]));
+            var target = peak > ceiling ? ceiling / peak : 1f;
+            _gain = target < _gain ? target : target + (_gain - target) * _release;
+            left[i] *= _gain;
+            right[i] *= _gain;
+        }
+    }
+}

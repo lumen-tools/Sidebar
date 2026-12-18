@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -36,9 +36,13 @@ function quickRows() {
       options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"]] },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: { headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "" },
+      sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
+        ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "") },
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
+    ...(s.surroundMode === "headphones" && (state.rooms || []).length
+      ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
+      : []),
     { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: "CRT Vibe" },
     { kind: "seg", id: "shaderPreset", label: "Look", value: s.shaderPreset,
       options: [["any", "Any"], ["3d", "3D"], ["2d", "2D"], ["pixel", "Pixel"]] },
@@ -56,7 +60,7 @@ function settingsRows() {
     { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
-    { kind: "note", text: "Overlay, FPS limit and shader are connected. Frame gen and surround follow." },
+    { kind: "note", text: "Overlay, FPS limit, shader and surround are connected. Frame gen follows." },
     { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
   ];
 }
@@ -107,6 +111,12 @@ function render() {
         seg.append(b);
       }
       r.append(seg);
+    } else if (row.kind === "cycle") {
+      const current = row.options.find(([v]) => v === row.value) || row.options[0];
+      const b = el("button", "cycle", "\u2039  " + (current ? current[1] : "") + "  \u203a");
+      b.type = "button";
+      b.addEventListener("click", () => cycle(row, +1));
+      r.append(b);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -157,10 +167,19 @@ function setValue(row, value) {
 function activate(row) {
   if (!row || row.disabled) return;
   if (row.kind === "switch") setValue(row, !row.value);
+  else if (row.kind === "cycle") cycle(row, +1);
   else if (row.kind === "action") row.run();
 }
 
+function cycle(row, dir) {
+  const n = row.options.length;
+  if (!n) return;
+  const i = Math.max(0, row.options.findIndex(([v]) => v === row.value));
+  setValue(row, row.options[(i + dir + n) % n][0]);
+}
+
 function step(row, dir) {
+  if (row && row.kind === "cycle") { cycle(row, dir); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);
   const next = row.options[Math.min(row.options.length - 1, Math.max(0, i + dir))];
