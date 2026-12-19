@@ -17,6 +17,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     private Process? _process;
     private Hooks? _hooks;
     private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
+    private bool _startedEarly;
     private int? _globalLimit; // the limit now in the global profile (null: not set since RTSS started)
 
     public string Name => "fps-limit";
@@ -27,6 +28,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var limit = settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
+        // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
+        // not when the first game appears.
+        if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -114,7 +118,11 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         catch (FileNotFoundException) { shared = "RTSS's list does not exist (RTSS not running?)"; }
         catch (Exception ex) { shared = "RTSS's list unreadable: " + ex.Message; }
         var mods = modules.Count == 0 ? "no RTSS hooks loaded" : "hooks: " + string.Join(", ", modules.Select(m => m.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase) ? "Sidebar's " + Path.GetFileName(m) : m));
-        return (inShared || modules.Any(m => m.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase)), $"pid {pid}, {mods}; {shared}");
+        // RTSS's list is the real test: a game is in it only once RTSS has hooked its graphics. Hooks that were loaded
+        // into a game that was already running often never get there.
+        var listReadable = shared.StartsWith("in RTSS") || shared.StartsWith("not in RTSS");
+        var hooked = listReadable ? inShared : modules.Any(m => m.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase));
+        return (hooked, $"pid {pid}, {mods}; {shared}");
     }
 
     /// <summary>The paths of all RTSS hook DLLs loaded in a process.</summary>

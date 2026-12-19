@@ -93,15 +93,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     /// The pixel size for a source resolution (as in Decky Glass): the game picture is scaled down to that many lines.
     /// "native" is 1; "manual" uses the value set by hand.
     /// </summary>
-    public static double PixelSize(PanelSettings s, IntPtr window)
-    {
-        var lines = s.ShaderSource switch { "240p" => 240, "480p" => 480, "144p" => 144, "160p" => 160, "192p" => 192, _ => 0 };
-        if (s.ShaderSource == "manual") return double.TryParse(s.ShaderPixelSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 1, 20) : 1;
-        if (lines == 0) return 1;
-        Native.GetClientRect(window, out var r);
-        var height = r.Bottom - r.Top;
-        return height > lines ? Math.Clamp(Math.Round(height / (double)lines, 3), 1, 20) : 1;
-    }
+    public static double PixelSize(PanelSettings s, IntPtr window) =>
+        // Always set by hand (pixel size 1 = the game's own resolution).
+        double.TryParse(s.ShaderPixelSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) ? Math.Clamp(px, 1, 20) : 1;
 
     private readonly string _exe = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "WinGlass.exe");
     private readonly string _dataDir = Path.Combine(AppPaths.DataDir, "shader");

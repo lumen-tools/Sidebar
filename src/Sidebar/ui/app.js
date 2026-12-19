@@ -206,9 +206,6 @@ function overlayRows() {
 
 // ---------- Shader settings (as in Decky Glass: source resolution, pixel size, filter, parameters) ----------
 
-const SOURCE_OPTIONS = [["native", "Native"], ["240p", "240p"], ["480p", "480i/p"], ["144p", "144p"], ["160p", "160p"], ["192p", "192p"], ["manual", "Manual"]];
-const SOURCE_NOTES = { native: "Full resolution, pixel size 1 (CRT Vibe, FakeHDR \u2026)", "240p": "NES, SNES, Mega Drive, PS1, N64, Saturn, Arcade",
-  "480p": "PS2, GameCube, Wii, Dreamcast", "144p": "Game Boy, Game Boy Color", "160p": "Game Boy Advance", "192p": "Nintendo DS", manual: "Pixel size set by hand" };
 
 let shaderSettingsFrom = "quick";
 function openShaderSettings() {
@@ -229,13 +226,9 @@ function shaderSettingsRows() {
   const params = shaderParams.preset === s.shaderPreset ? shaderParams.items : [];
   const rows = [
     { heading: presetLabel(s.shaderPreset) },
-    { kind: "cycle", id: "shaderSource", label: "Source resolution", value: s.shaderSource, options: SOURCE_OPTIONS,
-      sub: SOURCE_NOTES[s.shaderSource] || "" },
-    ...(s.shaderSource === "manual"
-      ? [{ kind: "slider", id: "shaderPixelSize", label: "Pixel size", min: 1, max: 20, step: 0.25,
-          value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") }]
-      : []),
-    { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: s.shaderSource === "native",
+    { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
+      value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
+    { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: (parseFloat(s.shaderPixelSize) || 1) <= 1,
       sub: "Averages each source pixel when scaling down (removes the mosaic)" },
     { heading: params.length ? `Parameters (${params.length})` : "Parameters" },
   ];
