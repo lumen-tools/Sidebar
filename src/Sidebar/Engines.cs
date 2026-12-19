@@ -44,6 +44,7 @@ public sealed class EngineHost : IDisposable
             _surround,
             _shader,
         ];
+        _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -72,7 +73,8 @@ public sealed class EngineHost : IDisposable
 
     public event Action? StatusChanged;
 
-    // While one of Sidebar's own copies works, a desktop version started later is closed again (after AppCloser).
+    // As long as Sidebar runs, the desktop versions of its programs are closed (after AppCloser), whether or not
+    // Sidebar's own copy is working at the moment: they never run side by side.
     private System.Threading.Timer? _closer;
     private int _closing;
 
@@ -83,7 +85,7 @@ public sealed class EngineHost : IDisposable
         {
             foreach (var engine in _engines.OfType<IDesktopCounterpart>())
             {
-                if (_stopping || !engine.Active) continue;
+                if (_stopping) return;
                 foreach (var name in engine.DesktopNames) DesktopCloser.Close(name);
             }
         }
@@ -98,7 +100,6 @@ public sealed class EngineHost : IDisposable
         {
             _worker = new Thread(Work) { IsBackground = true, Name = "Sidebar.Engines" };
             _worker.Start();
-            _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 2000, 2000);
         }
         _wake.Set();
     }

@@ -60,17 +60,17 @@ installed only where it is missing (Windows 11 has it).
 
 ## Desktop versions
 
-Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame generation and surround. While one of them is working, Sidebar closes the desktop version of that program, like [AppCloser](https://github.com/lumen-tools/AppCloser) (asked to close first, ended after 3 seconds). Programs are found by process name, wherever they are installed:
+Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame generation and surround. As long as Sidebar runs, it closes the desktop versions of these programs, like [AppCloser](https://github.com/lumen-tools/AppCloser) (asked to close first, ended after 3 seconds). Programs are found by process name, wherever they are installed:
 
-| While this is on in Sidebar | Closed on the desktop |
+| Sidebar's part | Closed on the desktop |
 |---|---|
 | FPS limit | `RTSS.exe` |
 | Overlay | `LTMangoHudWindows.exe` |
-| Frame Gen or scaling | `LosslessScaling.exe` |
+| Frame Gen and scaling | `LosslessScaling.exe` |
 | Shader | `WinGlass.exe` |
 | Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Live.Meter.exe` |
 
-When everything is off in Sidebar, the desktop versions can be used as usual.
+To use a desktop version, quit Sidebar first (Settings → Quit Sidebar).
 
 ## Xbox mode (full screen experience)
 
