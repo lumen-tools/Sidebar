@@ -311,8 +311,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private static string Format((int Rate, int Bits) f) => $"{f.Rate / 1000.0:0.#} kHz / {f.Bits} bit";
 
     /// <summary>
-    /// Checks that every part of the running chain has the same format: Hi-Fi Cable Input (games play into it),
-    /// Hi-Fi Cable Output (Sidebar records it) and, for headphones, the headphones; and that it is the format chosen on
+    /// Checks that every part of the running chain has the same format: Hi-Fi Cable Input (games play into it, Sidebar
+    /// takes the sound from it by loopback) and, for headphones, the headphones; and that it is the format chosen on
     /// the Sound page. Null when all is well, else what differs and which formats all of them can take.
     /// Called once a second while the panel is open, so a change in the Windows sound settings is noticed too.
     /// </summary>
@@ -325,7 +325,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var parts = new List<(string Name, MMDevice Device, int Channels)>();
             var cableOut = e.GetDevice(_cableOutId);
             parts.Add(("Hi-Fi Cable Input", cableOut, cableOut.AudioClient.MixFormat.Channels));
-            if (Find(e, DataFlow.Capture, "Hi-Fi Cable") is { } cableIn) parts.Add(("Hi-Fi Cable Output", cableIn, cableIn.AudioClient.MixFormat.Channels));
             if (_phonesId is not null) { var p = e.GetDevice(_phonesId); parts.Add((p.FriendlyName, p, 2)); }
 
             var formats = parts.Select(x => (x.Name, Format: PolicyConfig.GetDeviceFormat(x.Device.ID))).ToList();
@@ -522,11 +521,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             var enumerator = new MMDeviceEnumerator();
+            // Only the playback side of the cable is used (as in Virtual Surround Host): games play into Hi-Fi Cable
+            // Input and Sidebar takes the sound from it by WASAPI loopback. Hi-Fi Cable Output (recording) is not needed.
             var cableOut = Find(enumerator, DataFlow.Render, "Hi-Fi Cable");
-            var cableIn = Find(enumerator, DataFlow.Capture, "Hi-Fi Cable");
-            if (cableOut is null || cableIn is null)
+            if (cableOut is null)
             {
-                Status = CableMissing(enumerator, cableOut is null ? DataFlow.Render : DataFlow.Capture);
+                Status = CableMissing(enumerator, DataFlow.Render);
                 Log.Info($"[surround] {Status}; playback devices: {string.Join(", ", enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Select(d => d.FriendlyName))}");
                 _running = want;
                 return;
@@ -555,31 +555,27 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 notice = !ok ? $"Set Hi-Fi Cable Input to {(channels == 6 ? "5.1" : "7.1")} in the Windows sound settings"
                     : gameRunning ? "Restart the game so it uses the new speaker layout" : "";
             }
-            // The chain's format: both ends of the cable (games play into its input, Sidebar records its output) get the
-            // sample rate and bit depth chosen on the Sound page; the headphones follow the cable below.
+            // The chain's format: Hi-Fi Cable Input gets the sample rate and bit depth chosen on the Sound page; the
+            // loopback and the headphones follow it below.
             if (_config.SampleRate > 0 || _config.BitDepth > 0)
             {
-                var mask = channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71;
-                foreach (var dev in new[] { cableOut, cableIn })
+                var now = PolicyConfig.GetDeviceFormat(cableOut.ID);
+                var rate = _config.SampleRate > 0 ? _config.SampleRate : now?.Rate ?? mix.SampleRate;
+                var bits = _config.BitDepth > 0 ? _config.BitDepth : now?.Bits ?? 24;
+                if (now != (rate, bits))
                 {
-                    var now = PolicyConfig.GetDeviceFormat(dev.ID);
-                    var rate = _config.SampleRate > 0 ? _config.SampleRate : now?.Rate ?? mix.SampleRate;
-                    var bits = _config.BitDepth > 0 ? _config.BitDepth : now?.Bits ?? 24;
-                    if (now == (rate, bits)) continue;
-                    var devChannels = dev == cableIn ? cableIn.AudioClient.MixFormat.Channels : channels;
-                    var devMask = devChannels == 6 ? PolicyConfig.Mask51 : devChannels == 8 ? PolicyConfig.Mask71 : mask;
-                    if (!PolicyConfig.SetFormat(dev.ID, devChannels, devMask, rate, bits))
-                        notice = $"Hi-Fi Cable does not take {rate / 1000.0:0.#} kHz / {bits} bit";
+                    if (!PolicyConfig.SetFormat(cableOut.ID, channels, channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, rate, bits))
+                        notice = $"Hi-Fi Cable Input does not take {Format((rate, bits))}";
+                    cableOut = enumerator.GetDevice(cableOut.ID); // reopen: the shared format changed
                 }
-                cableIn = enumerator.GetDevice(cableIn.ID); // reopen: the shared format changed
             }
             if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the default device");
             _cableOutId = cableOut.ID;
             SaveConfig();
 
             Status = "";
-            if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, plain["headphones|".Length..], swap);
-            else StartSpeakers(cableIn, channels, straight, swap);
+            if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], swap);
+            else StartSpeakers(cableOut, channels, straight, swap);
 
             _running = want;
             if (Status == "") Status = notice;
@@ -629,7 +625,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         return any is null ? "VB-Audio HiFi-Cable not found" : $"{which} is turned off in the Windows sound settings";
     }
 
-    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room, bool swap)
+    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cable, string room, bool swap)
     {
         CloseDesktop();
         MMDevice? phones = null;
@@ -644,7 +640,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         if (phones is null) throw new InvalidOperationException("no headphones device");
 
-        var capture = new WasapiCapture(cableIn, true, BufferMs(cableIn.AudioClient.MixFormat.SampleRate));
+        var capture = new CableLoopback(cable, BufferMs(cable.AudioClient.MixFormat.SampleRate));
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
         if (capture.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat && capture.WaveFormat is not WaveFormatExtensible)
@@ -724,7 +720,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         Detail = phones.FriendlyName;
     }
 
-    private void StartSpeakers(MMDevice cableIn, int channels, bool straight, bool swap)
+    private void StartSpeakers(MMDevice cable, int channels, bool straight, bool swap)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var drivers = AsioOut.GetDriverNames();
@@ -735,7 +731,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
 
-        var capture = new WasapiCapture(cableIn, true, BufferMs(cableIn.AudioClient.MixFormat.SampleRate));
+        var capture = new CableLoopback(cable, BufferMs(cable.AudioClient.MixFormat.SampleRate));
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
         // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6;
@@ -864,4 +860,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch { }
     }
+}
+
+/// <summary>
+/// WASAPI loopback of Hi-Fi Cable Input: what Windows plays into the cable, without its recording side (as Virtual
+/// Surround Host does with JUCE). Polled, because loopback streams do not signal events on every Windows version.
+/// </summary>
+internal sealed class CableLoopback : WasapiCapture
+{
+    public CableLoopback(MMDevice playbackDevice, int bufferMs) : base(playbackDevice, false, Math.Max(bufferMs, 3)) { }
+
+    protected override AudioClientStreamFlags GetAudioClientStreamFlags() => AudioClientStreamFlags.Loopback;
 }
