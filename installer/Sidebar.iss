@@ -83,6 +83,132 @@ begin
         end;
 end;
 
+{ ---------- Offline: programs brought along in a "Programs" folder next to the setup ---------- }
+
+{ Searches a folder and its subfolders for the first file matching Mask. }
+function FindFile(Dir, Mask: String): String;
+var
+  Rec: TFindRec;
+begin
+  Result := '';
+  if FindFirst(AddBackslash(Dir) + Mask, Rec) then
+  try
+    repeat
+      if (Rec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+      begin
+        Result := AddBackslash(Dir) + Rec.Name;
+        exit;
+      end;
+    until not FindNext(Rec);
+  finally
+    FindClose(Rec);
+  end;
+  if FindFirst(AddBackslash(Dir) + '*', Rec) then
+  try
+    repeat
+      if ((Rec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (Rec.Name <> '.') and (Rec.Name <> '..') then
+      begin
+        Result := FindFile(AddBackslash(Dir) + Rec.Name, Mask);
+        if Result <> '' then exit;
+      end;
+    until not FindNext(Rec);
+  finally
+    FindClose(Rec);
+  end;
+end;
+
+{ Unpacks a ZIP into a new folder in the setup's temporary folder; returns that folder. }
+function Unzip(Zip, Name: String): String;
+var
+  Code: Integer;
+begin
+  Result := ExpandConstant('{tmp}\') + Name;
+  ForceDirectories(Result);
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath ''' + Zip + ''' -DestinationPath ''' + Result + ''' -Force"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function RtssInstalled: Boolean;
+begin
+  Result := RegValueExists(HKLM32, 'SOFTWARE\Unwinder\RTSS', 'InstallDir') or RegValueExists(HKLM64, 'SOFTWARE\Unwinder\RTSS', 'InstallDir') or
+            FileExists(ExpandConstant('{commonpf32}\RivaTuner Statistics Server\RTSS.exe')) or FileExists(ExpandConstant('{commonpf64}\RivaTuner Statistics Server\RTSS.exe'));
+end;
+
+function HiFiCableInstalled: Boolean;
+var
+  Command: String;
+begin
+  Result := FindUninstaller(HKLM64, 'Hi-Fi Cable', Command) or FindUninstaller(HKLM32, 'Hi-Fi Cable', Command);
+end;
+
+function WebView2Installed: Boolean;
+var
+  Version: String;
+begin
+  Result := (RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) or
+             RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version))
+            and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+{ Installs what is in the Programs folder and not yet on this PC. Nothing is downloaded here. }
+procedure InstallBroughtPrograms;
+var
+  Dir, F, Setup, Folder: String;
+  Code: Integer;
+begin
+  Dir := ExpandConstant('{src}\Programs');
+  if not DirExists(Dir) then exit;
+
+  if not WebView2Installed then
+  begin
+    F := FindFile(Dir, 'MicrosoftEdgeWebView2RuntimeInstaller*.exe');
+    if F <> '' then
+    begin
+      WizardForm.StatusLabel.Caption := 'Installing the WebView2 runtime...';
+      Exec(F, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  end;
+
+  if not RtssInstalled then
+  begin
+    Setup := FindFile(Dir, 'RTSSSetup*.exe');
+    if Setup = '' then
+    begin
+      F := FindFile(Dir, '*RTSSSetup*.zip');
+      if F <> '' then Setup := FindFile(Unzip(F, 'rtss'), 'RTSSSetup*.exe');
+    end;
+    if Setup <> '' then
+    begin
+      WizardForm.StatusLabel.Caption := 'Installing RivaTuner Statistics Server...';
+      Exec(Setup, '/S', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  end;
+
+  if not HiFiCableInstalled then
+  begin
+    Folder := '';
+    F := FindFile(Dir, 'HiFiCableAsioBridgeSetup*.zip');
+    if F <> '' then Folder := Unzip(F, 'hificable')
+    else if FindFile(Dir, '*Setup*x64*.exe') <> '' then Folder := Dir;
+    if Folder <> '' then
+    begin
+      Setup := FindFile(Folder, '*Setup*x64*.exe');
+      if Setup = '' then Setup := FindFile(Folder, '*Setup*.exe');
+      if Setup <> '' then
+      begin
+        WizardForm.StatusLabel.Caption := 'Installing VB-Audio HiFi-Cable (confirm in its window)...';
+        { VB-Audio's own setup window: it installs a driver and asks for a restart. }
+        Exec(Setup, '', ExtractFileDir(Setup), SW_SHOW, ewWaitUntilTerminated, Code);
+      end;
+    end;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then InstallBroughtPrograms;
+end;
+
 function Ask(Text: String): Boolean;
 begin
   Result := MsgBox(Text, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;

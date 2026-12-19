@@ -35,6 +35,30 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
 
 Requirements: Windows 10 (2004) or 11, 64-bit. .NET is included. Microsoft Edge WebView2 Runtime (part of Windows 11).
 
+### Without internet
+
+Sidebar's own engines (overlay, shaders, scalers, surround) are inside the setup. The other programs can come along
+too: put their installers in a folder named **`Programs`** next to the setup. The setup then installs whatever is not
+on the PC yet from there, without downloading anything.
+
+```
+Sidebar-Setup-1.0.x.exe
+Programs\
+    [Guru3D]-RTSSSetup737Build28314.zip         RivaTuner Statistics Server (or RTSSSetup737.exe, any RTSSSetup*.exe / *RTSSSetup*.zip)
+    HiFiCableAsioBridgeSetup_v1007.zip           VB-Audio HiFi-Cable & ASIO Bridge (the ZIP as downloaded)
+    MicrosoftEdgeWebView2RuntimeInstallerX64.exe Microsoft Edge WebView2 Runtime, "Standalone Installer x64" (only needed on Windows 10)
+```
+
+| Program | Where to get it | How the setup installs it |
+|---|---|---|
+| RTSS | guru3d.com, RTSS download | silently (`/S`) |
+| HiFi-Cable | vb-audio.com/Cable, "HiFi-Cable & ASIO Bridge" | VB-Audio's own setup window opens (it installs a driver; restart afterwards) |
+| WebView2 Runtime | developer.microsoft.com/microsoft-edge/webview2, "Evergreen Standalone Installer", x64 | silently |
+| Lossless Scaling | Steam | not possible offline from a file: install it in Steam beforehand (Steam can then start offline) |
+
+Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`,
+`MicrosoftEdgeWebView2RuntimeInstaller`). Subfolders are searched as well.
+
 ## Xbox mode (full screen experience)
 
 - **Opening the panel:** in Xbox mode Windows keeps the Xbox button for Game Bar. Use **View + Y** there (the default
