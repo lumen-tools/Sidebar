@@ -284,21 +284,25 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Command: String;
-  Code: Integer;
+  Command, List: String;
 begin
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
 
-  { Shared with other programs on this PC (for example VSH or the ASIO Bridge), so only on request. }
+  { The programs Sidebar used are the user's own installations: Sidebar leaves them alone and only lists the ones that are
+    still installed, so they can be removed by hand if nothing else needs them. }
+  List := '';
+  if RegValueExists(HKLM32, 'SOFTWARE\Unwinder\RTSS', 'InstallDir') or RegValueExists(HKLM64, 'SOFTWARE\Unwinder\RTSS', 'InstallDir') then
+    List := List + '  - RivaTuner Statistics Server (RTSS)' + #13#10;
   if FindUninstaller(HKLM64, 'Hi-Fi Cable', Command) or FindUninstaller(HKLM32, 'Hi-Fi Cable', Command) then
-    if Ask('Sidebar is removed.' + #13#10#13#10 +
-           'Also uninstall VB-Audio HiFi-Cable?' + #13#10 +
-           'Other programs (for example Virtual Surround Host or the ASIO Bridge) may still use it. A restart may be needed afterwards.') then
-      Exec(ExpandConstant('{cmd}'), '/C "' + Command + '"', '', SW_SHOW, ewWaitUntilTerminated, Code);
-
-  { Lossless Scaling is a purchase in the Steam library; Steam removes it, the purchase stays. }
+    List := List + '  - VB-Audio HiFi-Cable' + #13#10;
   if RegKeyExists(HKLM64, UninstallKey + '\Steam App 993090') or RegKeyExists(HKLM32, UninstallKey + '\Steam App 993090') then
-    if Ask('Also uninstall Lossless Scaling through Steam?' + #13#10 +
-           'It stays in your Steam library and can be installed again at any time.') then
-      ShellExec('', 'steam://uninstall/993090', '', '', SW_SHOW, ewNoWait, Code);
+    List := List + '  - Lossless Scaling (in Steam; it stays in your library)' + #13#10;
+  if FindUninstaller(HKLM64, 'HWiNFO', Command) or FindUninstaller(HKLM32, 'HWiNFO', Command) then
+    List := List + '  - HWiNFO' + #13#10;
+  if RegKeyExists(HKLM64, UninstallKey + '\PawnIO') or RegKeyExists(HKLM32, UninstallKey + '\PawnIO') then
+    List := List + '  - PawnIO' + #13#10;
+  if List <> '' then
+    MsgBox('Sidebar is removed.' + #13#10#13#10 +
+           'Sidebar used these programs, which are still installed:' + #13#10#13#10 + List + #13#10 +
+           'If nothing else needs them, you can uninstall them in Windows Settings > Apps.', mbInformation, MB_OK);
 end;

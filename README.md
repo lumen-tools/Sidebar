@@ -98,7 +98,7 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 
 ## Uninstall
 
-Windows Settings › Apps › Sidebar. Everything Sidebar created is removed: its engines, the RTSS copy, profiles, logs, registry keys and the autostart task, and the default audio device is given back. Setup then asks, one by one and with *No* preselected, whether HiFi-Cable and Lossless Scaling should be removed too, since other programs may use them.
+Windows Settings › Apps › Sidebar. Everything Sidebar created is removed: its engines, the RTSS copy, profiles, logs, registry keys and the autostart task, and the default audio device is given back. At the end it lists the programs Sidebar used that are still installed (RTSS, HiFi-Cable, Lossless Scaling, HWiNFO, PawnIO); they are your own installations and stay, so you can remove them in Windows Settings › Apps if nothing else needs them.
 
 ## Known limits
 
