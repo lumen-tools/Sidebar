@@ -17,6 +17,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     private Process? _process;
     private Hooks? _hooks;
     private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
+    private int? _globalLimit; // the limit now in the global profile (null: not set since RTSS started)
 
     public string Name => "fps-limit";
     public bool Active => IsOurRtssRunning();
@@ -28,14 +29,18 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         var limit = settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
         if (game is null) return; // the limit is per game executable
 
-        if (_applied.TryGetValue(game.Exe, out var last) && last == limit && IsOurRtssRunning()) return;
-        if (limit == 0 && !_applied.ContainsKey(game.Exe) && !Directory.Exists(_copyDir)) return; // nothing to undo
+        // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
+        // it starts, so a per-game profile made later would only work after a restart of the game. Sidebar keeps
+        // the per-game values itself and puts the current game's value into the global profile.
+        if (_globalLimit == limit && IsOurRtssRunning()) { _applied[game.Exe] = limit; return; }
+        if (limit == 0 && _globalLimit is null && !Directory.Exists(_copyDir)) return; // nothing to undo
 
         if (!EnsureRunning()) return;
         try
         {
             _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
-            _hooks.SetFramerateLimit(game.Exe, limit);
+            _hooks.SetGlobal("FramerateLimit", limit);
+            _globalLimit = limit;
             _applied[game.Exe] = limit;
             Status = "";
             // RTSS's hooks stay in a game until it ends: a game started while the desktop RTSS ran still reads
@@ -277,6 +282,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
+            RemoveGameProfiles(); // a game profile would hide the global limit from that game
+            _globalLimit = null;
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
@@ -314,6 +321,22 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _process = null;
         // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
+    }
+
+    /// <summary>Removes per-game profiles of Sidebar's RTSS (earlier versions made them); only Global stays.</summary>
+    private void RemoveGameProfiles()
+    {
+        try
+        {
+            var dir = Path.Combine(_copyDir, "Profiles");
+            if (!Directory.Exists(dir)) return;
+            foreach (var file in Directory.GetFiles(dir, "*.cfg"))
+            {
+                if (Path.GetFileName(file).Equals("Global", StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(file); } catch (Exception ex) { Log.Error($"[fps-limit] {Path.GetFileName(file)} could not be removed", ex); }
+            }
+        }
+        catch (Exception ex) { Log.Error("[fps-limit] game profiles could not be removed", ex); }
     }
 
     private bool IsOurs(Process p)
