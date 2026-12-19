@@ -79,13 +79,24 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                     var report = HookReport(pid, exe);
                     Log.Info($"[fps-limit] {exe}: {report.Text}");
                     if (report.Hooked) return;
-                    Thread.Sleep(4000);
-                    report = HookReport(pid, exe);
-                    Log.Info($"[fps-limit] {exe} (4 s later): {report.Text}");
-                    if (!report.Hooked)
+                    // RTSS lists a game only a while after it started (here 10-20 s): asked again every 5 s for 30 s
+                    // before the panel says so, and the note goes again if RTSS lists the game later after all.
+                    const string note = "RTSS is not in this game yet: restart the game";
+                    for (var waited = 5; waited <= 90; waited += 5)
                     {
-                        Status = "RTSS is not in this game yet: restart the game";
-                        StatusChanged?.Invoke();
+                        Thread.Sleep(5000);
+                        report = HookReport(pid, exe);
+                        if (report.Hooked)
+                        {
+                            Log.Info($"[fps-limit] {exe} ({waited} s later): {report.Text}");
+                            if (Status == note) { Status = ""; StatusChanged?.Invoke(); }
+                            return;
+                        }
+                        if (waited == 30)
+                        {
+                            Log.Info($"[fps-limit] {exe} ({waited} s later): {report.Text}");
+                            if (Status == "") { Status = note; StatusChanged?.Invoke(); }
+                        }
                     }
                 });
             }
