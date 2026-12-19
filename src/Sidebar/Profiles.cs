@@ -37,7 +37,7 @@ public sealed class PanelSettings
     public bool FgMultiDisplay { get; set; }            // keep showing while another window is in front
     public string FlowScale { get; set; } = "100";      // 25–100 (% of the resolution used for motion)
     public string FgCapture { get; set; } = "wgc";      // wgc, dxgi
-    public string FgSync { get; set; } = "vsync";       // off (allow tearing), default, vsync, vsync2 (half), vsync3 (third)
+    public string FgSync { get; set; } = "default";     // off (allow tearing), default, vsync, vsync2 (half), vsync3 (third)
     public string FgLatency { get; set; } = "3";        // max frame latency 1–10
     public string Scaling { get; set; } = "none";       // none, ls1, fsr, nis, sgsr, bicubic, sharpbilinear, bilinear, integer, nearest
     public string ScaleSharpness { get; set; } = "5";   // 0–10
