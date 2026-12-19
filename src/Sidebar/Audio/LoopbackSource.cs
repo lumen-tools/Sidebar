@@ -38,13 +38,14 @@ internal sealed class LoopbackSource : IDisposable
     public void Start()
     {
         _stop = false;
-        using var started = new ManualResetEventSlim();
+        // Not disposed here: the capture thread may still set it after a slow start (the timeout below).
+        var started = new ManualResetEventSlim();
         Exception? startError = null;
         _thread = new Thread(() => Run(started, e => startError = e)) { IsBackground = true, Name = "Sidebar.Loopback", Priority = ThreadPriority.Highest };
         _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
-        started.Wait(5000);
-        if (startError is not null) throw new InvalidOperationException("loopback could not start: " + startError.Message, startError);
+        if (!started.Wait(5000)) { Dispose(); throw new TimeoutException("loopback did not start within 5 s"); }
+        if (startError is not null) { Dispose(); throw new InvalidOperationException("loopback could not start: " + startError.Message, startError); }
     }
 
     private void Run(ManualResetEventSlim started, Action<Exception> startFailed)

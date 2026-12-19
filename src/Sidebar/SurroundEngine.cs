@@ -805,14 +805,28 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             }
         };
 
-        var volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones.ID) : null;
-        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, outLatencyMs);
-        output.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
-        output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("headphones", e.Exception); };
-        capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
-        StartMeter(inChannels);
-        capture.Start();
-        output.Play();
+        VolumeFollower? volume = null;
+        WasapiOut? output = null;
+        try
+        {
+            output = new WasapiOut(phones, AudioClientShareMode.Shared, true, outLatencyMs);
+            output.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+            output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("headphones", e.Exception); };
+            capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
+            StartMeter(inChannels);
+            capture.Start();
+            output.Play();
+            // Only once the chain runs: a follower of a chain that did not start would keep changing the volume.
+            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones.ID) : null;
+        }
+        catch
+        {
+            // A chain that did not start leaves nothing running behind.
+            StartMeter(0);
+            try { capture.Dispose(); } catch { }
+            try { output?.Dispose(); } catch { }
+            throw;
+        }
         _volume = volume;
         _capture = capture;
         _output = output;
@@ -877,9 +891,19 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
         capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
-        StartMeter(inChannels);
-        capture.Start();
-        asio.Play();
+        try
+        {
+            StartMeter(inChannels);
+            capture.Start();
+            asio.Play();
+        }
+        catch
+        {
+            StartMeter(0);
+            try { capture.Dispose(); } catch { }
+            try { asio.Dispose(); } catch { }
+            throw;
+        }
         _capture = capture;
         _output = asio;
         _buffer = buffer;
