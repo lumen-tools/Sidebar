@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -36,8 +36,12 @@ function quickRows() {
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
     { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit, sub: (state.status || {}).fpsLimit || "",
       options: [["30", "30"], ["40", "40"], ["60", "60"], ["off", "Off"]] },
-    { kind: "seg", id: "frameGen", label: "Frame Gen", value: "off", disabled: true, sub: "Coming in a later version",
-      options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"]] },
+    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: (state.status || {}).frameGen || "LSFG 3.1",
+      options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"], ["x4", "×4"]] },
+    ...(s.frameGen !== "off"
+      ? [{ kind: "seg", id: "flowScale", label: "Flow scale", value: s.flowScale, sub: "Lower for 4K or weaker GPUs",
+          options: [["100", "100%"], ["75", "75%"], ["50", "50%"]] }]
+      : []),
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
@@ -68,7 +72,7 @@ function settingsRows() {
     { kind: "action", id: "openSetup", label: "Components and setup", run: () => { page = "setup"; focusIndex = 0; render(); } },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
-    { kind: "note", text: "Overlay, FPS limit, shader and surround are connected. Frame gen follows." },
+    { kind: "note", text: "Frame Gen uses LSFG 3.1 from your Lossless Scaling (Steam). LSFG 4 follows." },
     { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
   ];
 }

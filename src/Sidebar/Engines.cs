@@ -31,6 +31,7 @@ public sealed class EngineHost : IDisposable
     private readonly RtssEngine _fps = new();
     private readonly ShaderEngine _shader = new();
     private readonly SurroundEngine _surround = new();
+    private readonly FrameGenEngine _frameGen = new();
     private readonly IReadOnlyList<IEngine> _engines;
 
     public EngineHost()
@@ -39,7 +40,7 @@ public sealed class EngineHost : IDisposable
         [
             _overlay,
             _fps,
-            new PlaceholderEngine("frame-gen", s => $"mode {s.FrameGen}"),
+            _frameGen,
             _surround,
             _shader,
         ];
@@ -49,6 +50,7 @@ public sealed class EngineHost : IDisposable
     public Dictionary<string, string> Status() => new()
     {
         ["fpsLimit"] = _fps.Status,
+        ["frameGen"] = _frameGen.Status,
         ["surround"] = _surround.Status,
         ["surroundDevice"] = _surround.Detail,
     };
@@ -102,5 +104,6 @@ public sealed class EngineHost : IDisposable
         _fps.Dispose();
         _shader.Dispose();
         _surround.Dispose();
+        _frameGen.Dispose();
     }
 }

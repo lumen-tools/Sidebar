@@ -9,7 +9,8 @@ public sealed class PanelSettings
 {
     public string Overlay { get; set; } = "off";        // off, 1, 2, 3, 4
     public string FpsLimit { get; set; } = "off";       // off, 30, 40, 60
-    public string FrameGen { get; set; } = "off";       // off, x2, x3
+    public string FrameGen { get; set; } = "off";       // off, x2, x3, x4
+    public string FlowScale { get; set; } = "100";      // 100, 75, 50 (% of the resolution used for motion)
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
@@ -28,8 +29,10 @@ public sealed class PanelSettings
                 Overlay = value.GetString()!; return true;
             case "fpsLimit" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "30", "40", "60"):
                 FpsLimit = value.GetString()!; return true;
-            case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3"):
+            case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4"):
                 FrameGen = value.GetString()!; return true;
+            case "flowScale" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "100", "75", "50"):
+                FlowScale = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
             case "speakerOrder" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "standard", "straight"):

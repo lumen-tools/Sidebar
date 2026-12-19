@@ -31,7 +31,7 @@ internal static class Components
             cable, cable ? "Installed" : "Not found", cable ? null : "https://vb-audio.com/Cable/", "Get HiFi-Cable"));
 
         var ls = LosslessScalingDir();
-        list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen comes in a later version of Sidebar",
+        list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen reads Lossless.dll from your Steam copy (LSFG 3.1)",
             ls is not null, ls is null ? "Not installed" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));
         return list;
     }

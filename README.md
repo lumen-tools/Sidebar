@@ -15,7 +15,7 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass), CRT Vibe looks | built with `engines/shader/winglass-embedded.patch` |
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
 | Surround · speakers | 5.1 or 7.1 straight to an ASIO device | replaces the VB-Audio ASIO Bridge |
-| Frame Gen | not in version 1 | planned: an lsfg-style engine that reads `Lossless.dll` from your Steam copy |
+| Frame Gen | ×2, ×3, ×4, flow scale | Sidebar's own LSFG 3.1 engine on DirectX 11. It captures the game with Windows Graphics Capture (any graphics API) and reads the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
 
 Settings can be global or per game (*Per-game profile* switch at the top of the panel).
 
@@ -25,7 +25,7 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
 2. The setup page opens. It shows what Sidebar found and links to the official downloads for what is missing:
    - **RTSS** (for the FPS limit), from Guru3D.
    - **VB-Audio HiFi-Cable** (for surround), from vb-audio.com. Windows asks once to install the driver.
-   - **Lossless Scaling** (for Frame Gen in a later version), through Steam.
+   - **Lossless Scaling**, through Steam (needed for Frame Gen; nothing from it is included in Sidebar).
 3. Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon).
 
 Requirements: Windows 10 (2004) or 11, 64-bit. .NET is included. Microsoft Edge WebView2 Runtime (part of Windows 11).
@@ -68,3 +68,13 @@ GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubu
 ## Licences
 
 Sidebar's own code: see `LICENSE` (to be chosen). Bundled: LT MangoHud Windows (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
+
+## License
+
+Sidebar is licensed under the GNU General Public License v3.0 (see `LICENSE`).
+
+The frame generation engine is a DirectX 11 port of the LSFG 3.1 pipeline from
+[MAKO Renderer](https://github.com/eugeniosegala/MAKO) (GPL-3.0), which builds on
+[lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) version 2 (GPL-3.0).
+Lossless Scaling and its shaders belong to THS; Sidebar does not include them.
+You need your own copy of Lossless Scaling from Steam.

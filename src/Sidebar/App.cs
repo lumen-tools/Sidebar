@@ -11,10 +11,13 @@ namespace Sidebar;
 public sealed class App : Application
 {
     [STAThread]
-    public static void Main()
+    public static int Main(string[] args)
     {
+        // Sidebar's own frame generation process (started by FrameGenEngine): no app, no panel.
+        if (args.Length > 0 && args[0] == "--framegen") return FrameGen.FrameGenHost.Run(args);
+
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        app.Run();
+        return app.Run();
     }
 
     private const string MutexName = @"Local\Sidebar.SingleInstance";
