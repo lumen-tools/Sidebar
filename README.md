@@ -33,11 +33,21 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
 
 Requirements: Windows 10 (2004) or 11, 64-bit. .NET is included. Microsoft Edge WebView2 Runtime (part of Windows 11).
 
+## Xbox mode (full screen experience)
+
+- **Opening the panel:** in Xbox mode Windows keeps the Xbox button for Game Bar. Use **View + Y** there (the default
+  shortcut accepts both Xbox + Y and View + Y; Settings › Controller picks one, or LB + RB + Y).
+- **Start with Windows:** Sidebar starts through a scheduled task at sign-in, not through the startup apps list, which
+  Xbox mode holds back until the desktop.
+- **Windows:** the panel, the overlay, the shader and the frame generation window are tool windows above the game, not
+  app windows, so Xbox mode's one-window rule does not apply to them. The controller and the mouse work even when Windows
+  keeps the keyboard focus on the game.
+
 ## Controls
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | Xbox + Y | Ctrl + Alt + P |
+| Open / close | Xbox + Y or View + Y | Ctrl + Alt + P |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Toggle, press | A | Enter |

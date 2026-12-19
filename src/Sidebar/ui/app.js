@@ -73,8 +73,11 @@ function settingsRows() {
       value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
     { heading: "Open the panel" },
     { kind: "info", label: "Keyboard", sub: state.hotkey },
-    { kind: "info", label: "Controller", sub: "Xbox + Y" },
-    { kind: "note", text: "If the Xbox button also opens the Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Windows Settings \u203a Gaming \u203a Xbox Game Bar." },
+    { kind: "cycle", id: "controllerShortcut", label: "Controller", value: state.controllerShortcut || "auto",
+      options: [["auto", "Xbox + Y or View + Y"], ["guide", "Xbox + Y"], ["view", "View + Y"], ["lbrb", "LB + RB + Y"]],
+      set: (v) => send({ type: "controllerShortcut", value: v }) },
+    { kind: "note", text: "In Windows\u2019 Xbox mode the Xbox button belongs to Game Bar: open Sidebar with View + Y there. " +
+      "On the desktop, if the Xbox button also opens Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Settings \u203a Gaming \u203a Xbox Game Bar." },
     { kind: "action", id: "openSetup", label: "Components and setup", run: () => { page = "setup"; focusIndex = 0; render(); } },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },

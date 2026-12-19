@@ -86,7 +86,7 @@ public sealed class App : Application
         _hotkey = new HotkeyService();
         _hotkey.Pressed += TogglePanel;
 
-        _controller = new ControllerService();
+        _controller = new ControllerService { Shortcut = LoadShortcut() };
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
@@ -181,6 +181,11 @@ public sealed class App : Application
                 _autostartOn = Autostart.IsEnabled();
                 PushState();
                 break;
+            case "controllerShortcut" when msg.TryGetProperty("value", out var cs) && ControllerService.Shortcuts.Contains(cs.GetString()):
+                if (_controller is not null) _controller.Shortcut = cs.GetString()!;
+                try { System.IO.File.WriteAllText(ShortcutFile, cs.GetString()); } catch { }
+                PushState();
+                break;
             case "quit":
                 Quit();
                 break;
@@ -191,6 +196,18 @@ public sealed class App : Application
     {
         var game = _games?.Current;
         _engines.Apply(game, _profiles.Effective(game?.Exe));
+    }
+
+    private static readonly string ShortcutFile = System.IO.Path.Combine(AppPaths.DataDir, "controller-shortcut.txt");
+
+    private static string LoadShortcut()
+    {
+        try
+        {
+            var v = System.IO.File.Exists(ShortcutFile) ? System.IO.File.ReadAllText(ShortcutFile).Trim() : "auto";
+            return ControllerService.Shortcuts.Contains(v) ? v : "auto";
+        }
+        catch { return "auto"; }
     }
 
     private void PushState()
@@ -205,6 +222,7 @@ public sealed class App : Application
             status = _engines.Status(),
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             autostart = _autostartOn,
+            controllerShortcut = _controller?.Shortcut ?? "auto",
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),
             showSetup = _showSetup,

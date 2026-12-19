@@ -8,7 +8,7 @@ namespace Sidebar;
 public sealed class ControllerService : IDisposable
 {
     private const ushort Up = 0x0001, Down = 0x0002, Left = 0x0004, Right = 0x0008;
-    private const ushort LB = 0x0100, RB = 0x0200, Guide = 0x0400, A = 0x1000, B = 0x2000, Y = 0x8000;
+    private const ushort Menu = 0x0010, View = 0x0020, LB = 0x0100, RB = 0x0200, Guide = 0x0400, A = 0x1000, B = 0x2000, Y = 0x8000;
     private const short StickThreshold = 16000;
     private const int FirstRepeatMs = 380, RepeatMs = 110;
 
@@ -19,6 +19,14 @@ public sealed class ControllerService : IDisposable
 
     private ushort _held;
     private DateTime _heldSince, _lastRepeat;
+
+    /// <summary>
+    /// Which buttons open the panel: "auto" (Xbox + Y, or View + Y), "guide" (Xbox + Y), "view" (View + Y),
+    /// "lbrb" (LB + RB + Y). In Windows' Xbox mode the Xbox button belongs to Game Bar, so View + Y is the way there.
+    /// </summary>
+    public volatile string Shortcut = "auto";
+
+    public static readonly string[] Shortcuts = ["auto", "guide", "view", "lbrb"];
 
     public event Action? ToggleRequested;
     public event Action<string>? Navigate;   // up, down, left, right, a, b, lb, rb
@@ -63,8 +71,8 @@ public sealed class ControllerService : IDisposable
             _previous[i] = buttons;
             combined |= buttons;
 
-            // Xbox + Y: Y pressed while the Xbox button is held.
-            if ((buttons & Guide) != 0 && (pressed & Y) != 0)
+            // Y pressed while the shortcut's other buttons are held.
+            if ((pressed & Y) != 0 && ShortcutHeld(buttons))
             {
                 ToggleRequested?.Invoke();
                 continue;
@@ -80,6 +88,14 @@ public sealed class ControllerService : IDisposable
         if (PanelOpen) Directions(combined);
         else _held = 0;
     }
+
+    private bool ShortcutHeld(ushort buttons) => Shortcut switch
+    {
+        "guide" => (buttons & Guide) != 0,
+        "view" => (buttons & View) != 0,
+        "lbrb" => (buttons & (LB | RB)) == (LB | RB),
+        _ => (buttons & Guide) != 0 || (buttons & View) != 0,
+    };
 
     /// <summary>Folds the left stick into the D-pad bits so both navigate the same way.</summary>
     private static ushort WithStick(Native.XINPUT_GAMEPAD pad)

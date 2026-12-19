@@ -148,10 +148,33 @@ public sealed class PanelWindow : Window
         OpenChanged?.Invoke(true);
         Show();
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _xHidden, _top, _width, _height, Native.SWP_SHOWWINDOW);
-        Activate();
+        TakeFocus();
         _web.Focus();
         Send(new { type = "shown" });
         StartSlide();
+    }
+
+    /// <summary>
+    /// Brings the panel to the front for the keyboard. Windows only lets the foreground app hand on the focus
+    /// (strictly so in Xbox mode), so the panel joins the input of the window in front for a moment.
+    /// The controller and the mouse work either way: Sidebar reads the controller itself.
+    /// </summary>
+    private void TakeFocus()
+    {
+        Activate();
+        if (Native.GetForegroundWindow() == _hwnd) return;
+        var front = Native.GetForegroundWindow();
+        var frontThread = front == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(front, out _);
+        var ownThread = Native.GetCurrentThreadId();
+        if (frontThread == 0 || frontThread == ownThread) return;
+        if (!Native.AttachThreadInput(ownThread, frontThread, true)) return;
+        try
+        {
+            Native.SetForegroundWindow(_hwnd);
+            Native.BringWindowToTop(_hwnd);
+        }
+        finally { Native.AttachThreadInput(ownThread, frontThread, false); }
+        if (Native.GetForegroundWindow() != _hwnd) Log.Info("[panel] Windows kept the focus on the game: keyboard needs a click, controller and mouse work");
     }
 
     public void Close(bool returnFocus)
