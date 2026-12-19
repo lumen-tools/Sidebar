@@ -55,13 +55,13 @@ function homeRows() {
       sub: state.game ? "All plugins use settings for this game only" : "Open the panel over a game to use this",
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
-    { kind: "plugin", page: "overlay", key: "overlayOn", label: "Overlay", value: !!s.overlayOn,
-      sub: `Level ${s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlay] || ""}` },
-    { kind: "plugin", page: "fps", key: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn,
-      sub: (state.status || {}).fpsLimit || `${s.fpsLimit} fps` },
-    { kind: "plugin", page: "lossless", key: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled, sub: ls.sub },
-    { kind: "plugin", page: "shader", key: "shader", label: "Shader", value: !!s.shader, sub: shaderSub(s) },
-    { kind: "plugin", page: "sound", key: "surround", label: "Sound", value: !!s.surround, sub: surroundSub(s) },
+    { kind: "plugin", page: "overlay", label: "Overlay",
+      sub: s.overlayOn ? `Level ${s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlay] || ""}` : "Off" },
+    { kind: "plugin", page: "fps", label: "FPS limit",
+      sub: (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
+    { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: s.lsEnabled ? ls.sub : "Off" },
+    { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
+    { kind: "plugin", page: "sound", label: "Sound", sub: s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
   ];
@@ -70,7 +70,7 @@ function homeRows() {
 function soundRows() {
   const s = state.settings;
   return [
-    { kind: "switch", id: "surround", label: "Sound", value: s.surround,
+    { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: surroundSub(s) },
     { kind: "meter" },
     { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
@@ -536,17 +536,9 @@ function render() {
       group.append(prev, value, next);
       r.append(group);
     } else if (row.kind === "plugin") {
-      // A plugin: the row opens its page, the switch turns it on or off (controller: A opens, left / right switch).
+      // A plugin, as in Decky: the row opens its page; it is switched on and off there.
       r.classList.add("plugin");
-      const sw = el("button", "switch" + (row.value ? " on" : ""));
-      sw.type = "button";
-      sw.setAttribute("role", "switch");
-      sw.setAttribute("aria-checked", row.value ? "true" : "false");
-      sw.setAttribute("aria-label", row.label + " on or off");
-      sw.addEventListener("click", (e) => { e.stopPropagation(); setValue({ id: row.key }, !row.value); });
-      const right = el("div", "plugin-right");
-      right.append(sw, el("span", "chevron", "\u203a"));
-      r.append(right);
+      r.append(el("span", "chevron", "\u203a"));
       r.addEventListener("click", () => openPage(row.page));
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
@@ -642,7 +634,6 @@ function step(row, dir) {
     return;
   }
   if (row && row.kind === "cycle") { cycle(row, dir); return; }
-  if (row && row.kind === "plugin") { if ((dir > 0) !== !!row.value) setValue({ id: row.key }, dir > 0); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);
   const next = row.options[Math.min(row.options.length - 1, Math.max(0, i + dir))];

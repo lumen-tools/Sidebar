@@ -88,12 +88,12 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar).
 | --- | --- | --- |
 | Open / close | Xbox + Y or View + Y | Ctrl + Alt + P |
 | Move | D-pad or left stick | Arrow keys |
-| Change a value; turn a plugin off / on in the overview | Left / right | Left / right |
+| Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |
 | Back / close | B | Esc |
 | Previous / next plugin | LB / RB | Page Up / Page Down |
 
-The panel opens on an overview of its five plugins, as in Decky: Overlay, FPS limit, Lossless Scaling, Shader and Sound. Each has a switch there and a page of its own with all its settings; the per-game profile at the top applies to all five. With the mouse, the switch turns a plugin on or off and the rest of the row opens it.
+The panel opens on an overview of its five plugins, as in Decky: Overlay, FPS limit, Lossless Scaling, Shader and Sound. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all five.
 
 If the Xbox button also opens the Game Bar, turn off *Open Xbox Game Bar using this button on a controller* in Windows Settings › Gaming › Xbox Game Bar.
 
