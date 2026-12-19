@@ -27,7 +27,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var limit = settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
+        var limit = !settings.FpsLimitOn || settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
         // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
         // not when the first game appears.
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }

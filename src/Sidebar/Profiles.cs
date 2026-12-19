@@ -7,12 +7,14 @@ namespace Sidebar;
 /// <summary>Everything the panel can set. One instance is the global profile, others belong to single games.</summary>
 public sealed class PanelSettings
 {
-    public string Overlay { get; set; } = "off";        // off, 1, 2, 3, 4
+    public bool OverlayOn { get; set; }                  // the Overlay plugin's switch
+    public string Overlay { get; set; } = "1";          // level 1, 2, 3, 4 (kept while the overlay is off)
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
-    public string FpsLimit { get; set; } = "off";       // off, or 10 up to the monitor's refresh rate
+    public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
+    public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
     public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
@@ -82,8 +84,12 @@ public sealed class PanelSettings
     {
         switch (key)
         {
-            case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "1", "2", "3", "4"):
+            case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
+            case "overlayOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                OverlayOn = value.GetBoolean(); return true;
+            case "fpsLimitOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                FpsLimitOn = value.GetBoolean(); return true;
             case "overlayMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "games", "always"):
                 OverlayMode = value.GetString()!; return true;
             case "overlayOnePct" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
@@ -92,7 +98,7 @@ public sealed class PanelSettings
                 OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
                 OverlaySize = value.GetString()!; return true;
-            case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "off" || InRange(value.GetString(), 10, 1000)):
+            case "fpsLimit" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 10, 1000):
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String &&
                 (Allowed(value.GetString(), "off", "fractional", "adaptive") || (value.GetString()!.StartsWith('x') && InRange(value.GetString()![1..], 2, 20))):
@@ -232,7 +238,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 3;
+        public int Version { get; set; } = 4;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -298,9 +304,21 @@ public sealed class ProfileStore
                 foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
                     if (settings is not null) settings.LsEnabled = settings.FrameGen != "off" || settings.Scaling != "none";
             }
-            if (loaded.Version < 3)
+            if (loaded.Version < 4)
             {
-                loaded.Version = 3;
+                // Version 4: Overlay and FPS limit get switches of their own; their values stay while they are off.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                {
+                    if (settings is null) continue;
+                    settings.OverlayOn = settings.Overlay != "off";
+                    if (settings.Overlay == "off") settings.Overlay = "1";
+                    settings.FpsLimitOn = settings.FpsLimit != "off";
+                    if (settings.FpsLimit == "off") settings.FpsLimit = "60";
+                }
+            }
+            if (loaded.Version < 4)
+            {
+                loaded.Version = 4;
                 _model = loaded;
                 Save();
                 return;

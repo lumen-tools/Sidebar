@@ -10,7 +10,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "off", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -21,10 +21,12 @@ let state = {
 let meter = { names: [], levels: [] };
 const METER_FLOOR_DB = -60;
 const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
-let page = "quick";
+let page = "home";
 let focusIndex = 0;
 
-const pages = ["quick", "overlay", "lossless", "shader", "settings"];
+// The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
+const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "settings", "setup"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
@@ -33,27 +35,43 @@ let shaderParams = { preset: null, items: [] }; // parameters of the current pre
 let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
-function quickRows() {
+function openPage(p) {
+  if (p === "shader") send({ type: "shaderParams" });
+  page = p;
+  focusIndex = 0;
+  render();
+}
+
+function surroundSub(s) {
+  return (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
+    ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "");
+}
+
+function homeRows() {
+  const s = state.settings;
+  const ls = lsSwitchRow(s);
+  return [
+    { kind: "switch", id: "perGame", label: "Per-game profile",
+      sub: state.game ? "All plugins use settings for this game only" : "Open the panel over a game to use this",
+      value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
+    { heading: "Plugins" },
+    { kind: "plugin", page: "overlay", key: "overlayOn", label: "Overlay", value: !!s.overlayOn,
+      sub: `Level ${s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlay] || ""}` },
+    { kind: "plugin", page: "fps", key: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn,
+      sub: (state.status || {}).fpsLimit || `${s.fpsLimit} fps` },
+    { kind: "plugin", page: "lossless", key: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled, sub: ls.sub },
+    { kind: "plugin", page: "shader", key: "shader", label: "Shader", value: !!s.shader, sub: shaderSub(s) },
+    { kind: "plugin", page: "sound", key: "surround", label: "Sound", value: !!s.surround, sub: surroundSub(s) },
+    { heading: "Sidebar" },
+    { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
+  ];
+}
+
+function soundRows() {
   const s = state.settings;
   return [
-    { heading: "Game" },
-    { kind: "switch", id: "perGame", label: "Per-game profile",
-      sub: state.game ? "Settings apply to this game only" : "Open the panel over a game to use this",
-      value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
-    { heading: "Performance" },
-    { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
-      options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
-    { kind: "action", id: "openOverlay", label: "Overlay settings \u203a", run: () => { page = "overlay"; focusIndex = 0; render(); } },
-    fpsLimitRow(s),
-    lsSwitchRow(s),
-    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
-      options: quickFrameGenOptions(s) },
-    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS },
-    { kind: "action", id: "openLossless", label: "Frame Gen & scaling settings \u203a", run: () => { page = "lossless"; focusIndex = 0; render(); } },
-    { heading: "Audio and video" },
-    { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
-        ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "") },
+    { kind: "switch", id: "surround", label: "Sound", value: s.surround,
+      sub: surroundSub(s) },
     { kind: "meter" },
     { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
     ...(output.problem
@@ -80,9 +98,16 @@ function quickRows() {
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: shaderSub(s) },
-    { kind: "action", id: "browseShaders", label: "Choose shader \u203a", run: () => openShaderPage() },
-    { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
+  ];
+}
+
+function fpsRows() {
+  const s = state.settings;
+  return [
+    { kind: "switch", id: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn, sub: (state.status || {}).fpsLimit || "RTSS \u00b7 Sidebar's own copy" },
+    { kind: "slider", id: "fpsLimit", label: "Limit", editable: true, zeroIsValue: true, unit: "fps",
+      min: 10, max: hz(), step: 1, value: Math.min(hz(), parseInt(s.fpsLimit, 10) || 60), toValue: String, format: (n) => `${n} fps` },
+    { kind: "note", text: "Caps the game's real frame rate. With Lossless Scaling, frame generation multiplies the frames that are left." },
   ];
 }
 
@@ -118,7 +143,7 @@ function setupRows() {
       rows.push({ kind: "info", label: c.name, sub: (c.found ? "\u2713 " : "\u2717 ") + c.detail + " \u00b7 " + c.purpose });
     }
   }
-  rows.push({ kind: "action", id: "done", label: "Done", run: () => { send({ type: "setupDone" }); page = "quick"; focusIndex = 0; render(); } });
+  rows.push({ kind: "action", id: "done", label: "Done", run: () => { send({ type: "setupDone" }); openPage("home"); } });
   return rows;
 }
 
@@ -128,22 +153,18 @@ function presetLabel(id) {
   return id.slice(0, i).split("/").join(" \u203a ") + " \u203a " + id.slice(i + 1);
 }
 
-function openShaderPage() {
+function openShaderBrowser() {
   const id = state.settings.shaderPreset || "";
   browsePath = id.includes("/") ? id.slice(0, id.lastIndexOf("/")).split("/") : [];
-  page = "shader";
-  focusIndex = 0;
-  render();
+  openPage("shaderBrowse");
 }
 
 // A folder browser over all WinGlass presets ("category/sub/name"): folders first, then the presets here.
-function shaderRows() {
+function shaderBrowseRows() {
   if (browsePath === null) browsePath = [];
   const s = state.settings;
   const here = browsePath.join("/");
   const rows = [
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: shaderSub(s) },
-    { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
     { heading: browsePath.length ? "All \u203a " + browsePath.join(" \u203a ") : "All shaders \u00b7 " + shaderList.length },
   ];
   if (browsePath.length) rows.push({ kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } });
@@ -169,37 +190,47 @@ function shaderRows() {
       run: () => {
         state.settings.shaderPreset = id;
         send({ type: "set", key: "shaderPreset", value: id });
-        if (!state.settings.shader) { state.settings.shader = true; send({ type: "set", key: "shader", value: true }); }
-        render();
+        openPage("shader"); // back to the shader page, with this preset's parameters
       } });
   }
   return rows;
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : p === "overlay" ? overlayRows() : p === "lossless" ? losslessRows() : p === "shaderSettings" ? shaderSettingsRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+function rowsFor(p) {
+  switch (p) {
+    case "home": return homeRows();
+    case "overlay": return overlayRows();
+    case "fps": return fpsRows();
+    case "lossless": return losslessRows();
+    case "shader": return shaderRows();
+    case "shaderBrowse": return shaderBrowseRows();
+    case "sound": return soundRows();
+    case "setup": return setupRows();
+    default: return settingsRows();
+  }
+}
 
 // ---------- Overlay (LT MangoHud) ----------
 
-const OVERLAY_LEVELS = [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
+const OVERLAY_LEVELS = [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
 const OVERLAY_LEVEL_NOTES = { off: "Hidden", "1": "Frame rate", "2": "Horizontal bar", "3": "Extended", "4": "Detailed" };
 
 function overlayRows() {
   const s = state.settings;
-  const on = s.overlay !== "off";
   return [
-    { heading: "LT MangoHud" },
+    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn, sub: "LT MangoHud \u00b7 Sidebar's own copy" },
     { kind: "seg", id: "overlay", label: "Level", value: s.overlay, options: OVERLAY_LEVELS, sub: OVERLAY_LEVEL_NOTES[s.overlay] || "" },
-    { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux", disabled: !on,
+    { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux",
       options: [["linux", "Like Linux"], ["screen", "Same size"]],
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
-    { kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games", disabled: !on,
+    { kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
       options: [["games", "In games"], ["always", "Always"]] },
     { heading: "Frame times" },
-    { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, disabled: !on, sub: "Levels 2\u20134" },
-    { kind: "action", id: "resetPct", label: "Start 1% low over", disabled: !on || !s.overlayOnePct,
+    { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: "Levels 2\u20134" },
+    { kind: "action", id: "resetPct", label: "Start 1% low over",
       run: () => send({ type: "overlayResetPct" }) },
     { heading: "Frame Gen" },
-    { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false, disabled: !on,
+    { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false,
       sub: "Draws the overlay on the CPU while frames are generated, so it does not stutter" },
   ];
 }
@@ -207,25 +238,18 @@ function overlayRows() {
 // ---------- Shader settings (as in Decky Glass: source resolution, pixel size, filter, parameters) ----------
 
 
-let shaderSettingsFrom = "quick";
-function openShaderSettings() {
-  if (page !== "shaderSettings") shaderSettingsFrom = page;
-  page = "shaderSettings";
-  focusIndex = 0;
-  send({ type: "shaderParams" });
-  render();
-}
-
 function decimals(step) {
   const t = String(step);
   return t.includes("e-") ? parseInt(t.split("e-")[1], 10) : t.includes(".") ? Math.min(4, t.split(".")[1].length) : 0;
 }
 
-function shaderSettingsRows() {
+function shaderRows() {
   const s = state.settings;
   const params = shaderParams.preset === s.shaderPreset ? shaderParams.items : [];
   const rows = [
-    { heading: presetLabel(s.shaderPreset) },
+    { kind: "switch", id: "shader", label: "Shader", value: !!s.shader, sub: !s.shader && s.lsEnabled ? "Turn off Lossless Scaling first" : "WinGlass \u00b7 Sidebar's own copy" },
+    { kind: "action", id: "browseShaders", label: "Preset \u203a", sub: presetLabel(s.shaderPreset), run: () => openShaderBrowser() },
+    { heading: "Picture" },
     { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
       value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
     { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: (parseFloat(s.shaderPixelSize) || 1) <= 1,
@@ -282,7 +306,8 @@ function hz() { return Math.max(30, state.refreshRate || 60); }
 // The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
 function shaderSub(s) {
   if (!s.shader && s.lsEnabled) return "Turn off Lossless Scaling first";
-  return presetLabel(s.shaderPreset);
+  const id = s.shaderPreset || "";
+  return id.slice(id.lastIndexOf("/") + 1);
 }
 
 function frameGenSub(s) {
@@ -303,12 +328,6 @@ function lsSwitchRow(s) {
     sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).frameGen || what) };
 }
 
-function fpsLimitRow(s) {
-  // Off, then 10 fps up to the monitor's refresh rate in steps of 1.
-  return { kind: "slider", id: "fpsLimit", label: "FPS limit", sub: (state.status || {}).fpsLimit || "", editable: true, unit: "fps",
-    min: 9, max: hz(), step: 1, value: s.fpsLimit === "off" ? 9 : Math.min(hz(), parseInt(s.fpsLimit, 10) || 9),
-    toValue: (n) => (n <= 9 ? "off" : String(n)), format: (n) => (n <= 9 ? "Off" : `${n} fps`) };
-}
 
 function losslessRows() {
   const s = state.settings;
@@ -420,7 +439,9 @@ function el(tag, cls, text) {
 
 function paintHints() {
   const back = document.getElementById("hintBack");
-  if (back) back.textContent = page === "quick" ? "B  Close" : "B  Back";
+  if (back) back.textContent = page === "home" ? "B  Close" : "B  Back";
+  const pager = document.getElementById("hintPager");
+  if (pager) pager.hidden = !PLUGINS.includes(page);
 }
 
 function render() {
@@ -430,8 +451,7 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of ["quick", "overlay", "lossless", "shader", "shaderSettings", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
-  for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup") || (p === "shader" && page === "shaderSettings"));
+  for (const p of ALL_PAGES) document.getElementById("page-" + p).hidden = p !== page;
   clearInterval(componentsTimer);
   if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
 
@@ -515,6 +535,19 @@ function render() {
       next.setAttribute("aria-label", "Next");
       group.append(prev, value, next);
       r.append(group);
+    } else if (row.kind === "plugin") {
+      // A plugin: the row opens its page, the switch turns it on or off (controller: A opens, left / right switch).
+      r.classList.add("plugin");
+      const sw = el("button", "switch" + (row.value ? " on" : ""));
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", row.value ? "true" : "false");
+      sw.setAttribute("aria-label", row.label + " on or off");
+      sw.addEventListener("click", (e) => { e.stopPropagation(); setValue({ id: row.key }, !row.value); });
+      const right = el("div", "plugin-right");
+      right.append(sw, el("span", "chevron", "\u203a"));
+      r.append(right);
+      r.addEventListener("click", () => openPage(row.page));
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -560,10 +593,10 @@ function paintFocus() {
 function setValue(row, value) {
   if (row.disabled) return;
   if (row.set) { row.set(value); return; }
-  state.settings[row.id] = value; // optimistic, the app answers with the stored state
   // What is already running wins: the second one stays off until the first is turned off.
   if (row.id === "shader" && value && state.settings.lsEnabled) { render(); return; }
   if (row.id === "lsEnabled" && value && state.settings.shader) { render(); return; }
+  state.settings[row.id] = value; // optimistic, the app answers with the stored state
   send({ type: "set", key: row.id, value });
   render();
 }
@@ -573,6 +606,7 @@ function activate(row) {
   if (row.kind === "switch") setValue(row, !row.value);
   else if (row.kind === "cycle") cycle(row, +1);
   else if (row.kind === "action") row.run();
+  else if (row.kind === "plugin") openPage(row.page);
 }
 
 function cycle(row, dir) {
@@ -608,6 +642,7 @@ function step(row, dir) {
     return;
   }
   if (row && row.kind === "cycle") { cycle(row, dir); return; }
+  if (row && row.kind === "plugin") { if ((dir > 0) !== !!row.value) setValue({ id: row.key }, dir > 0); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);
   const next = row.options[Math.min(row.options.length - 1, Math.max(0, i + dir))];
@@ -615,10 +650,9 @@ function step(row, dir) {
 }
 
 function switchPage(dir) {
-  const i = pages.indexOf(page);
-  page = pages[(i + dir + pages.length) % pages.length];
-  focusIndex = 0;
-  render();
+  const i = PLUGINS.indexOf(page);
+  if (i < 0) return; // LB / RB go through the plugins' pages
+  openPage(PLUGINS[(i + dir + PLUGINS.length) % PLUGINS.length]);
 }
 
 function nav(key) {
@@ -629,7 +663,13 @@ function nav(key) {
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": activate(row); break;
-    case "b": if (page === "shaderSettings") { page = shaderSettingsFrom; focusIndex = 0; render(); } else if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "b":
+      if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
+      else if (page === "shaderBrowse") openPage("shader");
+      else if (page === "setup") openPage("settings");
+      else if (page !== "home") openPage("home");
+      else send({ type: "close" });
+      break;
     case "lb": switchPage(-1); break;
     case "rb": switchPage(+1); break;
   }
@@ -653,9 +693,7 @@ document.getElementById("hintBack")?.addEventListener("click", () => nav("b"));
 document.getElementById("hintPrev")?.addEventListener("click", () => nav("lb"));
 document.getElementById("hintNext")?.addEventListener("click", () => nav("rb"));
 
-for (const b of document.querySelectorAll(".rail-btn")) {
-  b.addEventListener("click", () => { if (b.dataset.page === "shader") openShaderPage(); else { page = b.dataset.page; focusIndex = 0; render(); } });
-}
+
 // "b" on the setup page goes back to settings instead of closing
 
 
@@ -669,23 +707,23 @@ if (host) {
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
     } else if (msg.type === "shaders") {
       shaderList = Array.isArray(msg.items) ? msg.items : [];
-      if (page === "shader") render();
+      if (page === "shaderBrowse") render();
     } else if (msg.type === "shaderParams") {
       shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [] };
-      if (page === "shaderSettings") render();
+      if (page === "shader") render();
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
     } else if (msg.type === "outputCheck") {
       output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null };
-      if (page === "quick") render();
+      if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
-      else { page = "quick"; focusIndex = 0; render(); }
+      else { page = "home"; focusIndex = 0; render(); }
       // Tell the app once the new content is on screen: then it slides the panel in.
       requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "painted" })));
     }

@@ -31,7 +31,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var level = settings.Overlay == "off" ? 0 : int.Parse(settings.Overlay);
+        var level = !settings.OverlayOn || settings.Overlay == "off" ? 0 : int.Parse(settings.Overlay);
         var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}";
         if (all == _applied && IsRunning()) return;
 

@@ -1,6 +1,5 @@
 :root {
   --bg: #0e141b;
-  --rail: #0a0f14;
   --line: #1c2631;
   --text: #e6edf3;
   --muted: #9fb0c2;
@@ -16,13 +15,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 button { font: inherit; color: inherit; }
 
 .panel { display: flex; height: 100%; }
-.rail { width: 64px; background: var(--rail); display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 20px; }
-.rail-btn { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.rail-btn:last-child { margin-top: auto; margin-bottom: 20px; }
-.rail-btn svg { width: 22px; height: 22px; fill: none; stroke: var(--quiet); stroke-width: 2; stroke-linecap: round; }
-.rail-btn svg circle { fill: var(--rail); }
-.rail-btn.active { background: rgba(26, 159, 255, 0.22); }
-.rail-btn.active svg { stroke: #fff; }
 
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 22px; }
 .game { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #1f2b37; }
@@ -101,3 +93,8 @@ button { font: inherit; color: inherit; }
 .slider-unit { font-size: 13px; color: var(--muted); margin-left: -4px; }
 .row.stack .cycle-group { width: 100%; }
 .row.stack .cycle-group .cycle { flex: 1; max-width: none; }
+/* Plugin overview (as in Decky): switch and an arrow to the plugin's page */
+.plugin { cursor: pointer; }
+.plugin-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.chevron { font-size: 22px; color: var(--quiet); line-height: 1; }
+.row.plugin:hover .chevron { color: var(--text); }
