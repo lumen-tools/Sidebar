@@ -49,7 +49,14 @@ public sealed class GameTracker : IDisposable
         _hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero,
             _callback, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
         Update(Native.GetForegroundWindow());
+        // Games often make a new window (switching between window and full screen, after a launcher or a loading
+        // screen). Checked every second, so Frame Gen, scaling and the shader follow the game to its new window.
+        _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _watch.Tick += (_, _) => FollowOrForget();
+        _watch.Start();
     }
+
+    private readonly System.Windows.Threading.DispatcherTimer _watch;
 
     private void OnForegroundChanged(IntPtr hook, uint type, IntPtr hwnd, int obj, int child, uint thread, uint time) => Update(hwnd);
 
@@ -62,15 +69,45 @@ public sealed class GameTracker : IDisposable
         Changed?.Invoke(game);
     }
 
-    /// <summary>Called when the remembered game window no longer exists.</summary>
-    public void ForgetIfClosed()
+    /// <summary>Checks the remembered game window (also when the panel opens).</summary>
+    public void ForgetIfClosed() => FollowOrForget();
+
+    /// <summary>
+    /// The remembered game window is gone: another window of the same game takes its place (the one in front if it is
+    /// the game's, else its largest), and only when the game has no window left is it forgotten.
+    /// </summary>
+    private void FollowOrForget()
     {
-        if (Current is not null && !Native.IsWindow(Current.Window))
-        {
-            Current = null;
-            Changed?.Invoke(null);
-        }
+        if (Current is null || Native.IsWindow(Current.Window)) return;
+        var old = Current;
+        var next = Identify(Native.GetForegroundWindow()) is { } front && string.Equals(front.Path, old.Path, StringComparison.OrdinalIgnoreCase)
+            ? front
+            : LargestWindowOf(old.Path);
+        if (next is not null) Log.Info($"[game] {old.Exe} has a new window");
+        Current = next;
+        Changed?.Invoke(next);
     }
+
+    private GameInfo? LargestWindowOf(string path)
+    {
+        GameInfo? best = null;
+        long bestArea = 0;
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd)) return true;
+            var info = Identify(hwnd);
+            if (info is null || !string.Equals(info.Path, path, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!Native.GetClientRect(hwnd, out var r)) return true;
+            long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+            if (area > bestArea) { bestArea = area; best = info; }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
 
     private GameInfo? Identify(IntPtr hwnd)
     {
@@ -103,6 +140,7 @@ public sealed class GameTracker : IDisposable
 
     public void Dispose()
     {
+        _watch.Stop();
         if (_hook != IntPtr.Zero) Native.UnhookWinEvent(_hook);
     }
 }
