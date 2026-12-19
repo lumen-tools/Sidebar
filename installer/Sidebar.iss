@@ -37,8 +37,13 @@ Source: "..\out\Sidebar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversio
 Source: "..\out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not WebView2Installed
 
 [Icons]
-; Start menu entry, so Windows search finds Sidebar. It opens the running Sidebar or starts it (no UAC prompt).
-Name: "{autoprograms}\Sidebar"; Filename: "{app}\Sidebar.exe"; Comment: "Quick settings for games"; IconFilename: "{app}\Sidebar.exe"
+; Start menu entry "Open Sidebar": found by Windows search, can be pinned to Start or the taskbar. It opens the panel
+; of the running Sidebar, or starts Sidebar and opens it (no UAC prompt when "Start with Windows" is on).
+Name: "{autoprograms}\Open Sidebar"; Filename: "{app}\Sidebar.exe"; Parameters: "--open"; Comment: "Opens the Sidebar panel"; IconFilename: "{app}\Sidebar.exe"
+
+[InstallDelete]
+; The Start menu entry was called "Sidebar" up to v1.0.7.
+Type: files; Name: "{autoprograms}\Sidebar.lnk"
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated; Check: not WebView2Installed

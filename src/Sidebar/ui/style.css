@@ -55,7 +55,8 @@ button { font: inherit; color: inherit; }
 .hints { display: flex; justify-content: space-between; font-size: 13px; color: var(--quiet); padding-top: 12px; }
 
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
-.row.disabled .seg button { opacity: 0.4; cursor: default; }
+.row.disabled .seg button, .row.disabled .cycle-group, .row.disabled .action { opacity: 0.4; cursor: default; pointer-events: none; }
+.row.disabled .row-sub { color: var(--quiet); }
 
 /* Channel meter: as in Decky Headphone Surround */
 .meter { padding: 8px 0 10px; border-bottom: 1px solid var(--line); }

@@ -91,13 +91,15 @@ public sealed class App : Application
         };
 
         _panel = new PanelWindow();
+        // Shader over the whole screen: the panel stays out of it (see ShaderEngine).
+        ShaderEngine.DesktopShadingChanged += on => Dispatcher.BeginInvoke(() => _panel?.SetCaptureExcluded(on));
         _panel.MessageReceived += OnUiMessage;
         await _panel.InitializeAsync();
 
         _hotkey = new HotkeyService();
         _hotkey.Pressed += TogglePanel;
 
-        _controller = new ControllerService { Shortcut = LoadShortcut() };
+        _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
@@ -191,6 +193,21 @@ public sealed class App : Application
                 _engines.SetAsioDriver(ad.GetString()!);
                 Dispatcher.BeginInvoke(PushState);
                 break;
+            case "importRooms":
+            {
+                var files = _panel?.PickFiles("Import HeSuVi presets", "HeSuVi presets (*.wav)|*.wav");
+                if (files is null || files.Length == 0) break;
+                var (last, skipped) = SurroundEngine.ImportRooms(files);
+                if (last is not null && _profiles.TrySet(exe, "surroundRoom", JsonSerializer.SerializeToElement(last))) ApplyCurrent();
+                _panel?.Send(new { type = "roomsImported", added = files.Length - skipped.Count, skipped });
+                PushState();
+                break;
+            }
+            case "removeRoom" when msg.TryGetProperty("value", out var rr) && rr.ValueKind == JsonValueKind.String:
+                if (SurroundEngine.RemoveRoom(rr.GetString()!) && _profiles.Effective(exe).SurroundRoom == rr.GetString()
+                    && _profiles.TrySet(exe, "surroundRoom", JsonSerializer.SerializeToElement("Studio Small - WDR Control Room 1"))) ApplyCurrent();
+                PushState();
+                break;
             case "fixOutput":
                 _engines.FixOutput();
                 _lastOutputProblem = "?";
@@ -232,11 +249,6 @@ public sealed class App : Application
                 _autostartOn = Autostart.IsEnabled();
                 PushState();
                 break;
-            case "controllerShortcut" when msg.TryGetProperty("value", out var cs) && ControllerService.Shortcuts.Contains(cs.GetString()):
-                if (_controller is not null) _controller.Shortcut = cs.GetString()!;
-                try { System.IO.File.WriteAllText(ShortcutFile, cs.GetString()); } catch { }
-                PushState();
-                break;
             case "quit":
                 Quit();
                 break;
@@ -249,17 +261,6 @@ public sealed class App : Application
         _engines.Apply(game, _profiles.Effective(game?.Exe));
     }
 
-    private static readonly string ShortcutFile = System.IO.Path.Combine(AppPaths.DataDir, "controller-shortcut.txt");
-
-    private static string LoadShortcut()
-    {
-        try
-        {
-            var v = System.IO.File.Exists(ShortcutFile) ? System.IO.File.ReadAllText(ShortcutFile).Trim() : "auto";
-            return ControllerService.Shortcuts.Contains(v) ? v : "auto";
-        }
-        catch { return "auto"; }
-    }
 
     private void PushState()
     {
@@ -275,7 +276,6 @@ public sealed class App : Application
             asioDrivers = SurroundEngine.AsioDrivers(),
             asioDriver = _engines.AsioDriver,
             autostart = _autostartOn,
-            controllerShortcut = _controller?.Shortcut ?? "auto",
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),
             showSetup = _showSetup,

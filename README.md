@@ -1,7 +1,7 @@
 # Sidebar
 
 A SteamOS-style quick access sidebar for Windows that works over any game, from any launcher.
-Press **Ctrl + Alt + P** or **Xbox + Y** and the panel slides in from the right.
+Press **Ctrl + Alt + P** or **View + Y** on the controller and the panel slides in from the right.
 
 Every part runs as Sidebar's own instance in the background: no tray icons, no taskbar buttons, no windows.
 Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host are never changed.
@@ -12,7 +12,7 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | --- | --- | --- |
 | Overlay | Own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows) with its own tab: levels 0–4, size like Linux (24 px) or the same on every screen, in games or always, 1% low (and starting it over), smooth with frame generation | built with `engines/overlay/ltmh-embedded.patch` |
 | FPS limit | Own copy of RTSS, made from the RTSS installed on this PC, with its own profiles. RTSS keeps its install path, its Vulkan layer and its start with Windows in system-wide places; Sidebar saves the desktop RTSS's entries before its copy starts, switches the desktop RTSS's Vulkan layer off and puts everything back when its copy ends. Slider from 10 fps up to the monitor's refresh rate, in steps of 1, or typed in. Sidebar's RTSS starts with Sidebar, so games are caught from their start; a new limit applies at once | RTSS is never shipped with Sidebar |
-| Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): pixel size (slider), bilinear filtering and every parameter of the preset as a slider, changed live | built with `engines/shader/winglass-embedded.patch` |
+| Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): pixel size (slider), bilinear filtering and every parameter of the preset as a slider, changed live. *Applies to*: only the game, or global (the whole screen, Windows included, as WinGlass on the desktop); the Sidebar panel never goes through the shader | built with `engines/shader/winglass-embedded.patch` |
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
 | Surround · speakers | 5.1 or 7.1 straight to an ASIO device, channel order per game | replaces the VB-Audio ASIO Bridge |
 | Sound | Channel meter (L, R, C, Lfe, Lss, Rss, Lrs, Rrs) and Side/Rear swap with a routing note, as in Decky Headphone Surround and Live Meter | sample rate and bit depth follow the cable |
@@ -74,8 +74,8 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar).
 
 ## Xbox mode (full screen experience)
 
-- **Opening the panel:** in Xbox mode Windows keeps the Xbox button for Game Bar. Use **View + Y** there (the default
-  shortcut accepts both Xbox + Y and View + Y; Settings › Controller picks one, or LB + RB + Y).
+- **Opening the panel:** **View + Y**, the same as everywhere else. Sidebar leaves the Xbox button alone: Windows already
+  uses it for Game Bar and Xbox mode.
 - **Start with Windows:** Sidebar starts through a scheduled task at sign-in, not through the startup apps list, which
   Xbox mode holds back until the desktop.
 - **Windows:** the panel, the overlay, the shader and the frame generation window are tool windows above the game, not
@@ -86,7 +86,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar).
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | Xbox + Y or View + Y | Ctrl + Alt + P |
+| Open / close | View + Y | Ctrl + Alt + P |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |
@@ -95,7 +95,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar).
 
 The panel opens on an overview of its five plugins, as in Decky: Overlay, FPS limit, Lossless Scaling, Shader and Sound. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all five.
 
-If the Xbox button also opens the Game Bar, turn off *Open Xbox Game Bar using this button on a controller* in Windows Settings › Gaming › Xbox Game Bar.
+The panel can also be opened from the Start menu: **Open Sidebar** (it can be pinned to Start or the taskbar).
 
 ## Surround
 

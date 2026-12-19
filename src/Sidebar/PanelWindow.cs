@@ -68,9 +68,40 @@ public sealed class PanelWindow : Window
             var ex = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE).ToInt64();
             ex = (ex | Native.WS_EX_TOOLWINDOW) & ~Native.WS_EX_APPWINDOW;
             Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
+            if (_excludedFromCapture) SetCaptureExcluded(true);
         };
-        Deactivated += (_, _) => { if (_open && !_slidingIn) Close(returnFocus: false); };
+        Deactivated += (_, _) => { if (_open && !_slidingIn && !_dialogOpen) Close(returnFocus: false); };
         Closing += (_, e) => { if (!_closingForGood) { e.Cancel = true; Close(returnFocus: true); } };
+    }
+
+    private bool _excludedFromCapture;
+    private bool _dialogOpen;
+
+    /// <summary>Lets the user pick files; the panel stays open while the dialog is shown. Null when cancelled.</summary>
+    public string[]? PickFiles(string title, string filter)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, Multiselect = true, CheckFileExists = true };
+        _dialogOpen = true;
+        try { return dialog.ShowDialog(this) == true ? dialog.FileNames : null; }
+        finally
+        {
+            _dialogOpen = false;
+            if (_open) { TakeFocus(); _web.Focus(); }
+        }
+    }
+
+    /// <summary>
+    /// While the shader shades the whole screen, the panel is left out of screen capture, so it never goes through the
+    /// shader, and is put back above WinGlass's window (which is topmost too).
+    /// </summary>
+    public void SetCaptureExcluded(bool on)
+    {
+        _excludedFromCapture = on;
+        if (_hwnd == IntPtr.Zero) return;
+        if (!Native.SetWindowDisplayAffinity(_hwnd, on ? Native.WDA_EXCLUDEFROMCAPTURE : Native.WDA_NONE))
+            Log.Error($"[panel] could not {(on ? "exclude the panel from" : "return the panel to")} screen capture");
+        if (on && _open)
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     /// <summary>Creates the window and the web UI once at startup, so the first open is instant.</summary>

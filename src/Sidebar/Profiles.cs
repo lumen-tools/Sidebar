@@ -53,6 +53,7 @@ public sealed class PanelSettings
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
+    public string ShaderScope { get; set; } = "game";     // game (only the game window), global (the whole screen, Windows too)
     public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
     public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
@@ -180,6 +181,8 @@ public sealed class PanelSettings
             case "shaderPixelSize" when value.ValueKind == JsonValueKind.String &&
                 double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var px) && px >= 1 && px <= 20:
                 ShaderPixelSize = px.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); return true;
+            case "shaderScope" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "game", "global"):
+                ShaderScope = value.GetString()!; return true;
             case "shaderBilinear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 ShaderBilinear = value.GetBoolean(); return true;
             case "shaderParam" when value.ValueKind == JsonValueKind.Object &&
@@ -211,7 +214,7 @@ public sealed class PanelSettings
     private static bool IsRoomId(string? v)
     {
         if (string.IsNullOrWhiteSpace(v) || v.Length > 200) return false;
-        var name = v.StartsWith("hesuvi:") ? v["hesuvi:".Length..] : v;
+        var name = v.StartsWith("hesuvi:") ? v["hesuvi:".Length..] : v.StartsWith("own:") ? v["own:".Length..] : v;
         return name.Length > 0 && System.IO.Path.GetFileName(name) == name;
     }
 

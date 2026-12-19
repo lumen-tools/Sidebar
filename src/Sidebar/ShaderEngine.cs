@@ -15,6 +15,9 @@ public sealed record ShaderParam(string Name, string Description, double Min, do
 /// For each game and preset Sidebar writes a profile (preset, pixel size, bilinear filter, parameters) that captures
 /// the game window and starts WinGlass with it. Parameters change live; pixel size and filter reload the profile,
 /// as in Decky Glass.
+/// Scope "global" captures the whole primary screen instead (Windows included, with or without a game), as WinGlass
+/// does on the desktop. Sidebar's panel never goes through the shader: while the screen is shaded it is excluded from
+/// screen capture (DesktopShadingChanged) and kept above WinGlass, so it stays sharp on top.
 /// </summary>
 internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
 {
@@ -108,13 +111,19 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     public bool Active => _process is { HasExited: false };
     public string[] DesktopNames { get; } = [DesktopCloser.WinGlass];
 
+    /// <summary>True while the whole screen is shaded (scope "global"), false when that stops. Raised on the engine thread.</summary>
+    public static event Action<bool>? DesktopShadingChanged;
+    private bool _shadingDesktop;
+
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var want = settings.Shader && game is not null && Native.IsWindow(game.Window);
-        var key = want ? $"{game!.Window}|{settings.ShaderPreset}" : null;
+        var global = settings.ShaderScope == "global";
+        var want = settings.Shader && (global || (game is not null && Native.IsWindow(game.Window)));
+        var key = !want ? null : global ? $"desktop|{PrimaryDisplay()}|{settings.ShaderPreset}" : $"{game!.Window}|{settings.ShaderPreset}";
+        var target = global ? null : game;
         if (key == _runningFor && key is not null && _process is { HasExited: false })
         {
-            Update(game!, settings);
+            Update(target, settings);
             return;
         }
         if (key == _runningFor && key is null) return;
@@ -129,8 +138,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
 
         try
         {
-            var profile = WriteProfile(game!, settings, out var look);
+            var profile = WriteProfile(target, settings, out var look);
             if (profile is null) return;
+            var focus = target?.Window ?? Native.GetForegroundWindow();
             DesktopCloser.Close(DesktopCloser.WinGlass);
             _process = Process.Start(new ProcessStartInfo(_exe)
             {
@@ -141,13 +151,17 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             _runningFor = key;
             _loadedLook = look;
             _sentParams = new Dictionary<string, double>(settings.ShaderParams);
-            Log.Info($"[shader] {game!.Exe}: {settings.ShaderPreset}, {look}, {settings.ShaderParams.Count} changed parameters");
+            Log.Info($"[shader] {Describe(target)}: {settings.ShaderPreset}, {look}, {settings.ShaderParams.Count} changed parameters");
+            if (global) SetDesktopShading(true);
 
-            // WinGlass shows its window when it starts: give the focus back to the game.
+            // WinGlass shows its window when it starts: give the focus back (to the game, or to what had it before),
+            // and put the panel back above WinGlass's window.
+            var process = _process;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Thread.Sleep(1500);
-                Native.SetForegroundWindow(game.Window);
+                if (focus != IntPtr.Zero) Native.SetForegroundWindow(focus);
+                if (global && process == _process) DesktopShadingChanged?.Invoke(true);
             });
         }
         catch (Exception ex)
@@ -157,7 +171,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Same game and preset: parameters go to WinGlass live, pixel size and filter reload the profile.</summary>
-    private void Update(GameInfo game, PanelSettings settings)
+    private void Update(GameInfo? game, PanelSettings settings)
     {
         var profile = WriteProfile(game, settings, out var look);
         if (profile is null) return;
@@ -166,7 +180,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             Send("profile " + profile);
             _loadedLook = look;
             _sentParams = new Dictionary<string, double>(settings.ShaderParams);
-            Log.Info($"[shader] {game.Exe}: {look}");
+            Log.Info($"[shader] {Describe(game)}: {look}");
             return;
         }
 
@@ -181,19 +195,35 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         _sentParams = new Dictionary<string, double>(settings.ShaderParams);
     }
 
-    private string? WriteProfile(GameInfo game, PanelSettings settings, out string look)
+    /// <summary>Writes the profile: the game window (game given) or the whole primary screen (game null).</summary>
+    private string? WriteProfile(GameInfo? game, PanelSettings settings, out string look)
     {
         look = "";
-        var title = WindowTitle(game.Window);
-        if (string.IsNullOrWhiteSpace(title))
+        string capture;
+        if (game is null)
         {
-            Log.Error($"[shader] {game.Exe} has no window title to capture");
-            return null;
+            var display = PrimaryDisplay();
+            if (display.Length == 0)
+            {
+                Log.Error("[shader] the primary screen could not be found");
+                return null;
+            }
+            capture = $"CaptureDesktop \"{display}\"";
+        }
+        else
+        {
+            var title = WindowTitle(game.Window);
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                Log.Error($"[shader] {game.Exe} has no window title to capture");
+                return null;
+            }
+            capture = $"CaptureWindow \"{title.Replace("\"", "")}\"";
         }
         Directory.CreateDirectory(_dataDir);
         var profile = Path.Combine(_dataDir, "sidebar.sgp");
         var preset = Resolve(settings.ShaderPreset);
-        var pixel = PixelSize(settings, game.Window);
+        var pixel = PixelSize(settings, game?.Window ?? IntPtr.Zero);
         // Bilinear (on by default, as in Decky Glass) only matters when the picture is scaled down.
         var bilinear = settings.ShaderBilinear && pixel > 1.01;
         look = $"pixel size {pixel.ToString("0.###", CultureInfo.InvariantCulture)}, bilinear {(bilinear ? "on" : "off")}";
@@ -205,7 +235,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             $"Bilinear \"{(bilinear ? 1 : 0)}\"",
             $"ShaderCategory \"{preset.Category}\"",
             $"ShaderName \"{preset.Name}\"",
-            $"CaptureWindow \"{title.Replace("\"", "")}\"",
+            capture,
             "Transparent \"1\"",
         };
         var known = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
@@ -241,6 +271,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private void Stop()
     {
+        if (_shadingDesktop) SetDesktopShading(false);
         _runningFor = null;
         _loadedLook = null;
         if (_process is null) return;
@@ -256,6 +287,22 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         _process = null;
     }
 
+    private void SetDesktopShading(bool on)
+    {
+        _shadingDesktop = on;
+        DesktopShadingChanged?.Invoke(on);
+    }
+
+    private static string Describe(GameInfo? game) => game?.Exe ?? "whole screen";
+
+    /// <summary>The device name of the primary screen (\\.\DISPLAYn), as WinGlass lists its displays.</summary>
+    private static string PrimaryDisplay()
+    {
+        var monitor = MonitorFromPoint(new POINT(), 1 /* MONITOR_DEFAULTTOPRIMARY */);
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+        return GetMonitorInfoW(monitor, ref info) ? info.szDevice ?? "" : "";
+    }
+
     private static string WindowTitle(IntPtr hwnd)
     {
         var sb = new StringBuilder(512);
@@ -267,6 +314,24 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     private struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor, rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFOEX info);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
