@@ -152,6 +152,12 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var (slot, textLength) = OverlaySlot();
             Native.GetWindowThreadProcessId(game.Window, out var gamePid);
             var hook = HookReport(gamePid, game.Exe);
+            // RTSS lists a game only some seconds after the OSD is on: asked again for up to 20 s before saying so.
+            for (var i = 0; i < 4 && !hook.Hooked; i++)
+            {
+                Thread.Sleep(5000);
+                hook = HookReport(gamePid, game.Exe);
+            }
             var editorDll = File.Exists(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.dll"));
             var pluginEntry = Ini.Read(Path.Combine(_copyDir, "Profiles", "Config"), "Plugins", "OverlayEditor.dll");
             var layout = Ini.Read(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout");
@@ -161,7 +167,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                      $"({(layout is not null && File.Exists(layout) ? "found" : "NOT found")}); game: {hook.Text}");
             var problem = !editorDll ? "Overlay editor plugin missing in Sidebar's RTSS"
                 : !plugin ? "RTSS did not load its Overlay editor plugin"
-                : !slot || textLength == 0 ? "The Overlay editor gives RTSS no text"
+                // an empty text slot is only logged: the Overlay editor may draw without its text there
                 : !hook.Hooked ? "RTSS is not in this game: restart the game"
                 : null;
             if (problem is not null && Status == "")
@@ -189,7 +195,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 long at = arrOffset + i * (long)entrySize;
                 if (ReadText(view, at + 256, 256) != "RTSSOverlayEditor") continue;
-                var text = ReadText(view, at, 256).Length + (entrySize > 512 ? ReadText(view, at + 512, 4096).Length : 0);
+                // szOSD, szOSDEx and (newer RTSS) szOSDEx2 after the 256 KB buffer: the Overlay editor writes to the last.
+                var text = ReadText(view, at, 256).Length + (entrySize > 512 ? ReadText(view, at + 512, 4096).Length : 0)
+                           + (entrySize >= 512 + 4096 + 262144 + 32768 ? ReadText(view, at + 512 + 4096 + 262144, 32768).Length : 0);
                 return (true, text);
             }
         }

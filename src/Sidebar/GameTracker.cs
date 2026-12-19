@@ -78,14 +78,37 @@ public sealed class GameTracker : IDisposable
     /// </summary>
     private void FollowOrForget()
     {
-        if (Current is null || Native.IsWindow(Current.Window)) return;
+        if (Current is null || Native.IsWindow(Current.Window)) { _goneSince = null; return; }
         var old = Current;
         var next = Identify(Native.GetForegroundWindow()) is { } front && string.Equals(front.Path, old.Path, StringComparison.OrdinalIgnoreCase)
             ? front
             : LargestWindowOf(old.Path);
-        if (next is not null) Log.Info($"[game] {old.Exe} has a new window");
+        if (next is null)
+        {
+            // No new window yet: while the game is still running (it is between two windows, e.g. switching display
+            // mode or loading), it is kept, so its per-game settings stay on; forgotten only once it has ended or
+            // has shown no window for 15 seconds.
+            _goneSince ??= DateTime.UtcNow;
+            if (ProcessRunning(old.Path) && DateTime.UtcNow - _goneSince < TimeSpan.FromSeconds(15)) return;
+        }
+        else Log.Info($"[game] {old.Exe} has a new window");
+        _goneSince = null;
         Current = next;
         Changed?.Invoke(next);
+    }
+
+    private DateTime? _goneSince;
+
+    private static bool ProcessRunning(string path)
+    {
+        try
+        {
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(path)))
+                using (p)
+                    if (!p.HasExited) return true;
+        }
+        catch { }
+        return false;
     }
 
     private GameInfo? LargestWindowOf(string path)
