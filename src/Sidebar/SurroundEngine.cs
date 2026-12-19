@@ -632,7 +632,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var path = RoomPath(room) ?? RoomPath("Studio Small - WDR Control Room 1") ?? throw new FileNotFoundException("no room preset");
         var key = path + "@" + inRate + "@" + File.GetLastWriteTimeUtc(path).Ticks;
         if (!_hrirCache.TryGetValue(key, out var hrir)) _hrirCache[key] = hrir = Hrir.Load(path, inRate);
-        var convolver = new BinauralConvolver(hrir.Impulses);
+        var convolver = new BinauralConvolver(hrir.Impulses, Math.Clamp(_config.BufferSamples, 64, 1024));
 
         // Every element of the chain runs at the cable's sample rate and bit depth: the headphones follow it.
         var cableFormat = PolicyConfig.GetDeviceFormat(_cableOutId!) ?? (inRate, 24);
@@ -649,7 +649,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var buffer = new DriftBuffer(2, inRate, outRate, 2 * Math.Clamp(_config.BufferSamples, 64, 1024)); // two buffers of headroom
         var lfe = new LowPass(LfeCutoff, inRate);
         var limiter = new Limiter(inRate);
-        var B = BinauralConvolver.Block;
+        var B = convolver.Block;
 
         // Windows channel order of the cable: FL FR FC LFE BL BR SL SR (6 channels: FL FR FC LFE SL SR).
         // Virtual speakers: FL FR FC BL BR SL SR. With the Side/Rear swap, the rear speakers play the side channels and back.

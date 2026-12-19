@@ -71,16 +71,15 @@ internal sealed class Fft
 /// <summary>
 /// Uniformly partitioned overlap-save convolution of several inputs into two outputs (the two ears).
 /// Every input has one impulse response per ear; all products are summed in the frequency domain, so each
-/// block costs one FFT per input and one inverse FFT per ear. Block size 256 samples.
+/// block costs one FFT per input and one inverse FFT per ear. The block size is the chain's buffer size (as a VST host
+/// hands its buffer to a convolver plugin): smaller blocks mean less delay and more CPU, larger ones the opposite.
 /// </summary>
 internal sealed class BinauralConvolver
 {
-    public const int Block = 256;
-    private const int N = Block * 2;
-    private const int Bins = N / 2 + 1;
-    private static readonly int Padded = (Bins + Vector<float>.Count - 1) / Vector<float>.Count * Vector<float>.Count;
+    public int Block { get; }
+    private readonly int N, Bins, Padded;
 
-    private readonly Fft _fft = new(N);
+    private readonly Fft _fft;
     private readonly int _inputs, _partitions;
     // [input][ear][partition] -> spectrum (re, im)
     private readonly float[][][][] _hRe, _hIm;
@@ -89,12 +88,22 @@ internal sealed class BinauralConvolver
     private readonly float[][] _history; // last block of each input (overlap-save)
     private int _head;
 
-    private readonly float[] _re = new float[N], _im = new float[N];
-    private readonly float[] _accRe = new float[Padded], _accIm = new float[Padded];
+    private readonly float[] _re, _im;
+    private readonly float[] _accRe, _accIm;
 
     /// <param name="impulses">[input][ear] impulse response, all of equal length.</param>
-    public BinauralConvolver(float[][][] impulses)
+    /// <param name="block">Block size in samples, a power of two (64 to 1024).</param>
+    public BinauralConvolver(float[][][] impulses, int block = 256)
     {
+        if (block < 16 || (block & (block - 1)) != 0) throw new ArgumentException("block size must be a power of two");
+        Block = block;
+        N = block * 2;
+        Bins = N / 2 + 1;
+        Padded = (Bins + Vector<float>.Count - 1) / Vector<float>.Count * Vector<float>.Count;
+        _fft = new Fft(N);
+        _re = new float[N]; _im = new float[N];
+        _accRe = new float[Padded]; _accIm = new float[Padded];
+
         _inputs = impulses.Length;
         var length = impulses.Max(i => Math.Max(i[0].Length, i[1].Length));
         _partitions = Math.Max(1, (length + Block - 1) / Block);
@@ -192,7 +201,7 @@ internal sealed class BinauralConvolver
         for (var k = 0; k < Bins; k++) { _re[k] = _accRe[k]; _im[k] = _accIm[k]; }
         for (var k = Bins; k < N; k++) { _re[k] = _accRe[N - k]; _im[k] = -_accIm[N - k]; }
         _fft.Transform(_re, _im, inverse: true);
-        const float scale = 1f / N;
+        var scale = 1f / N;
         for (var i = 0; i < Block; i++) output[i] = _re[Block + i] * scale; // overlap-save: keep the second half
     }
 }
