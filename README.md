@@ -20,6 +20,8 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | Scaling | LS1 (from your Lossless Scaling), AMD FSR 1, NVIDIA NIS, Snapdragon GSR, bicubic, sharp bilinear, bilinear, integer, nearest neighbor; sharpness; keep or stretch aspect ratio | the open scalers ship with Sidebar (`engines/scaling`, compiled by the build) |
 | Capture and output | Capture API WGC or DXGI, sync mode V-Sync or Off (tearing, for G-Sync / FreeSync), max frame latency 1–3 | a click-through window above the game, below the overlay |
 
+The shader and Frame Gen / scaling are used one at a time: each captures the game and shows it in a window of its own, so turning one on turns the other off.
+
 Settings can be global or per game (*Per-game profile* switch at the top of the panel).
 
 ## Install

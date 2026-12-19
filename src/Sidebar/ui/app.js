@@ -40,7 +40,8 @@ function quickRows() {
     fpsLimitRow(s),
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
       options: FRAME_GEN_OPTIONS },
-    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS },
+    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS,
+      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : "" },
     { kind: "action", id: "openLossless", label: "Frame Gen & scaling settings \u203a", run: () => { page = "lossless"; focusIndex = 0; render(); } },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
@@ -60,7 +61,7 @@ function quickRows() {
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: shaderSub(s) },
     { kind: "action", id: "browseShaders", label: "Choose shader \u203a", run: () => openShaderPage() },
     { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
   ];
@@ -122,7 +123,7 @@ function shaderRows() {
   const s = state.settings;
   const here = browsePath.join("/");
   const rows = [
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: shaderSub(s) },
     { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
     { heading: browsePath.length ? "All \u203a " + browsePath.join(" \u203a ") : "All shaders \u00b7 " + shaderList.length },
   ];
@@ -224,9 +225,16 @@ const SCALING_OPTIONS = [["none", "Off"], ["ls1", "LS1"], ["fsr", "AMD FSR"], ["
 
 function hz() { return Math.max(30, state.refreshRate || 60); }
 
+// The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
+function shaderSub(s) {
+  if (!s.shader && (s.frameGen !== "off" || s.scaling !== "none")) return "Turns off Frame Gen and scaling";
+  return presetLabel(s.shaderPreset);
+}
+
 function frameGenSub(s) {
   const status = (state.status || {}).frameGen;
   if (status) return status;
+  if (s.frameGen === "off" && s.shader) return "Turns off the shader";
   if (s.frameGen === "adaptive") return `Auto \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
   return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
 }
@@ -256,7 +264,7 @@ function losslessRows() {
       min: 25, max: 100, step: 5, value: parseInt(s.flowScale, 10) || 100, toValue: String, format: (n) => `${n}%` },
     { heading: "Scaling" },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
-      sub: s.scaling === "ls1" ? "From your Lossless Scaling" : s.scaling === "none" ? "Game shown as it is" : "Scales the game window to the full screen" },
+      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : s.scaling === "ls1" ? "From your Lossless Scaling" : s.scaling === "none" ? "Game shown as it is" : "Scales the game window to the full screen" },
     ...(sharpened
       ? [{ kind: "slider", id: "scaleSharpness", label: "Sharpness", min: 0, max: 10, step: 1,
           value: parseInt(s.scaleSharpness, 10), toValue: String, format: (n) => String(n) }]
@@ -403,6 +411,8 @@ function setValue(row, value) {
   if (row.disabled) return;
   if (row.set) { row.set(value); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
+  if (row.id === "shader" && value) { state.settings.frameGen = "off"; state.settings.scaling = "none"; }
+  if ((row.id === "frameGen" && value !== "off") || (row.id === "scaling" && value !== "none")) state.settings.shader = false;
   send({ type: "set", key: row.id, value });
   render();
 }

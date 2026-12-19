@@ -40,8 +40,20 @@ public sealed class PanelSettings
         return copy;
     }
 
-    /// <summary>Sets one value by the key the UI uses. Returns false for unknown keys or values.</summary>
+    /// <summary>
+    /// Sets one value by the key the UI uses. Returns false for unknown keys or values.
+    /// The shader (WinGlass) and the Lossless Scaling engine (Frame Gen, scaling) each capture the game window and show
+    /// it in a window of their own, so they cannot be stacked: turning one on turns the other off.
+    /// </summary>
     public bool TrySet(string key, JsonElement value)
+    {
+        if (!TrySetValue(key, value)) return false;
+        if (key == "shader" && Shader) { FrameGen = "off"; Scaling = "none"; }
+        if ((key == "frameGen" && FrameGen != "off") || (key == "scaling" && Scaling != "none")) Shader = false;
+        return true;
+    }
+
+    private bool TrySetValue(string key, JsonElement value)
     {
         switch (key)
         {
