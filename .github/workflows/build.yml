@@ -217,8 +217,11 @@ jobs:
           Export-Certificate -Cert $cert -FilePath out\redist\Sidebar-signing.cer | Out-Null
           $files = @("out\Sidebar\Sidebar.exe", "out\Sidebar\SidebarStart.exe") + (Get-ChildItem out\Sidebar\engines\overlay\*.exe).FullName
           foreach ($f in $files) {
-            $r = Set-AuthenticodeSignature -FilePath $f -Certificate $cert -HashAlgorithm SHA256
-            "{0}: {1}" -f (Split-Path $f -Leaf), $r.Status
+            Set-AuthenticodeSignature -FilePath $f -Certificate $cert -HashAlgorithm SHA256 | Out-Null
+            # "UnknownError" only means this build machine does not trust the certificate; the setup makes it trusted.
+            $sig = Get-AuthenticodeSignature $f
+            if ($sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "$f is not signed" }
+            "{0}: signed" -f (Split-Path $f -Leaf)
           }
           # The private key is not kept anywhere.
           Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
