@@ -133,10 +133,31 @@ internal sealed class RtssEngine : IEngine, IDisposable
             // The copy starts from RTSS's own templates (ProfileTemplates) and keeps its own from then on.
             if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(_copyDir, rel))) continue;
+            // RTSS's plugins (hardware monitoring, some with kernel drivers) are not needed for the FPS limit.
+            if (rel.StartsWith("Plugins" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             var dest = Path.Combine(_copyDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            File.Copy(file, dest, overwrite: true);
+            var target = new FileInfo(dest);
+            var origin = new FileInfo(file);
+            if (target.Exists && target.Length == origin.Length && target.LastWriteTimeUtc == origin.LastWriteTimeUtc) continue; // unchanged
+            try { File.Copy(file, dest, overwrite: true); }
+            catch (IOException ex) when (target.Exists)
+            {
+                // In use (a driver or DLL still loaded): the old file stays. Only RTSS itself and its hooks must be current.
+                var essential = rel.Equals("RTSS.exe", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("RTSSHooks", StringComparison.OrdinalIgnoreCase);
+                Log.Error($"[fps-limit] {rel} is in use and was not updated", essential ? ex : null);
+                if (essential) throw;
+            }
         }
+        // Plugins from earlier copies stay unused: RTSS of Sidebar loads no plugins (removed where possible).
+        try
+        {
+            var plugins = Path.Combine(_copyDir, "Plugins");
+            if (Directory.Exists(plugins))
+                foreach (var f in Directory.EnumerateFiles(plugins, "*.dll", SearchOption.AllDirectories))
+                    try { File.Delete(f); } catch { }
+        }
+        catch { }
         // Global profile from RTSS's template, as RTSS itself does on first save.
         var global = Path.Combine(_copyDir, "Profiles", "Global");
         var template = Path.Combine(_copyDir, "ProfileTemplates", "Global");
@@ -165,7 +186,13 @@ internal sealed class RtssEngine : IEngine, IDisposable
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
         if (ours is not null) { _process = ours; return true; }
 
-        if (!EnsureCopy()) return false;
+        try { if (!EnsureCopy()) return false; }
+        catch (Exception ex)
+        {
+            Status = "RTSS could not be prepared (see log.txt)";
+            Log.Error("[fps-limit] RTSS copy could not be made", ex);
+            return false;
+        }
         try
         {
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.

@@ -18,11 +18,12 @@ public sealed class PanelWindow : Window
     // height, and its content grows with it (like the Quick Access Menu on Steam Deck).
     private const double DesignWidth = 440, DesignHeight = 1080;
     private const int PanelWidthDip = 440;
-    private const int SlideMs = 140;
+    private const int SlideMs = 160;
+    private const int Parked = -32000; // where the closed panel waits, ready to draw (off every screen)
     private const string Host = "panel.sidebar";
 
     private readonly WebView2 _web = new();
-    private readonly DispatcherTimer _slide = new() { Interval = TimeSpan.FromMilliseconds(8) };
+    private int _slideGeneration; // a new slide ends the one before
     private IntPtr _hwnd;
     private bool _uiReady;
     private bool _open;
@@ -31,7 +32,7 @@ public sealed class PanelWindow : Window
 
     // Geometry of the current slide, in physical pixels.
     private int _top, _height, _width, _xShown, _xHidden;
-    private DateTime _slideStart;
+
     private bool _slidingIn;
 
     public event Action<JsonElement>? MessageReceived;
@@ -64,14 +65,17 @@ public sealed class PanelWindow : Window
         };
         Deactivated += (_, _) => { if (_open && !_slidingIn) Close(returnFocus: false); };
         Closing += (_, e) => { if (!_closingForGood) { e.Cancel = true; Close(returnFocus: true); } };
-        _slide.Tick += (_, _) => SlideStep();
     }
 
     /// <summary>Creates the window and the web UI once at startup, so the first open is instant.</summary>
     public async Task InitializeAsync()
     {
+        // The panel waits off every screen, drawn and ready, so opening never waits for a first paint.
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        ShowActivated = false;
+        Left = Parked;
+        Top = Parked;
         Show();
-        Hide();
         try
         {
             var env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(AppPaths.DataDir, "WebView2"));
@@ -153,7 +157,7 @@ public sealed class PanelWindow : Window
         _slidingIn = true;
         OpenChanged?.Invoke(true);
         Show();
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _xHidden, _top, _width, _height, Native.SWP_SHOWWINDOW);
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _xHidden, _top, _width, _height, Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
         TakeFocus();
         _web.Focus();
         Send(new { type = "shown" });
@@ -195,25 +199,46 @@ public sealed class PanelWindow : Window
             Native.SetForegroundWindow(_returnFocusTo);
     }
 
+    /// <summary>
+    /// Slides the panel in or out, one step per frame of the monitor: each step waits for Windows' compositor
+    /// (DwmFlush), so the movement is as even as the screen's refresh rate. Runs on its own thread; the window
+    /// only moves, its content is not drawn again.
+    /// </summary>
     private void StartSlide()
     {
-        _slideStart = DateTime.UtcNow;
-        _slide.Start();
+        var generation = ++_slideGeneration;
+        var opening = _open;
+        var from = opening ? _xHidden : CurrentX();
+        var to = opening ? _xShown : _xHidden;
+        var (hwnd, top) = (_hwnd, _top);
+        var thread = new Thread(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (generation == _slideGeneration)
+            {
+                var t = Math.Min(1.0, clock.Elapsed.TotalMilliseconds / SlideMs);
+                var eased = opening ? 1 - Math.Pow(1 - t, 3) : t * t * t; // decelerate in, accelerate out
+                var x = (int)Math.Round(from + (to - from) * eased);
+                Native.SetWindowPos(hwnd, IntPtr.Zero, x, top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                if (t >= 1) break;
+                if (Native.DwmFlush() != 0) Thread.Sleep(4); // no compositor: about 250 steps per second
+            }
+            if (generation != _slideGeneration) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (generation != _slideGeneration) return;
+                _slidingIn = false;
+                // Closed: wait off every screen, still drawn, so the next open starts at once.
+                if (!_open) Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            });
+        }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Panel slide" };
+        thread.Start();
     }
 
-    private void SlideStep()
+    private int CurrentX()
     {
-        var t = Math.Clamp((DateTime.UtcNow - _slideStart).TotalMilliseconds / SlideMs, 0, 1);
-        var eased = 1 - Math.Pow(1 - t, 3);
-        var from = _open ? _xHidden : _xShown;
-        var to = _open ? _xShown : _xHidden;
-        var x = (int)Math.Round(from + (to - from) * eased);
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, _top, _width, _height, Native.SWP_NOACTIVATE);
-
-        if (t < 1) return;
-        _slide.Stop();
-        _slidingIn = false;
-        if (!_open) Hide();
+        Native.GetWindowRect(_hwnd, out var r);
+        return r.Left == Parked ? _xHidden : r.Left;
     }
 
     public void Shutdown()
