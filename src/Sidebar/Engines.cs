@@ -50,6 +50,8 @@ public sealed class EngineHost : IDisposable
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
     public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
     public void FixOutput() => _surround.FixOutput();
+    public string? AsioDriver => _surround.AsioDriver;
+    public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
 
     public Dictionary<string, string> Status() => new()

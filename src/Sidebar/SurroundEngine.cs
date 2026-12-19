@@ -195,6 +195,37 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     };
 
     /// <summary>The bundled rooms first (in the plugin's order), then every HeSuVi preset found on this PC.</summary>
+    /// <summary>The ASIO drivers Windows knows (speaker mode).</summary>
+    public static string[] AsioDrivers()
+    {
+        try { return AsioOut.GetDriverNames(); }
+        catch { return []; }
+    }
+
+    /// <summary>The ASIO driver speaker mode uses: the chosen one, or the first Windows knows.</summary>
+    public string? AsioDriver
+    {
+        get
+        {
+            var drivers = AsioDrivers();
+            return _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
+        }
+    }
+
+    /// <summary>Chooses the ASIO driver; running speaker output switches to it at once.</summary>
+    public void SetAsioDriver(string name)
+    {
+        if (!AsioDrivers().Contains(name)) return;
+        _audio.Invoke(() =>
+        {
+            _config.AsioDriver = name;
+            SaveConfig();
+            Log.Info($"[surround] ASIO driver: {name}");
+            var running = _running;
+            if (running is not null && running.StartsWith("speakers")) { _running = null; Switch(running, false); }
+        });
+    }
+
     public static List<(string Id, string Name)> Rooms()
     {
         var list = new List<(string, string)>();

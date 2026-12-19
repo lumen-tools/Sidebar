@@ -64,6 +64,13 @@ function quickRows() {
       ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear,
           sub: s.swapSideRear ? "Side/Rear swapped · for games that mix up the surround pairs" : "Standard channel routing" }]
       : []),
+    ...(s.surroundMode !== "headphones"
+      ? [(state.asioDrivers || []).length
+          ? { kind: "cycle", id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0],
+              options: state.asioDrivers.map((d) => [d, d]), sub: "Used for 5.1 and 7.1",
+              set: (v) => { state.asioDriver = v; send({ type: "asioDriver", value: v }); } }
+          : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found" }]
+      : []),
     ...(s.surroundMode === "speakers71"
       ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder,
           options: [["standard", "1 2 3 4 7 8 5 6"], ["straight", "1 2 3 4 5 6 7 8"]] }]

@@ -180,6 +180,10 @@ public sealed class App : Application
             case "overlayResetPct":
                 _engines.ResetOnePercentLow();
                 break;
+            case "asioDriver" when msg.TryGetProperty("value", out var ad) && ad.ValueKind == JsonValueKind.String:
+                _engines.SetAsioDriver(ad.GetString()!);
+                Dispatcher.BeginInvoke(PushState);
+                break;
             case "fixOutput":
                 _engines.FixOutput();
                 _lastOutputProblem = "?";
@@ -261,6 +265,8 @@ public sealed class App : Application
             settings = _profiles.Effective(game?.Exe),
             status = _engines.Status(),
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
+            asioDrivers = SurroundEngine.AsioDrivers(),
+            asioDriver = _engines.AsioDriver,
             autostart = _autostartOn,
             controllerShortcut = _controller?.Shortcut ?? "auto",
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
