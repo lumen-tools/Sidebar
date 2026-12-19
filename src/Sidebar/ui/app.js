@@ -469,7 +469,8 @@ let setupShownOnce = false;
 function paintFocus() {
   current.forEach((row, i) => row.element.classList.toggle("focus", i === focusIndex));
   const f = current[focusIndex];
-  if (f) f.element.scrollIntoView({ block: "nearest" });
+  // Keep the focused row comfortably inside the page, with a little of the next row in view.
+  if (f) f.element.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 // ---------- actions ----------

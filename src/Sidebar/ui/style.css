@@ -31,7 +31,10 @@ button { font: inherit; color: inherit; }
 .game-name { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .game-sub { font-size: 13px; color: var(--muted); }
 
-.page { flex: 1; overflow-y: auto; padding-bottom: 12px; }
+.page { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 10px 12px; margin: 0 -10px; scrollbar-width: none; scroll-behavior: smooth; }
+/* No browser scrollbars anywhere: long pages follow the focus (controller) or the mouse wheel. */
+::-webkit-scrollbar { display: none; width: 0; height: 0; }
+* { scrollbar-width: none; }
 .heading { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--quiet); margin: 18px 0 2px; }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 6px 10px; margin: 0 -10px; border-radius: 8px; border-bottom: 1px solid var(--line); outline: none; }

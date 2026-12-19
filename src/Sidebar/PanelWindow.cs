@@ -14,6 +14,9 @@ namespace Sidebar;
 /// </summary>
 public sealed class PanelWindow : Window
 {
+    // The panel is designed at 440 × 1080 and keeps that shape on every screen: its width follows the screen
+    // height, and its content grows with it (like the Quick Access Menu on Steam Deck).
+    private const double DesignWidth = 440, DesignHeight = 1080;
     private const int PanelWidthDip = 440;
     private const int SlideMs = 140;
     private const string Host = "panel.sidebar";
@@ -139,7 +142,10 @@ public sealed class PanelWindow : Window
         var r = info.rcMonitor;
         _top = r.Top;
         _height = r.Bottom - r.Top;
-        _width = (int)Math.Round(PanelWidthDip * scale);
+        _width = (int)Math.Round(_height * DesignWidth / DesignHeight);
+        // WebView2 already applies the monitor's DPI scale; the zoom adds the rest so the design fills the panel.
+        var zoom = Math.Clamp(_height / DesignHeight / scale, 0.5, 3.0);
+        if (Math.Abs(_web.ZoomFactor - zoom) > 0.001) _web.ZoomFactor = zoom;
         _xShown = r.Right - _width;
         _xHidden = r.Right;
 
