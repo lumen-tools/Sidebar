@@ -111,6 +111,9 @@ function soundRows() {
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, disabled: off, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
+    // The chain's format (as in Virtual Surround Host): Hi-Fi Cable, Sidebar's surround and the headphones run with it.
+    { heading: "Format of the chain" },
+    ...formatRows(off),
     // Own HeSuVi presets (.wav, 7 or 14 channels): copied into Sidebar, listed as "Own · name".
     ...(s.surroundMode === "headphones"
       ? [{ kind: "action", id: "importRooms", label: "Import HeSuVi preset \u203a", disabled: off,
@@ -121,6 +124,23 @@ function soundRows() {
               run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
           : [])]
       : []),
+  ];
+}
+
+function formatRows(off) {
+  const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 10 };
+  const set = (k, v) => { state.surroundFormat = { ...f, [k]: v }; send({ type: "surroundFormat", ...state.surroundFormat }); render(); };
+  return [
+    { kind: "cycle", id: "surroundRate", label: "Sample rate", disabled: off, value: f.rate,
+      options: [[0, "As in Windows"], [44100, "44.1 kHz"], [48000, "48 kHz"], [96000, "96 kHz"], [192000, "192 kHz"]],
+      set: (v) => set("rate", v) },
+    { kind: "cycle", id: "surroundBits", label: "Bit depth", disabled: off, value: f.bits,
+      options: [[0, "As in Windows"], [16, "16 bit"], [24, "24 bit"], [32, "32 bit"]],
+      set: (v) => set("bits", v) },
+    { kind: "cycle", id: "surroundBuffer", label: "Buffer", disabled: off, value: f.buffer,
+      options: [[5, "5 ms"], [10, "10 ms"], [20, "20 ms"], [40, "40 ms"]],
+      sub: "Smaller: less delay. Larger: no crackling on a busy PC",
+      set: (v) => set("buffer", v) },
   ];
 }
 
