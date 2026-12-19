@@ -27,11 +27,16 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Sidebar
-UninstallDisplayIcon={app}\Sidebar.exe
+UninstallDisplayIcon={app}\Sidebar.exe,0
+SetupIconFile=..\src\Sidebar\assets\Sidebar.ico
 CloseApplications=no
 
 [Files]
 Source: "..\out\Sidebar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
+
+[Icons]
+; Start menu entry, so Windows search finds Sidebar. It opens the running Sidebar or starts it (no UAC prompt).
+Name: "{autoprograms}\Sidebar"; Filename: "{app}\Sidebar.exe"; Comment: "Quick settings for games"; IconFilename: "{app}\Sidebar.exe"
 
 [Run]
 ; --install switches on "Start with Windows" (a scheduled task, no tray icon) and opens the setup page.

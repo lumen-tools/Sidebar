@@ -4,9 +4,10 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Elevated: RTSS and the overlay engine need it (frame-rate events, hooking). Autostart runs as a
-             scheduled task with highest privileges, so there is no UAC prompt at logon. -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- Sidebar itself runs elevated (RTSS and the overlay engine need it), but it starts as the user:
+             started from the Start menu it opens the running Sidebar, or starts it through its scheduled task
+             (highest privileges, no UAC prompt), and asks for elevation only when there is no task. -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

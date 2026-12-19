@@ -20,7 +20,7 @@ internal static class Uninstaller
         Log.Info("Uninstall");
 
         // 1. Stop the running Sidebar; it stops its engines and restores the audio device itself.
-        try { EventWaitHandle.OpenExisting(quitEventName).Set(); } catch { }
+        Launcher.Signal(quitEventName);
         var me = Environment.ProcessId;
         foreach (var p in Process.GetProcessesByName("Sidebar").Where(p => p.Id != me))
         {

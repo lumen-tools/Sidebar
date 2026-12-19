@@ -13,6 +13,7 @@
     <RootNamespace>Sidebar</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.0.1</Version>
+    <ApplicationIcon>assets\Sidebar.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

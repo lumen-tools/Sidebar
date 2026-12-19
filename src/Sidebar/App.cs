@@ -16,13 +16,16 @@ public sealed class App : Application
         // Sidebar's own frame generation process (started by FrameGenEngine): no app, no panel.
         if (args.Length > 0 && args[0] == "--framegen") return FrameGen.FrameGenHost.Run(args);
 
+        // Started as the user (Start menu, Windows search): open the running Sidebar or start it elevated.
+        if (!Launcher.IsElevated() && !args.Any(a => a is "--uninstall" or "--quit")) return Launcher.Run(args);
+
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         return app.Run();
     }
 
     private const string MutexName = @"Local\Sidebar.SingleInstance";
-    private const string OpenEventName = @"Local\Sidebar.Open";
-    private const string QuitEventName = @"Local\Sidebar.Quit";
+    private const string OpenEventName = Launcher.OpenEventName;
+    private const string QuitEventName = Launcher.QuitEventName;
     private EventWaitHandle? _quitSignal;
     private RegisteredWaitHandle? _quitWait;
 
@@ -49,7 +52,7 @@ public sealed class App : Application
         if (args.Contains("--uninstall")) { Uninstaller.Run(QuitEventName); Shutdown(); return; }
         if (args.Contains("--quit"))
         {
-            try { EventWaitHandle.OpenExisting(QuitEventName).Set(); } catch { }
+            Launcher.Signal(QuitEventName);
             Shutdown();
             return;
         }
@@ -59,13 +62,13 @@ public sealed class App : Application
         _single = new Mutex(true, MutexName, out var first);
         if (!first)
         {
-            try { EventWaitHandle.OpenExisting(OpenEventName).Set(); } catch { }
+            Launcher.Signal(OpenEventName);
             Shutdown();
             return;
         }
-        _openSignal = new EventWaitHandle(false, EventResetMode.AutoReset, OpenEventName);
+        _openSignal = Launcher.CreateSharedEvent(OpenEventName, autoReset: true);
         _openWait = ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.Invoke(() => OpenPanel()), null, -1, false);
-        _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        _quitSignal = Launcher.CreateSharedEvent(QuitEventName, autoReset: true);
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
@@ -131,6 +134,7 @@ public sealed class App : Application
 
         // First start (or right after installing): show the setup page.
         if (!SetupDone || args.Contains("--install")) { _showSetup = true; OpenPanel(); }
+        else if (args.Contains("--open")) OpenPanel(); // started from the Start menu
     }
 
     private bool _showSetup;

@@ -36,6 +36,15 @@ internal sealed class RtssEngine : IEngine, IDisposable
             _hooks.SetFramerateLimit(game.Exe, limit);
             _applied[game.Exe] = limit;
             Status = "";
+            // RTSS's hooks stay in a game until it ends: a game started while the desktop RTSS ran still reads
+            // the desktop's profiles and never sees Sidebar's limit.
+            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            var foreign = ForeignHooks(pid);
+            if (foreign is not null)
+            {
+                Status = "Restart the game: it still runs with the desktop RTSS";
+                Log.Info($"[fps-limit] {game.Exe} has the desktop RTSS loaded ({foreign}); the limit applies after a restart of the game");
+            }
             Log.Info($"[fps-limit] {game.Exe}: {(limit == 0 ? "off" : limit + " fps")}");
         }
         catch (Exception ex)
@@ -44,6 +53,38 @@ internal sealed class RtssEngine : IEngine, IDisposable
             Log.Error("RTSS profile could not be changed", ex);
         }
     }
+
+    /// <summary>The path of an RTSS hook DLL in the game that is not Sidebar's copy, or null.</summary>
+    private string? ForeignHooks(uint pid)
+    {
+        if (pid == 0) return null;
+        var h = OpenProcess(0x0400 | 0x0010 /* QUERY_INFORMATION | VM_READ */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var modules = new IntPtr[1024];
+            if (!EnumProcessModulesEx(h, modules, modules.Length * IntPtr.Size, out var needed, 0x03 /* LIST_MODULES_ALL */)) return null;
+            var count = Math.Min(modules.Length, needed / IntPtr.Size);
+            var name = new System.Text.StringBuilder(1024);
+            for (var i = 0; i < count; i++)
+            {
+                name.Clear();
+                if (GetModuleFileNameExW(h, modules[i], name, name.Capacity) == 0) continue;
+                var path = name.ToString();
+                var file = Path.GetFileName(path);
+                if (!file.Equals("RTSSHooks64.dll", StringComparison.OrdinalIgnoreCase) && !file.Equals("RTSSHooks.dll", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!path.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase)) return path;
+            }
+            return null;
+        }
+        catch { return null; }
+        finally { CloseHandle(h); }
+    }
+
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    [DllImport("psapi.dll", SetLastError = true)] private static extern bool EnumProcessModulesEx(IntPtr process, [Out] IntPtr[] modules, int size, out int needed, uint filter);
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileNameExW(IntPtr process, IntPtr module, System.Text.StringBuilder name, int size);
 
     // ---------- the copy ----------
 
@@ -72,11 +113,19 @@ internal sealed class RtssEngine : IEngine, IDisposable
             return false;
         }
 
-        var sourceVersion = FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "";
+        // "separate-1": copies made by Sidebar 1.0.0/1.0.1 took the desktop's global profile along; they are made again.
+        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-1";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
 
         Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
+        var stampText = File.Exists(stamp) ? File.ReadAllText(stamp) : "";
+        if (!stampText.EndsWith("|separate-1"))
+        {
+            // Profiles of an earlier copy may come from the desktop RTSS: start them over (Sidebar sets its limits again).
+            var oldProfiles = Path.Combine(_copyDir, "Profiles");
+            try { if (Directory.Exists(oldProfiles)) Directory.Delete(oldProfiles, true); } catch (Exception ex) { Log.Error("old RTSS copy profiles could not be removed", ex); }
+        }
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(source, file);
