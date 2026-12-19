@@ -148,7 +148,7 @@ function formatRows(off) {
       set: (v) => set("bits", v) },
     { kind: "cycle", id: "surroundBuffer", label: "Buffer size", disabled: off, value: f.buffer,
       options: [[64, "64"], [128, "128"], [256, "256"], [512, "512"], [1024, "1024"]],
-      sub: "Samples. Smaller: less delay. Larger: no crackling on a busy PC",
+      sub: "Samples \u00b7 larger if it crackles",
       set: (v) => set("buffer", v) },
   ];
 }
