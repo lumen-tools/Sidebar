@@ -55,7 +55,7 @@ internal sealed class LoopbackSource : IDisposable
             render = _device.AudioClient;
             var mix = capture.MixFormat;
             render.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.EventCallback, 0, 0, mix, Guid.Empty);
-            render.SetEventWaitHandle(ready.SafeWaitHandle.DangerousGetHandle());
+            render.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
             capture.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback, 2_000_000 /* 200 ms */, 0, mix, Guid.Empty);
             var renderService = render.AudioRenderClient;
             var captureService = capture.AudioCaptureClient;
