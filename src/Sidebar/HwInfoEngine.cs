@@ -50,12 +50,9 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
             Copy(source);
             var exe = Path.Combine(_copyDir, Environment.Is64BitOperatingSystem ? "HWiNFO64.exe" : "HWiNFO32.exe");
             if (!File.Exists(exe)) exe = Directory.GetFiles(_copyDir, "HWiNFO*.exe").FirstOrDefault() ?? exe;
-            var ini = Path.ChangeExtension(exe, ".INI");
-            // Your HWiNFO's settings are the starting point (sensors chosen for the OSD, units, license entries ...):
-            // copied, never changed. Then the copy gets what it needs to run unseen for the overlay.
-            var desktopIni = Path.Combine(source, Path.GetFileName(ini));
-            if (File.Exists(desktopIni)) File.Copy(desktopIni, ini, overwrite: true);
-            WriteSettings(ini);
+            // Own settings, not the desktop HWiNFO's: the RTSS overlays read HWiNFO's shared memory only, so HWiNFO's own
+            // OSD (sensors sent to RTSS by HWiNFO) stays off - it would add its text to the overlay.
+            WriteSettings(Path.ChangeExtension(exe, ".INI"));
 
             DesktopCloser.Close(Path.GetFileNameWithoutExtension(exe));
             _process = Process.Start(new ProcessStartInfo(exe)
@@ -119,8 +116,8 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
     /// <summary>
     /// What the copy always needs (the list that keeps HWiNFO running for an RTSS overlay): shared memory on, sensors
     /// only and shown at start, main window and sensors minimized at start, sensors minimized instead of closed, no
-    /// automatic updates, no welcome or registration screens. Autostart is not needed: Sidebar starts it.
-    /// Which sensors go to the OSD comes with your own settings.
+    /// automatic updates, no welcome or registration screens. Autostart is not needed: Sidebar starts it. Its tray icon
+    /// and windows are removed as long as it runs.
     /// </summary>
     private static void WriteSettings(string ini)
     {
