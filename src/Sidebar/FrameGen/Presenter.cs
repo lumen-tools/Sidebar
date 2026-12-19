@@ -66,7 +66,7 @@ internal sealed class Presenter : IDisposable
         _rtv = CreateRtv();
 
         _dcomp = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
-        _target = _dcomp.CreateTargetForHwnd(_hwnd, true);
+        _dcomp.CreateTargetForHwnd(_hwnd, true, out _target).CheckError();
         _visual = _dcomp.CreateVisual();
         _visual.SetContent(_swap);
         _target.SetRoot(_visual);
@@ -84,7 +84,7 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
         {
             Filter = Filter.MinMagMipPoint,
             AddressU = TextureAddressMode.Clamp, AddressV = TextureAddressMode.Clamp, AddressW = TextureAddressMode.Clamp,
-            ComparisonFunction = ComparisonFunction.Never, MaxAnisotropy = 1, MaxLOD = float.MaxValue,
+            ComparisonFunc = ComparisonFunction.Never, MaxAnisotropy = 1, MaxLOD = float.MaxValue,
         });
 
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);

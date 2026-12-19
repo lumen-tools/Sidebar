@@ -28,15 +28,15 @@ internal static class FrameGenHost
             var shaders = LsfgShaders.Load(dll);
 
             D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport,
-                [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out var device, out var context).CheckError();
+                new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 }, out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
             using var _ = device;
             using var __ = context;
 
             WindowCapture.RequestBorderless();
-            using var capture = new WindowCapture(device!, window);
+            using var capture = new WindowCapture(device, window);
             var closed = false;
             capture.Closed += () => closed = true;
-            using var presenter = new Presenter(device!, window);
+            using var presenter = new Presenter(device, window);
 
             // Sidebar keeps our standard input open; when Sidebar ends, it closes and frame generation stops.
             var parentGone = false;
@@ -67,12 +67,12 @@ internal static class FrameGenHost
                     if (pipeline is null || pipeline.Width != w || pipeline.Height != h)
                     {
                         pipeline?.Dispose();
-                        pipeline = new LsfgPipeline(device!, context!, shaders, w, h, multiplier - 1, flowScale);
+                        pipeline = new LsfgPipeline(device, context, shaders, w, h, multiplier - 1, flowScale);
                         lastTime = null;
                         Log.Info($"[frame-gen] {w}x{h}");
                     }
 
-                    context!.CopyResource(pipeline.NextSource.Texture, texture);
+                    context.CopyResource(pipeline.NextSource.Texture, texture);
                     var newest = pipeline.NextSource;
                     var ready = pipeline.Process();
 

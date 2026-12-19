@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.IO;
 // The shader contract table follows MAKO Renderer (https://github.com/eugeniosegala/MAKO, GPL-3.0-or-later),
 // which descends from lsfg-vk version 2 (GPL-3.0-or-later). Ported to Direct3D 11 for Sidebar by lumen-tools, 2026.
 using System.Runtime.InteropServices;
