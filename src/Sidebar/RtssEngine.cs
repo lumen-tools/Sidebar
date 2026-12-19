@@ -178,7 +178,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (IsOurRtssRunning()) return true;
 
         // Never two RTSS side by side: the desktop RTSS is closed while Sidebar's copy works.
-        DesktopCloser.Close(DesktopCloser.Rtss);
+        // A short pause after closing it lets its hooks let go; otherwise RTSS warns that it cannot hook yet.
+        if (DesktopCloser.Close(DesktopCloser.Rtss) > 0) Thread.Sleep(2000);
 
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
         if (ours is not null) { _process = ours; return true; }
@@ -202,6 +203,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             });
             Log.Info("[fps-limit] RTSS copy started");
             ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(10)));
+            var started = _process!;
+            ThreadPool.QueueUserWorkItem(_ => DialogDismisser.Watch(started, TimeSpan.FromSeconds(30)));
             ResetGlobalProfile();
             return true;
         }
@@ -360,5 +363,69 @@ internal static class TrayHider
             return true;
         }, IntPtr.Zero);
         return list;
+    }
+}
+
+/// <summary>
+/// Sidebar's RTSS runs out of sight, so its message boxes (such as "Direct3D9Ex components cannot be hooked right now")
+/// are answered with OK and written to the log instead of popping up over the desktop or a game.
+/// </summary>
+internal static class DialogDismisser
+{
+    private const uint WM_COMMAND = 0x0111;
+    private const int IDOK = 1;
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+
+    public static void Watch(Process process, TimeSpan within)
+    {
+        var until = DateTime.UtcNow + within;
+        try
+        {
+            while (DateTime.UtcNow < until && !process.HasExited)
+            {
+                DismissOnce((uint)process.Id);
+                Thread.Sleep(100);
+            }
+        }
+        catch { }
+    }
+
+    private static void DismissOnce(uint pid)
+    {
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var owner);
+            if (owner != pid || !IsWindowVisible(hwnd) || Class(hwnd) != "#32770") return true;
+            var message = new System.Text.StringBuilder();
+            EnumChildWindows(hwnd, (child, _) =>
+            {
+                if (Class(child) == "Static") message.Append(Text(child)).Append(' ');
+                return true;
+            }, IntPtr.Zero);
+            Log.Info($"[fps-limit] RTSS said: {message.ToString().Trim()} (answered OK)");
+            PostMessage(hwnd, WM_COMMAND, (IntPtr)IDOK, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    private static string Class(IntPtr hwnd)
+    {
+        var sb = new System.Text.StringBuilder(64);
+        GetClassName(hwnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    private static string Text(IntPtr hwnd)
+    {
+        var sb = new System.Text.StringBuilder(512);
+        GetWindowText(hwnd, sb, sb.Capacity);
+        return sb.ToString();
     }
 }
