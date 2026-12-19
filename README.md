@@ -26,45 +26,22 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
 
 ## Install
 
-1. Run `Sidebar-Setup-<version>.exe` (from a release).
-2. The setup page opens. It shows what Sidebar found and links to the official downloads for what is missing:
-   - **RTSS** (for the FPS limit), from Guru3D.
-   - **VB-Audio HiFi-Cable** (for surround), from vb-audio.com. Windows asks once to install the driver.
-   - **Lossless Scaling**, through Steam (needed for Frame Gen; nothing from it is included in Sidebar).
-3. Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon).
+Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon). Requirements: Windows 10 (2004) or 11, 64-bit.
 
-Requirements: Windows 10 (2004) or 11, 64-bit. .NET and the Microsoft Edge WebView2 Runtime are included.
+### What comes with the setup, and what you install yourself
 
-### Missing programs
+| Program | Needed for | With the setup? | Where to get it | Offline: file in `Programs\` next to the setup |
+|---|---|---|---|---|
+| Sidebar's engines (LT MangoHud, WinGlass, scalers, surround rooms) | Overlay, Shader, Lossless Scaling, Sound | ✅ included | – | – |
+| .NET, Microsoft Edge WebView2 Runtime | the panel | ✅ included | – | – |
+| RivaTuner Statistics Server (RTSS) | FPS limit, RTSS overlay | ❌ install yourself | [guru3d.com](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/) | `[Guru3D]-RTSSSetup737Build28314.zip` or `RTSSSetup737.exe` (installed silently) |
+| VB-Audio HiFi-Cable | Sound (surround) | ❌ install yourself | [vb-audio.com/Cable](https://vb-audio.com/Cable/), "HiFi-Cable & ASIO Bridge" | `HiFiCableAsioBridgeSetup_v1007.zip` (VB-Audio's own setup window opens; restart afterwards) |
+| Lossless Scaling | Frame Gen and LS1 scaling (FSR, NIS and the others work without it) | ❌ buy and install yourself | Steam | not possible from a file: install it in Steam beforehand |
+| PawnIO (optional) | CPU temperature in the LT MangoHud overlay | ❌ optional | [PawnIO.Setup releases](https://github.com/namazso/PawnIO.Setup/releases) | `PawnIO_setup.exe` (installed silently, stays installed) |
 
-After Sidebar is installed, setup lists what is still missing (RTSS, VB-Audio HiFi-Cable, Lossless Scaling) and can open their download pages (Steam's install dialog for Lossless Scaling); OK goes on either way. Sidebar works without them: a plugin that needs a missing program stays greyed out on the overview, with a note, and its switch cannot be turned on until the program is there. Sidebar's setup page (Settings › Components and setup) shows them with their buttons and ticks them off as soon as they are installed.
+Newer versions work too: only the beginning of the file names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`), and subfolders of `Programs` are searched as well.
 
-### Without internet
-
-Sidebar's own engines (overlay, shaders, scalers, surround) are inside the setup. The other programs can come along
-too: put their installers in a folder named **`Programs`** next to the setup. The setup then installs whatever is not
-on the PC yet from there, without downloading anything.
-
-```
-Sidebar-Setup-1.0.x.exe
-Programs\
-    [Guru3D]-RTSSSetup737Build28314.zip         RivaTuner Statistics Server (or RTSSSetup737.exe, any RTSSSetup*.exe / *RTSSSetup*.zip)
-    HiFiCableAsioBridgeSetup_v1007.zip           VB-Audio HiFi-Cable & ASIO Bridge (the ZIP as downloaded)
-    PawnIO_setup.exe                             PawnIO driver, optional: CPU temperature in the overlay
-```
-
-| Program | Where to get it | How the setup installs it |
-|---|---|---|
-| RTSS | guru3d.com, RTSS download | silently (`/S`) |
-| HiFi-Cable | vb-audio.com/Cable, "HiFi-Cable & ASIO Bridge" | VB-Audio's own setup window opens (it installs a driver; restart afterwards) |
-| PawnIO (optional) | github.com/namazso/PawnIO.Setup, Releases, `PawnIO_setup.exe` | silently (`-install -silent`); stays installed when Sidebar is uninstalled (other programs use it) |
-| Lossless Scaling | Steam | not possible offline from a file: install it in Steam beforehand (Steam can then start offline) |
-
-Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`).
-Without PawnIO the LT MangoHud overlay shows everything except the CPU temperature (and, on some CPUs, the CPU power);
-its modules for Intel and AMD come with Sidebar. Some strict anti-cheat systems may react to kernel drivers.
-Subfolders are searched as well. The Microsoft Edge WebView2 Runtime (for the panel) is inside the setup itself and is
-installed only where it is missing (Windows 11 has it).
+After installing, setup lists what is still missing and can open the download pages; it goes on either way. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Settings › Components and setup** shows everything with its buttons and ticks a program off as soon as it is there.
 
 ## Desktop versions
 
