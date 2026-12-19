@@ -281,7 +281,7 @@ function hz() { return Math.max(30, state.refreshRate || 60); }
 
 // The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
 function shaderSub(s) {
-  if (!s.shader && s.lsEnabled) return "Turns off Lossless Scaling";
+  if (!s.shader && s.lsEnabled) return "Turn off Lossless Scaling first";
   return presetLabel(s.shaderPreset);
 }
 
@@ -300,7 +300,7 @@ function lsSwitchRow(s) {
   if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]);
   const what = parts.length ? parts.join(" \u00b7 ") : "Set Frame Gen or scaling first";
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
-    sub: !s.lsEnabled && s.shader ? "Turns off the shader" : ((state.status || {}).frameGen || what) };
+    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).frameGen || what) };
 }
 
 function fpsLimitRow(s) {
@@ -350,7 +350,7 @@ function losslessRows() {
 
     { heading: "Scaling" },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
-      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
+      sub: s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
     ...(sharpened
       ? [{ kind: "slider", id: "scaleSharpness", label: "Sharpness", min: 0, max: 10, step: 1,
           value: parseInt(s.scaleSharpness, 10), toValue: String, format: (n) => String(n) }]
@@ -561,8 +561,9 @@ function setValue(row, value) {
   if (row.disabled) return;
   if (row.set) { row.set(value); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
-  if (row.id === "shader" && value) state.settings.lsEnabled = false;
-  if (row.id === "lsEnabled" && value) state.settings.shader = false;
+  // What is already running wins: the second one stays off until the first is turned off.
+  if (row.id === "shader" && value && state.settings.lsEnabled) { render(); return; }
+  if (row.id === "lsEnabled" && value && state.settings.shader) { render(); return; }
   send({ type: "set", key: row.id, value });
   render();
 }

@@ -72,9 +72,9 @@ public sealed class PanelSettings
     public bool TrySet(string key, JsonElement value)
     {
         if (!TrySetValue(key, value)) return false;
-        // Turning one on switches the other off; the Frame Gen and scaling settings themselves stay as they are.
-        if (key == "shader" && Shader) LsEnabled = false;
-        if (key == "lsEnabled" && LsEnabled) Shader = false;
+        // What is already running wins: turning on the second one is refused (it stays off) until the first is off.
+        if (key == "shader" && Shader && LsEnabled) Shader = false;
+        if (key == "lsEnabled" && LsEnabled && Shader) LsEnabled = false;
         return true;
     }
 
