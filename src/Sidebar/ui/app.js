@@ -33,6 +33,7 @@ let eqStatus = "";           // what the search or download says
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
+let switchingUntil = 0;  // right after switching surround Sidebar changes the Windows output itself: no warning meanwhile
 let chainProblem = null; // the chain's formats differ (from the app, once a second while the panel is open)
 let roomNote = ""; // result of the last HeSuVi import, shown under the import row
 let output = { device: "", problem: null, fix: null }; // the output check (as in Virtual Surround Host)
@@ -67,7 +68,8 @@ function homeRows() {
     { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: s.lsEnabled ? ls.sub : "Off" },
     { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
     { kind: "plugin", page: "sound", label: "Sound",
-      sub: output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
+      sub: Date.now() < switchingUntil ? "Switching output\u2026"
+        : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
         : s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
@@ -82,7 +84,9 @@ function soundRows() {
       sub: s.surround ? surroundSub(s) : "On: Windows plays to Hi-Fi Cable Input. Off: to the headphones" },
     // A wrong Windows output is shown right under the switch, as long as it lasts (checked when the panel opens,
     // when surround is switched and once a second while the panel is open).
-    ...(output.problem
+    ...(Date.now() < switchingUntil
+      ? [{ kind: "info", label: "Switching output\u2026", sub: s.surround ? "to Hi-Fi Cable Input" : "to the headphones" }]
+      : output.problem
       ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: "\u26a0 " + output.problem,
           run: () => send({ type: "fixOutput" }) }]
       : []),
@@ -716,6 +720,7 @@ function setValue(row, value) {
   if (row.set) { row.set(value); return; }
   // What is already running wins: the second one stays off until the first is turned off.
   if (row.id === "shader" && value && state.settings.lsEnabled) { render(); return; }
+  if (row.id === "surround") { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); }
   if (row.id === "lsEnabled" && value && state.settings.shader) { render(); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
   send({ type: "set", key: row.id, value });
@@ -855,6 +860,7 @@ if (host) {
       render();
     } else if (msg.type === "outputCheck") {
       output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null };
+      if (!output.problem) switchingUntil = 0; // switched
       if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);
