@@ -78,3 +78,6 @@ button { font: inherit; color: inherit; }
 .slider input[type=range]:disabled::-webkit-slider-thumb { background: #4a5866; }
 .slider-value { min-width: 62px; white-space: nowrap; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .row > div:first-child { min-width: 0; }
+.row.stack { flex-direction: column; align-items: stretch; gap: 4px; padding-top: 8px; padding-bottom: 8px; min-height: 0; }
+.row.stack .slider { width: 100%; }
+.row.stack .slider input[type=range] { flex: 1; width: auto; }

@@ -1,52 +1,114 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Sidebar;
 
+/// <summary>One adjustable parameter of a shader preset, as WinGlass knows it.</summary>
+public sealed record ShaderParam(string Name, string Description, double Min, double Max, double Default, double Step, int[] Passes);
+
 /// <summary>
 /// RetroArch shaders over the game: Sidebar's own instance of WinGlass, started with -embedded. In that mode it
 /// has its own registry key and default profile and no taskbar button; only the shaded picture is visible.
-/// For each game and preset Sidebar writes a profile that captures the game window and starts WinGlass with it.
+/// For each game and preset Sidebar writes a profile (preset, pixel size, bilinear filter, parameters) that captures
+/// the game window and starts WinGlass with it. Parameters change live; pixel size and filter reload the profile,
+/// as in Decky Glass.
 /// </summary>
 internal sealed class ShaderEngine : IEngine, IDisposable
 {
-    /// <summary>All presets WinGlass ships, from presets.json (written by the build from WinGlass's sources).</summary>
-    public static readonly Lazy<List<(string Category, string Name)>> Presets = new(LoadPresets);
+    private sealed record PresetInfo(string Category, string Name, int[] Passes, Dictionary<string, double> Overrides);
 
-    private static List<(string Category, string Name)> LoadPresets()
+    private sealed record Catalog(List<PresetInfo> Presets, List<(string Name, string Desc, double Min, double Max, double Def, double Step)[]> Shaders);
+
+    private static readonly Lazy<Catalog> Data = new(LoadCatalog);
+
+    /// <summary>All presets WinGlass ships (written by the build from WinGlass's sources).</summary>
+    public static IReadOnlyList<(string Category, string Name)> Presets => Data.Value.Presets.Select(p => (p.Category, p.Name)).ToList();
+
+    private static Catalog LoadCatalog()
     {
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "presets.json");
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-            return doc.RootElement.EnumerateArray()
-                .Select(e => (e.GetProperty("category").GetString() ?? "", e.GetProperty("name").GetString() ?? ""))
-                .Where(p => p.Item1 != "" && p.Item2 != "").ToList();
+            var shaders = doc.RootElement.GetProperty("shaders").EnumerateArray().Select(s => s.EnumerateArray().Select(p =>
+                (p[0].GetString() ?? "", p[1].GetString() ?? "", p[2].GetDouble(), p[3].GetDouble(), p[4].GetDouble(), p[5].GetDouble())).ToArray()).ToList();
+            var presets = doc.RootElement.GetProperty("presets").EnumerateArray().Select(e => new PresetInfo(
+                    e.GetProperty("category").GetString() ?? "",
+                    e.GetProperty("name").GetString() ?? "",
+                    e.GetProperty("passes").EnumerateArray().Select(x => x.GetInt32()).ToArray(),
+                    e.GetProperty("overrides").EnumerateObject().ToDictionary(o => o.Name, o => o.Value.GetDouble())))
+                .Where(p => p.Category != "" && p.Name != "").ToList();
+            return new Catalog(presets, shaders);
         }
         catch (Exception ex)
         {
             Log.Error("shader preset list could not be read", ex);
-            return [("crt-vibe", "notexture-any-game")];
+            return new Catalog([new PresetInfo("crt-vibe", "notexture-any-game", [], [])], []);
         }
     }
 
-    private static (string Category, string Name) Resolve(string id)
+    private static PresetInfo Resolve(string id)
     {
         var slash = id.LastIndexOf('/');
+        var list = Data.Value.Presets;
         if (slash > 0)
         {
-            var wanted = (id[..slash], id[(slash + 1)..]);
-            if (Presets.Value.Contains(wanted)) return wanted;
+            var (cat, name) = (id[..slash], id[(slash + 1)..]);
+            var found = list.FirstOrDefault(p => p.Category == cat && p.Name == name);
+            if (found is not null) return found;
         }
-        return ("crt-vibe", "notexture-any-game");
+        return list.FirstOrDefault(p => p.Category == "crt-vibe" && p.Name == "notexture-any-game") ?? list[0];
+    }
+
+    /// <summary>The adjustable parameters of a preset with its own defaults, in pass order, each name once.</summary>
+    public static List<ShaderParam> Parameters(string presetId)
+    {
+        var preset = Resolve(presetId);
+        var result = new List<ShaderParam>();
+        var byName = new Dictionary<string, int>();
+        for (var pass = 0; pass < preset.Passes.Length; pass++)
+        {
+            var index = preset.Passes[pass];
+            if (index < 0 || index >= Data.Value.Shaders.Count) continue;
+            foreach (var p in Data.Value.Shaders[index])
+            {
+                if (byName.TryGetValue(p.Name, out var at))
+                {
+                    var known = result[at];
+                    if (!known.Passes.Contains(pass)) result[at] = known with { Passes = [.. known.Passes, pass] };
+                    continue;
+                }
+                var def = preset.Overrides.TryGetValue(p.Name, out var o) ? o : p.Def;
+                byName[p.Name] = result.Count;
+                result.Add(new ShaderParam(p.Name, p.Desc.Length > 0 ? p.Desc : p.Name, p.Min, p.Max, def, p.Step, [pass]));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The pixel size for a source resolution (as in Decky Glass): the game picture is scaled down to that many lines.
+    /// "native" is 1; "manual" uses the value set by hand.
+    /// </summary>
+    public static double PixelSize(PanelSettings s, IntPtr window)
+    {
+        var lines = s.ShaderSource switch { "240p" => 240, "480p" => 480, "144p" => 144, "160p" => 160, "192p" => 192, _ => 0 };
+        if (s.ShaderSource == "manual") return double.TryParse(s.ShaderPixelSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 1, 20) : 1;
+        if (lines == 0) return 1;
+        Native.GetClientRect(window, out var r);
+        var height = r.Bottom - r.Top;
+        return height > lines ? Math.Clamp(Math.Round(height / (double)lines, 3), 1, 20) : 1;
     }
 
     private readonly string _exe = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "WinGlass.exe");
     private readonly string _dataDir = Path.Combine(AppPaths.DataDir, "shader");
     private Process? _process;
-    private string? _runningFor; // window handle + preset the running instance was started for
+    private string? _runningFor;    // window handle + preset the running instance was started for
+    private string? _loadedLook;    // pixel size + filter of the loaded profile
+    private Dictionary<string, double> _sentParams = [];
 
     public string Name => "shader";
 
@@ -54,7 +116,12 @@ internal sealed class ShaderEngine : IEngine, IDisposable
     {
         var want = settings.Shader && game is not null && Native.IsWindow(game.Window);
         var key = want ? $"{game!.Window}|{settings.ShaderPreset}" : null;
-        if (key == _runningFor && (key is null || _process is { HasExited: false })) return;
+        if (key == _runningFor && key is not null && _process is { HasExited: false })
+        {
+            Update(game!, settings);
+            return;
+        }
+        if (key == _runningFor && key is null) return;
 
         Stop();
         if (!want) return;
@@ -64,28 +131,10 @@ internal sealed class ShaderEngine : IEngine, IDisposable
             return;
         }
 
-        var title = WindowTitle(game!.Window);
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            Log.Error($"[shader] {game.Exe} has no window title to capture");
-            return;
-        }
-
         try
         {
-            Directory.CreateDirectory(_dataDir);
-            var profile = Path.Combine(_dataDir, "sidebar.sgp");
-            var (category, preset) = Resolve(settings.ShaderPreset);
-            File.WriteAllText(profile, string.Join("\r\n",
-                "ProfileVersion \"1.1\"",
-                "PixelSize \"1\"",
-                "Bilinear \"0\"",
-                $"ShaderCategory \"{category}\"",
-                $"ShaderName \"{preset}\"",
-                $"CaptureWindow \"{title.Replace("\"", "")}\"",
-                "Transparent \"1\"",
-                "") , new UTF8Encoding(false));
-
+            var profile = WriteProfile(game!, settings, out var look);
+            if (profile is null) return;
             _process = Process.Start(new ProcessStartInfo(_exe)
             {
                 UseShellExecute = false,
@@ -93,7 +142,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable
                 ArgumentList = { "-embedded", _dataDir, "-fullscreen", profile },
             });
             _runningFor = key;
-            Log.Info($"[shader] {game.Exe}: {category}/{preset}");
+            _loadedLook = look;
+            _sentParams = new Dictionary<string, double>(settings.ShaderParams);
+            Log.Info($"[shader] {game!.Exe}: {settings.ShaderPreset}, {look}, {settings.ShaderParams.Count} changed parameters");
 
             // WinGlass shows its window when it starts: give the focus back to the game.
             ThreadPool.QueueUserWorkItem(_ =>
@@ -108,9 +159,93 @@ internal sealed class ShaderEngine : IEngine, IDisposable
         }
     }
 
+    /// <summary>Same game and preset: parameters go to WinGlass live, pixel size and filter reload the profile.</summary>
+    private void Update(GameInfo game, PanelSettings settings)
+    {
+        var profile = WriteProfile(game, settings, out var look);
+        if (profile is null) return;
+        if (look != _loadedLook)
+        {
+            Send("profile " + profile);
+            _loadedLook = look;
+            _sentParams = new Dictionary<string, double>(settings.ShaderParams);
+            Log.Info($"[shader] {game.Exe}: {look}");
+            return;
+        }
+
+        var lines = new List<string>();
+        var parameters = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
+        foreach (var (name, value) in settings.ShaderParams)
+            if (!_sentParams.TryGetValue(name, out var old) || old != value) lines.Add($"param {name} {value.ToString(CultureInfo.InvariantCulture)}");
+        foreach (var name in _sentParams.Keys.Where(n => !settings.ShaderParams.ContainsKey(n)))
+            if (parameters.TryGetValue(name, out var p)) lines.Add($"param {name} {p.Default.ToString(CultureInfo.InvariantCulture)}");
+        if (lines.Count == 0) return;
+        Send(string.Join("\n", lines));
+        _sentParams = new Dictionary<string, double>(settings.ShaderParams);
+    }
+
+    private string? WriteProfile(GameInfo game, PanelSettings settings, out string look)
+    {
+        look = "";
+        var title = WindowTitle(game.Window);
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            Log.Error($"[shader] {game.Exe} has no window title to capture");
+            return null;
+        }
+        Directory.CreateDirectory(_dataDir);
+        var profile = Path.Combine(_dataDir, "sidebar.sgp");
+        var preset = Resolve(settings.ShaderPreset);
+        var pixel = PixelSize(settings, game.Window);
+        // Bilinear (on by default, as in Decky Glass) only matters when the picture is scaled down.
+        var bilinear = settings.ShaderBilinear && pixel > 1.01;
+        look = $"pixel size {pixel.ToString("0.###", CultureInfo.InvariantCulture)}, bilinear {(bilinear ? "on" : "off")}";
+
+        var lines = new List<string>
+        {
+            "ProfileVersion \"1.1\"",
+            $"PixelSize \"{pixel.ToString("0.###", CultureInfo.InvariantCulture)}\"",
+            $"Bilinear \"{(bilinear ? 1 : 0)}\"",
+            $"ShaderCategory \"{preset.Category}\"",
+            $"ShaderName \"{preset.Name}\"",
+            $"CaptureWindow \"{title.Replace("\"", "")}\"",
+            "Transparent \"1\"",
+        };
+        var known = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
+        foreach (var (name, value) in settings.ShaderParams)
+            if (known.TryGetValue(name, out var p))
+                foreach (var pass in p.Passes)
+                    lines.Add($"Param-{pass}-{name} \"{value.ToString(CultureInfo.InvariantCulture)}\"");
+        lines.Add("");
+        File.WriteAllText(profile, string.Join("\r\n", lines), new UTF8Encoding(false));
+        return profile;
+    }
+
+    /// <summary>Sends a command to the running WinGlass (its embedded mode reads WM_COPYDATA).</summary>
+    private void Send(string text)
+    {
+        if (_process is not { HasExited: false }) return;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var pid = (uint)_process.Id;
+        var buffer = Marshal.AllocHGlobal(bytes.Length);
+        try
+        {
+            Marshal.Copy(bytes, 0, buffer, bytes.Length);
+            var data = new COPYDATASTRUCT { dwData = new IntPtr(0x53424152), cbData = bytes.Length, lpData = buffer };
+            EnumWindows((hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out var owner);
+                if (owner == pid) SendMessageTimeoutW(hwnd, 0x004A /* WM_COPYDATA */, IntPtr.Zero, ref data, 0x2 /* ABORTIFHUNG */, 1000, out _);
+                return true;
+            }, IntPtr.Zero);
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
     private void Stop()
     {
         _runningFor = null;
+        _loadedLook = null;
         if (_process is null) return;
         try
         {
@@ -131,8 +266,15 @@ internal sealed class ShaderEngine : IEngine, IDisposable
         return sb.ToString();
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wParam, ref COPYDATASTRUCT data, uint flags, uint timeout, out IntPtr result);
 
     public void Dispose() => Stop();
 }

@@ -7,6 +7,7 @@ cbuffer Blit : register(b0)
 };
 SamplerState samLinearClamp : register(s1);
 Texture2D<half4> InputTexture : register(t0);
+#define SGSR_MOBILE
 #define SGSR_H 1
 half4 SGSRRH(float2 p) { return InputTexture.GatherRed(samLinearClamp, p); }
 half4 SGSRGH(float2 p) { return InputTexture.GatherGreen(samLinearClamp, p); }

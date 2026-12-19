@@ -9,7 +9,7 @@ let state = {
   game: null,
   perGame: false,
   settings: { overlay: "off", fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+    fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -23,6 +23,7 @@ const pages = ["quick", "lossless", "shader", "settings"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
+let shaderParams = { preset: null, items: [] }; // parameters of the current preset, from the app
 let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
@@ -61,6 +62,7 @@ function quickRows() {
       : []),
     { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
     { kind: "action", id: "browseShaders", label: "Choose shader \u203a", run: () => openShaderPage() },
+    { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
   ];
 }
 
@@ -150,7 +152,63 @@ function shaderRows() {
   return rows;
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : p === "lossless" ? losslessRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+function rowsFor(p) { return p === "quick" ? quickRows() : p === "lossless" ? losslessRows() : p === "shaderSettings" ? shaderSettingsRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+
+// ---------- Shader settings (as in Decky Glass: source resolution, pixel size, filter, parameters) ----------
+
+const SOURCE_OPTIONS = [["native", "Native"], ["240p", "240p"], ["480p", "480i/p"], ["144p", "144p"], ["160p", "160p"], ["192p", "192p"], ["manual", "Manual"]];
+const SOURCE_NOTES = { native: "Full resolution, pixel size 1 (CRT Vibe, FakeHDR \u2026)", "240p": "NES, SNES, Mega Drive, PS1, N64, Saturn, Arcade",
+  "480p": "PS2, GameCube, Wii, Dreamcast", "144p": "Game Boy, Game Boy Color", "160p": "Game Boy Advance", "192p": "Nintendo DS", manual: "Pixel size set by hand" };
+
+function openShaderSettings() {
+  page = "shaderSettings";
+  focusIndex = 0;
+  send({ type: "shaderParams" });
+  render();
+}
+
+function decimals(step) {
+  const t = String(step);
+  return t.includes("e-") ? parseInt(t.split("e-")[1], 10) : t.includes(".") ? Math.min(4, t.split(".")[1].length) : 0;
+}
+
+function shaderSettingsRows() {
+  const s = state.settings;
+  const params = shaderParams.preset === s.shaderPreset ? shaderParams.items : [];
+  const rows = [
+    { heading: presetLabel(s.shaderPreset) },
+    { kind: "cycle", id: "shaderSource", label: "Source resolution", value: s.shaderSource, options: SOURCE_OPTIONS,
+      sub: SOURCE_NOTES[s.shaderSource] || "" },
+    ...(s.shaderSource === "manual"
+      ? [{ kind: "slider", id: "shaderPixelSize", label: "Pixel size", min: 1, max: 20, step: 0.25,
+          value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") }]
+      : []),
+    { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: s.shaderSource === "native",
+      sub: "Averages each source pixel when scaling down (removes the mosaic)" },
+    { heading: params.length ? `Parameters (${params.length})` : "Parameters" },
+  ];
+  if (shaderParams.preset !== s.shaderPreset) rows.push({ kind: "note", text: "Loading parameters\u2026" });
+  else if (!params.length) rows.push({ kind: "note", text: "This preset has no parameters." });
+  for (const p of params) {
+    const d = decimals(p.step);
+    const changed = Object.prototype.hasOwnProperty.call(s.shaderParams || {}, p.name);
+    rows.push({ kind: "slider", stack: true, id: "param:" + p.name, label: p.desc + (changed ? "  \u2022" : ""),
+      min: p.min, max: p.max, step: p.step, padStep: Math.max(p.step, (p.max - p.min) / 100),
+      value: changed ? s.shaderParams[p.name] : p.def, format: (n) => n.toFixed(d),
+      commit: (n) => {
+        state.settings.shaderParams = { ...(state.settings.shaderParams || {}) };
+        if (Math.abs(n - p.def) < 1e-9) delete state.settings.shaderParams[p.name]; else state.settings.shaderParams[p.name] = n;
+        send({ type: "set", key: "shaderParam", value: { name: p.name, value: n } });
+      }, delay: 120 });
+  }
+  if (params.length)
+    rows.push({ kind: "action", id: "resetParams", label: "Reset parameters", run: () => {
+      state.settings.shaderParams = {};
+      send({ type: "set", key: "shaderParamsReset", value: true });
+      render();
+    } });
+  return rows;
+}
 
 // ---------- Frame Gen & scaling (Sidebar's Lossless Scaling engine) ----------
 
@@ -230,8 +288,8 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of ["quick", "lossless", "shader", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
-  for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup"));
+  for (const p of ["quick", "lossless", "shader", "shaderSettings", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
+  for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup") || (p === "shader" && page === "shaderSettings"));
   clearInterval(componentsTimer);
   if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
 
@@ -244,7 +302,7 @@ function render() {
     if (row.kind === "note") { container.append(el("p", "note", row.text)); continue; }
     if (row.kind === "meter") { container.append(meterView()); continue; }
 
-    const r = el("div", "row" + (row.disabled ? " disabled" : ""));
+    const r = el("div", "row" + (row.disabled ? " disabled" : "") + (row.stack ? " stack" : ""));
     const left = el("div");
     left.append(el("div", "row-label", row.label));
     if (row.sub) left.append(el("div", "row-sub", row.sub));
@@ -351,15 +409,21 @@ function slide(row, n, input, label) {
   if (label) label.textContent = row.format(n);
   clearTimeout(slideTimers[row.id]);
   slideTimers[row.id] = setTimeout(() => {
+    if (row.commit) { row.commit(n); return; }
     const value = row.toValue(n);
     if (state.settings[row.id] === value) return;
     state.settings[row.id] = value;
     send({ type: "set", key: row.id, value });
-  }, 350);
+  }, row.delay || 350);
 }
 
 function step(row, dir) {
-  if (row && row.kind === "slider") { slide(row, row.value + dir * row.step, row.input, row.valueLabel); return; }
+  if (row && row.kind === "slider") {
+    const stepSize = row.padStep || row.step;
+    const n = Math.round((row.value + dir * stepSize - row.min) / row.step) * row.step + row.min;
+    slide(row, parseFloat(n.toFixed(6)), row.input, row.valueLabel);
+    return;
+  }
   if (row && row.kind === "cycle") { cycle(row, dir); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);
@@ -382,7 +446,7 @@ function nav(key) {
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": activate(row); break;
-    case "b": if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "b": if (page === "shaderSettings") { page = "quick"; focusIndex = 0; render(); } else if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
     case "lb": switchPage(-1); break;
     case "rb": switchPage(+1); break;
   }
@@ -415,6 +479,9 @@ if (host) {
     } else if (msg.type === "shaders") {
       shaderList = Array.isArray(msg.items) ? msg.items : [];
       if (page === "shader") render();
+    } else if (msg.type === "shaderParams") {
+      shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [] };
+      if (page === "shaderSettings") render();
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();

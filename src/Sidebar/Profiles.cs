@@ -28,8 +28,17 @@ public sealed class PanelSettings
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
     public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
+    public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
+    public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
+    public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down (Decky Glass)
+    public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset
 
-    public PanelSettings Clone() => (PanelSettings)MemberwiseClone();
+    public PanelSettings Clone()
+    {
+        var copy = (PanelSettings)MemberwiseClone();
+        copy.ShaderParams = new Dictionary<string, double>(ShaderParams);
+        return copy;
+    }
 
     /// <summary>Sets one value by the key the UI uses. Returns false for unknown keys or values.</summary>
     public bool TrySet(string key, JsonElement value)
@@ -71,7 +80,29 @@ public sealed class PanelSettings
             case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
                 SurroundRoom = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && IsPresetId(value.GetString()):
+                // Parameters belong to one preset: another preset starts with its own defaults (as in Decky Glass).
+                if (ShaderPreset != value.GetString()) ShaderParams = [];
                 ShaderPreset = value.GetString()!; return true;
+            case "shaderSource" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "native", "240p", "480p", "144p", "160p", "192p", "manual"):
+                ShaderSource = value.GetString()!; return true;
+            case "shaderPixelSize" when value.ValueKind == JsonValueKind.String &&
+                double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var px) && px >= 1 && px <= 20:
+                ShaderPixelSize = px.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); return true;
+            case "shaderBilinear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ShaderBilinear = value.GetBoolean(); return true;
+            case "shaderParam" when value.ValueKind == JsonValueKind.Object &&
+                value.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.String &&
+                value.TryGetProperty("value", out var pv) && pv.ValueKind == JsonValueKind.Number:
+            {
+                var known = ShaderEngine.Parameters(ShaderPreset).FirstOrDefault(p => p.Name == pn.GetString());
+                if (known is null) return false;
+                var v = Math.Clamp(pv.GetDouble(), known.Min, known.Max);
+                ShaderParams = new Dictionary<string, double>(ShaderParams);
+                if (Math.Abs(v - known.Default) < 1e-9) ShaderParams.Remove(known.Name); else ShaderParams[known.Name] = v;
+                return true;
+            }
+            case "shaderParamsReset":
+                ShaderParams = []; return true;
             case "surround" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 Surround = value.GetBoolean(); return true;
             case "shader" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:

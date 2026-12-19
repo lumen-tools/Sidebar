@@ -138,12 +138,24 @@ public sealed class App : Application
         switch (type)
         {
             case "ready":
-                _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Value.Select(p => p.Category + "/" + p.Name).ToArray() });
+                _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray() });
                 PushState();
                 break;
             case "close":
                 ClosePanel();
                 break;
+            case "shaderParams":
+            {
+                // The adjustable parameters of the current preset (with the preset's own defaults), for the sliders.
+                var preset = _profiles.Effective(exe).ShaderPreset;
+                _panel?.Send(new
+                {
+                    type = "shaderParams",
+                    preset,
+                    items = ShaderEngine.Parameters(preset).Select(p => new { name = p.Name, desc = p.Description, min = p.Min, max = p.Max, def = p.Default, step = p.Step }).ToArray(),
+                });
+                break;
+            }
             case "components":
                 PushComponents();
                 break;
