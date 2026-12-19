@@ -14,7 +14,7 @@ namespace Sidebar.FrameGen;
 internal static class LsfgShaders
 {
     /// <summary>Quality-mode shader ids and their (textures, UAVs, constant buffers, samplers).</summary>
-    public static readonly IReadOnlyDictionary<int, (int T, int U, int B, int S)> Contracts = new Dictionary<int, (int, int, int, int)>
+    public static readonly IReadOnlyDictionary<int, (int T, int U, int B, int S)> Quality = new Dictionary<int, (int, int, int, int)>
     {
         [255] = (1, 7, 1, 1), [256] = (5, 1, 1, 2),
         [267] = (1, 2, 0, 1), [268] = (2, 2, 0, 1), [269] = (2, 4, 0, 1), [270] = (4, 4, 0, 1),
@@ -24,7 +24,26 @@ internal static class LsfgShaders
         [258] = (10, 2, 1, 2), [271] = (2, 2, 0, 1), [272] = (2, 2, 0, 1), [273] = (2, 2, 0, 1), [274] = (3, 1, 1, 2),
     };
 
-    public static Dictionary<int, byte[]> Load(string dllPath)
+    /// <summary>
+    /// Performance mode: the same graph with half the feature images. Its shaders sit 23 ids after the quality ones;
+    /// mipmaps (255) and generation (256) are shared.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<int, (int T, int U, int B, int S)> Performance = new Dictionary<int, (int, int, int, int)>
+    {
+        [255] = (1, 7, 1, 1), [256] = (5, 1, 1, 2),
+        [267] = (1, 1, 0, 1), [268] = (1, 1, 0, 1), [269] = (1, 2, 0, 1), [270] = (2, 2, 0, 1),
+        [275] = (6, 2, 0, 1), [276] = (2, 2, 0, 1), [277] = (2, 2, 0, 1), [278] = (2, 2, 0, 1), [279] = (2, 6, 1, 1),
+        [257] = (5, 3, 1, 2), [259] = (3, 2, 0, 1), [260] = (2, 2, 0, 1), [261] = (2, 2, 0, 1), [262] = (4, 1, 1, 2),
+        [263] = (3, 2, 0, 1), [264] = (2, 2, 0, 1), [265] = (2, 2, 0, 1), [266] = (4, 1, 1, 2),
+        [258] = (6, 1, 1, 2), [271] = (1, 1, 0, 1), [272] = (1, 1, 0, 1), [273] = (1, 1, 0, 1), [274] = (2, 1, 1, 2),
+    };
+
+    /// <summary>The resource id of a shader in Lossless.dll.</summary>
+    public static int ResourceId(int logicalId, bool performance) =>
+        performance && logicalId is not (255 or 256) ? logicalId + 23 : logicalId;
+
+    /// <summary>Loads the shaders of one mode, keyed by their quality-mode (logical) id.</summary>
+    public static Dictionary<int, byte[]> Load(string dllPath, bool performance)
     {
         const uint LOAD_LIBRARY_AS_DATAFILE = 0x2, LOAD_LIBRARY_AS_IMAGE_RESOURCE = 0x20;
         var module = LoadLibraryExW(dllPath, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
@@ -32,8 +51,9 @@ internal static class LsfgShaders
         try
         {
             var result = new Dictionary<int, byte[]>();
-            foreach (var (id, contract) in Contracts)
+            foreach (var (logical, contract) in performance ? Performance : Quality)
             {
+                var id = ResourceId(logical, performance);
                 var res = FindResourceW(module, new IntPtr(id), new IntPtr(10 /* RT_RCDATA */));
                 if (res == IntPtr.Zero) throw new InvalidOperationException($"Lossless.dll has no shader {id}: this version of Lossless Scaling is not supported yet");
                 var size = SizeofResource(module, res);
@@ -44,7 +64,7 @@ internal static class LsfgShaders
                 var found = Bindings(bytes);
                 if (found != contract)
                     throw new InvalidOperationException($"Shader {id} of Lossless.dll does not match LSFG 3.1 (expected {contract}, found {found})");
-                result[id] = bytes;
+                result[logical] = bytes;
             }
             return result;
         }

@@ -15,7 +15,7 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass), CRT Vibe looks | built with `engines/shader/winglass-embedded.patch` |
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
 | Surround · speakers | 5.1 or 7.1 straight to an ASIO device | replaces the VB-Audio ASIO Bridge |
-| Frame Gen | ×2, ×3, ×4, flow scale | Sidebar's own LSFG 3.1 engine on DirectX 11. It captures the game with Windows Graphics Capture (any graphics API) and reads the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
+| Frame Gen | ×2, ×3, ×4, performance mode, flow scale | Sidebar's own LSFG 3.1 engine on DirectX 11 (quality and performance model). It captures the game with Windows Graphics Capture (any graphics API) and reads the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
 
 Settings can be global or per game (*Per-game profile* switch at the top of the panel).
 

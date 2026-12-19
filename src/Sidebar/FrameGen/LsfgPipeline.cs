@@ -66,7 +66,7 @@ internal struct LsfgConstants
 /// </summary>
 internal sealed class LsfgPipeline : IDisposable
 {
-    private const int M = 2; // quality mode works with twice the images of performance mode
+    private readonly int M; // 2 in quality mode, 1 in performance mode (half the feature images)
     private static readonly int[] AlphaHistory = [3, 2, 2, 2, 2, 2, 2];
 
     private readonly ID3D11DeviceContext _c;
@@ -84,6 +84,7 @@ internal sealed class LsfgPipeline : IDisposable
     public int Width { get; }
     public int Height { get; }
     public int Generated => Outputs.Length;
+    public bool Performance { get; }
 
     private sealed class OutputPass
     {
@@ -94,9 +95,11 @@ internal sealed class LsfgPipeline : IDisposable
         public readonly Pass[] Generate = new Pass[2];     // per source slot
     }
 
-    public LsfgPipeline(ID3D11Device d, ID3D11DeviceContext c, Dictionary<int, byte[]> dxbc, int width, int height, int generated, float flowScale)
+    public LsfgPipeline(ID3D11Device d, ID3D11DeviceContext c, Dictionary<int, byte[]> dxbc, int width, int height, int generated, float flowScale, bool performance)
     {
         _c = c;
+        M = performance ? 1 : 2;
+        Performance = performance;
         Width = width;
         Height = height;
         var flow = 1f / Math.Clamp(flowScale, 0.25f, 1f);
@@ -250,7 +253,8 @@ internal sealed class LsfgPipeline : IDisposable
                 var source0 = g0Images[j];
                 var source1 = g1Temp0[j].Take(M).ToArray();
                 var temporary0 = scratch;
-                var primarySpare = g0Images[j].Concat(g1Temp0[j].Skip(M).Take(1)).ToArray(); // 3 + 1
+                // Quality: Gamma0's 3 images and one spare of Gamma1's; performance: Gamma0's first 2 (as in MAKO).
+                var primarySpare = M == 2 ? g0Images[j].Concat(g1Temp0[j].Skip(M).Take(1)).ToArray() : g0Images[j].Take(2).ToArray();
                 var second0 = temporary0.Take(M).ToArray();
                 var second1 = primarySpare.Take(M).ToArray();
                 p.Delta1[k] =

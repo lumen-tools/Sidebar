@@ -7,7 +7,7 @@ using Vortice.Direct3D11;
 namespace Sidebar.FrameGen;
 
 /// <summary>
-/// Sidebar's frame generation, run as its own process: Sidebar.exe --framegen &lt;window&gt; &lt;multiplier&gt; &lt;Lossless.dll&gt; [flow scale].
+/// Sidebar's frame generation, run as its own process: Sidebar.exe --framegen &lt;window&gt; &lt;multiplier&gt; &lt;Lossless.dll&gt; &lt;flow scale&gt; &lt;quality|performance&gt;.
 /// For every new frame of the game window it runs LSFG 3.1 and shows the generated frames, then the real one,
 /// spread over the time between two real frames (one frame of delay, like Lossless Scaling).
 /// It ends when the game window closes, when Sidebar closes its input, or when Sidebar ends it.
@@ -22,10 +22,11 @@ internal static class FrameGenHost
             var multiplier = Math.Clamp(int.Parse(args[2]), 2, 4);
             var dll = args[3];
             var flowScale = args.Length > 4 ? float.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture) : 1f;
-            Log.Info($"[frame-gen] start: x{multiplier}, flow {flowScale}, window 0x{window:X}");
+            var performance = args.Length > 5 && args[5] == "performance";
+            Log.Info($"[frame-gen] start: x{multiplier}, flow {flowScale}, {(performance ? "performance" : "quality")}, window 0x{window:X}");
 
             timeBeginPeriod(1);
-            var shaders = LsfgShaders.Load(dll);
+            var shaders = LsfgShaders.Load(dll, performance);
 
             D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport,
                 new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 }, out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
@@ -67,7 +68,7 @@ internal static class FrameGenHost
                     if (pipeline is null || pipeline.Width != w || pipeline.Height != h)
                     {
                         pipeline?.Dispose();
-                        pipeline = new LsfgPipeline(device, context, shaders, w, h, multiplier - 1, flowScale);
+                        pipeline = new LsfgPipeline(device, context, shaders, w, h, multiplier - 1, flowScale, performance);
                         lastTime = null;
                         Log.Info($"[frame-gen] {w}x{h}");
                     }

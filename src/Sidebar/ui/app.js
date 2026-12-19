@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", fgPerformance: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -39,7 +39,8 @@ function quickRows() {
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: (state.status || {}).frameGen || "LSFG 3.1",
       options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"], ["x4", "×4"]] },
     ...(s.frameGen !== "off"
-      ? [{ kind: "seg", id: "flowScale", label: "Flow scale", value: s.flowScale, sub: "Lower for 4K or weaker GPUs",
+      ? [{ kind: "switch", id: "fgPerformance", label: "Performance mode", value: s.fgPerformance, sub: "Lighter on the GPU, slightly less precise" },
+         { kind: "seg", id: "flowScale", label: "Flow scale", value: s.flowScale, sub: "Lower for 4K or weaker GPUs",
           options: [["100", "100%"], ["75", "75%"], ["50", "50%"]] }]
       : []),
     { heading: "Audio and video" },

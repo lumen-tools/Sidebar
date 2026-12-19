@@ -20,7 +20,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     {
         var multiplier = settings.FrameGen switch { "x2" => 2, "x3" => 3, "x4" => 4, _ => 0 };
         var want = multiplier > 0 && game is not null && Native.IsWindow(game.Window)
-            ? $"{game.Window}|{multiplier}|{settings.FlowScale}" : null;
+            ? $"{game.Window}|{multiplier}|{settings.FlowScale}|{settings.FgPerformance}" : null;
 
         if (want is not null && want == _running && _process is { HasExited: false }) return;
         if (want is null && _running is null) return;
@@ -45,7 +45,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true, // closing it tells the frame generation process that Sidebar ended
-                ArgumentList = { "--framegen", game!.Window.ToInt64().ToString(), multiplier.ToString(), Path.Combine(dir, "Lossless.dll"), flow },
+                ArgumentList = { "--framegen", game!.Window.ToInt64().ToString(), multiplier.ToString(), Path.Combine(dir, "Lossless.dll"), flow,
+                    settings.FgPerformance ? "performance" : "quality" },
             };
             _process = Process.Start(psi);
             if (_process is not null)
@@ -58,7 +59,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             }
             _running = want;
             Status = "";
-            Log.Info($"[frame-gen] {game.Exe}: x{multiplier}");
+            Log.Info($"[frame-gen] {game.Exe}: x{multiplier}{(settings.FgPerformance ? ", performance" : "")}");
         }
         catch (Exception ex)
         {
