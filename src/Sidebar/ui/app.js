@@ -962,6 +962,9 @@ function meterIntensity(level) {
   return Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
 }
 
+const METER_SLOTS = ["L", "R", "C", "Lfe", "Lss", "Rss", "Lrs", "Rrs"];
+const METER_ALIAS = { Ls: "Lss", Rs: "Rss" }; // 5.1's surround pair sits on the side slots
+
 function meterView() {
   const box = el("div", "meter");
   box.id = "meter";
@@ -975,22 +978,24 @@ function paintMeter(box) {
   box = box || document.getElementById("meter");
   if (!box) return;
   const cells = box.querySelector(".meter-cells");
-  // Level meters as in Virtual Surround Host: one bar per channel, -60 dB to 0 dB, the channel's name below.
-  if (cells.children.length !== meter.names.length) {
-    cells.replaceChildren(...meter.names.map((n) => {
+  // Level meters as in Live Meter and Virtual Surround Host: always the same eight bars of the same size (-60 to 0 dB,
+  // the channel's name below); channels the source does not have stay dark.
+  if (cells.children.length !== METER_SLOTS.length) {
+    cells.replaceChildren(...METER_SLOTS.map((n) => {
       const cell = el("div", "meter-cell");
       const bar = el("div", "meter-bar");
       bar.append(el("div", "meter-fill"));
       cell.append(bar, el("div", "meter-name", n));
       return cell;
     }));
-    cells.style.gridTemplateColumns = `repeat(${Math.max(1, meter.names.length)}, 1fr)`;
+    cells.style.gridTemplateColumns = `repeat(${METER_SLOTS.length}, 1fr)`;
   }
-  meter.levels.forEach((level, i) => {
-    const intensity = meterIntensity(level);
+  METER_SLOTS.forEach((slot, i) => {
+    const at = meter.names.findIndex((n) => (METER_ALIAS[n] || n) === slot);
+    const intensity = at >= 0 ? meterIntensity(meter.levels[at]) : 0;
     const cell = cells.children[i];
-    if (!cell) return;
     cell.classList.toggle("lit", intensity > 0);
+    cell.classList.toggle("unused", at < 0);
     cell.querySelector(".meter-fill").style.height = (intensity * 100).toFixed(1) + "%";
   });
   const s = state.settings;

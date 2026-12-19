@@ -68,6 +68,8 @@ button { font: inherit; color: inherit; }
 .meter-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 3px; background-color: var(--accent); transition: height 60ms linear; }
 .meter-name { text-align: center; font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, 0.35); }
 .meter-cell.lit .meter-name { color: #ffffff; }
+.meter-cell.unused .meter-bar { opacity: 0.4; }
+.meter-cell.unused .meter-name { opacity: 0.4; }
 .meter-line { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .meter-line:empty { display: none; }
 .meter-line.swapped { color: #ffc14d; }
