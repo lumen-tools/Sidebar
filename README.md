@@ -1,6 +1,6 @@
 # Sidebar
 
-A Steam Deck–style quick access sidebar for Windows that works over any game, from any launcher.
+A SteamOS-style quick access sidebar for Windows that works over any game, from any launcher.
 Press **Ctrl + Alt + P** or **Xbox + Y** and the panel slides in from the right.
 
 Every part runs as Sidebar's own instance in the background: no tray icons, no taskbar buttons, no windows.

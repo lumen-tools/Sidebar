@@ -15,7 +15,7 @@ namespace Sidebar;
 public sealed class PanelWindow : Window
 {
     // The panel is designed at 440 × 1080 and keeps that shape on every screen: its width follows the screen
-    // height, and its content grows with it (like the Quick Access Menu on Steam Deck).
+    // height, and its content grows with it (like the Quick Access Menu in SteamOS).
     private const double DesignWidth = 440, DesignHeight = 1080;
     private const int PanelWidthDip = 440;
     private const int SlideMs = 160;
