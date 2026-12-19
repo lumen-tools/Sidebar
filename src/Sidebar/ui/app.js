@@ -277,7 +277,7 @@ function frameGenSub(s) {
 
 function fpsLimitRow(s) {
   // Off, then 10 fps up to the monitor's refresh rate in steps of 1.
-  return { kind: "slider", id: "fpsLimit", label: "FPS limit", sub: (state.status || {}).fpsLimit || "",
+  return { kind: "slider", id: "fpsLimit", label: "FPS limit", sub: (state.status || {}).fpsLimit || "", editable: true, unit: "fps",
     min: 9, max: hz(), step: 1, value: s.fpsLimit === "off" ? 9 : Math.min(hz(), parseInt(s.fpsLimit, 10) || 9),
     toValue: (n) => (n <= 9 ? "off" : String(n)), format: (n) => (n <= 9 ? "Off" : `${n} fps`) };
 }
@@ -381,9 +381,33 @@ function render() {
       input.min = row.min; input.max = row.max; input.step = row.step; input.value = row.value;
       input.disabled = !!row.disabled;
       input.tabIndex = -1;
-      const label = el("span", "slider-value", row.format(row.value));
-      input.addEventListener("input", () => { label.textContent = row.format(+input.value); slide(row, +input.value, input, label); });
-      wrap.append(input, label);
+      let label;
+      if (row.editable) {
+        // A number field to type the value in (mouse and keyboard); empty or below the range means Off.
+        label = el("input", "slider-number");
+        label.type = "text";
+        label.inputMode = "numeric";
+        label.maxLength = 4;
+        label.value = row.value <= row.min ? "" : String(row.value);
+        label.placeholder = "Off";
+        label.setAttribute("aria-label", row.label);
+        const commitTyped = () => {
+          const n = parseInt(label.value, 10);
+          const v = !Number.isFinite(n) || n <= 0 ? row.min : Math.min(row.max, Math.max(row.min + 1, n)); // empty or 0 = Off
+          slide(row, v, input, null);
+          label.value = v <= row.min ? "" : String(v);
+        };
+        label.addEventListener("change", commitTyped);
+        label.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commitTyped(); label.blur(); } });
+        label.addEventListener("click", (e) => e.stopPropagation());
+        input.addEventListener("input", () => { label.value = +input.value <= row.min ? "" : input.value; slide(row, +input.value, input, null); });
+        wrap.append(input, label);
+        if (row.unit) wrap.append(el("span", "slider-unit", row.unit));
+      } else {
+        label = el("span", "slider-value", row.format(row.value));
+        input.addEventListener("input", () => { label.textContent = row.format(+input.value); slide(row, +input.value, input, label); });
+        wrap.append(input, label);
+      }
       row.input = input; row.valueLabel = label;
       r.append(wrap);
     } else if (row.kind === "cycle") {
@@ -474,7 +498,7 @@ function slide(row, n, input, label) {
   n = Math.min(row.max, Math.max(row.min, n));
   row.value = n;
   if (input) input.value = n;
-  if (label) label.textContent = row.format(n);
+  if (label) { if (label.tagName === "INPUT") label.value = n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
   clearTimeout(slideTimers[row.id]);
   slideTimers[row.id] = setTimeout(() => {
     if (row.commit) { row.commit(n); return; }
@@ -523,6 +547,10 @@ function nav(key) {
 // ---------- input ----------
 
 document.addEventListener("keydown", (e) => {
+  if (e.target && e.target.classList && e.target.classList.contains("slider-number")) {
+    if (e.key === "Escape") e.target.blur();
+    return; // typing a number: arrows and digits belong to the field
+  }
   const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "a", " ": "a", Escape: "b", PageUp: "lb", PageDown: "rb" };
   const key = map[e.key];
   if (!key) return;
