@@ -67,3 +67,6 @@ float4 ps_sharp_bilinear(V i) : SV_Target
     float2 blend = (fromCenter - clamp(fromCenter, -edge, edge)) * prescale + 0.5;
     return float4(Tex.SampleLevel(LinearClamp, (base + blend) * Src.zw, 0).rgb, 1);
 }
+
+// The mouse pointer drawn into a captured picture (DXGI capture with "Scale cursor"), with its own transparency.
+float4 ps_alpha(V i) : SV_Target { return Tex.SampleLevel(PointClamp, i.uv, 0); }

@@ -4,80 +4,113 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
+using Vortice.DXGI;
 
 namespace Sidebar.FrameGen;
 
 /// <summary>
-/// Sidebar's Lossless Scaling engine, run as its own process: Sidebar.exe --framegen key=value …
-/// (window, dll, fg = off|2|3|4|adaptive, target, flow, model = quality|performance, capture = wgc|dxgi,
-/// sync = vsync|off, latency, scaling, sharpness, fit, ls1 = quality|performance).
-/// It captures the game window, generates frames with LSFG 3.1 (if on), scales (if on) and shows the result in its
-/// own window above the game. Generated frames and the real one are spread over the time between two real frames
-/// (one frame of delay, like Lossless Scaling). It ends when the game window closes, or when Sidebar closes its input.
+/// Sidebar's Lossless Scaling engine, run as its own process: Sidebar.exe --framegen key=value … with every setting
+/// of Lossless Scaling (see FrameGenEngine for the keys). It captures the game content, generates frames with
+/// LSFG 3.1 (if on), scales (if on) and shows the result in its own window above the game. Generated frames and the
+/// real one are spread over the time between two real frames (one frame of delay, like Lossless Scaling).
+/// It ends when the game window closes, or when Sidebar closes its input.
 /// </summary>
 internal static class FrameGenHost
 {
-    private const int MaxAdaptive = 7; // up to 8× in adaptive mode
+    private const int MaxAdaptive = 9; // adaptive: up to 10× the real frame rate
 
     public static int Run(string[] args)
     {
         var a = args.Skip(1).Select(x => x.Split('=', 2)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
         string Get(string key, string fallback) => a.TryGetValue(key, out var v) ? v : fallback;
         float F(string key, float fallback) => float.TryParse(Get(key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+        int I(string key, int fallback) => int.TryParse(Get(key, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+        bool B(string key) => Get(key, "0") == "1";
 
+        IntPtr window = IntPtr.Zero;
+        WindowGeometry.Rect? resized = null;
         try
         {
-            var window = new IntPtr(long.Parse(Get("window", "0")));
+            window = new IntPtr(long.Parse(Get("window", "0")));
             var dll = Get("dll", "");
             var fg = Get("fg", "off");
             var adaptive = fg == "adaptive";
-            var fixedMultiplier = int.TryParse(fg, out var m) ? Math.Clamp(m, 2, 4) : 0;
-            var frameGen = adaptive || fixedMultiplier > 0;
+            var fractional = fg == "fractional";
+            var fixedMultiplier = int.TryParse(fg, out var m) ? Math.Clamp(m, 2, 20) : 0;
+            var fraction = Math.Clamp(F("fraction", 2.5f), 1.1f, 10f);
+            var frameGen = adaptive || fractional || fixedMultiplier > 0;
             var flowScale = Math.Clamp(F("flow", 1f), 0.25f, 1f);
             var performance = Get("model", "quality") == "performance";
-            var capture = Get("capture", "wgc");
+            var captureApi = Get("capture", "wgc");
             var target = Math.Max(30f, F("target", Presenter.RefreshRate(window)));
+            var hdr = B("hdr");
+            var capture = new CaptureOptions(B("scalecursor"), Math.Clamp(I("queue", 1), 0, 2), hdr,
+                I("cropl", 0), I("cropt", 0), I("cropr", 0), I("cropb", 0));
             var options = new PresentOptions(
-                Sync: Get("sync", "vsync"),
-                MaxLatency: (int)F("latency", 1),
+                Sync: Get("sync", "default"),
+                Gsync: B("gsync"),
+                MaxLatency: Math.Clamp(I("latency", 3), 1, 10),
                 Scaling: Get("scaling", "none"),
                 Sharpness: Math.Clamp(F("sharpness", 0.5f), 0f, 1f),
+                ScaleMode: Get("smode", "auto"),
                 Fit: Get("fit", "fit"),
-                ExcludeFromCapture: capture == "dxgi",
+                Factor: Math.Clamp(F("factor", 1.5f), 1f, 10f),
+                Hdr: hdr,
+                DrawFps: B("drawfps"),
+                Display: Get("display", ""),
+                ExcludeFromCapture: captureApi == "dxgi",
                 LosslessDll: dll.Length > 0 ? dll : null,
                 Ls1Performance: Get("ls1", "quality") == "performance");
-            Log.Info($"[frame-gen] start: fg {fg}{(adaptive ? $" → {target} fps" : "")}, flow {flowScale}, {(performance ? "performance" : "quality")}, " +
-                     $"capture {capture}, sync {options.Sync}, latency {options.MaxLatency}, scaling {options.Scaling} ({options.Sharpness:0.##}, {options.Fit})");
+            var multiDisplay = B("multidisplay");
+            var sidebarPid = (uint)I("sidebar", 0);
+            Log.Info($"[frame-gen] start: {string.Join(" ", args.Skip(1).Where(x => !x.StartsWith("dll=")))}");
 
             timeBeginPeriod(1);
             var shaders = frameGen ? LsfgShaders.Load(dll, performance) : null;
 
-            D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport,
-                new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 }, out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
+            var (device, context) = CreateDevice(Get("gpu", ""));
             using var _ = device;
             using var __ = context;
 
+            using var presenter = new Presenter(device, window, options);
+            Log.Info($"[frame-gen] output: {presenter.Description}");
+
+            // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
+            var scaled = options.Scaling != "none";
+            if (scaled && options.ScaleMode == "custom" && B("resize"))
+            {
+                var mon = presenter.Monitor;
+                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top,
+                    (int)Math.Round(mon.Width / options.Factor), (int)Math.Round(mon.Height / options.Factor));
+                Log.Info($"[frame-gen] game window resized to {(int)Math.Round(mon.Width / options.Factor)}x{(int)Math.Round(mon.Height / options.Factor)}");
+            }
+
             IFrameSource source;
-            if (capture == "dxgi") source = new DesktopCapture(device, window);
+            if (captureApi == "dxgi") source = new DesktopCapture(device, window, capture);
             else
             {
                 WindowCapture.RequestBorderless();
-                source = new WindowCapture(device, window);
+                source = new WindowCapture(device, window, capture);
             }
             using var ___ = source;
             var closed = false;
             source.Closed += () => closed = true;
-            using var presenter = new Presenter(device, window, options);
-            Log.Info($"[frame-gen] output: {presenter.Description}");
+
+            var scale = scaled ? (options.ScaleMode == "custom" ? options.Factor : AutoScale(presenter, source.Size)) : 1f;
+            using var cursor = new CursorControl(B("clip"), B("cursorspeed"), B("hidecursor"), scale);
 
             // Sidebar keeps our standard input open; when Sidebar ends, it closes and the engine stops.
             var parentGone = false;
             new Thread(() => { try { Console.In.ReadToEnd(); } catch { } parentGone = true; }) { IsBackground = true }.Start();
 
+            GetWindowThreadProcessId(window, out var gamePid);
+            var ownPid = (uint)Environment.ProcessId;
+
             LsfgPipeline? pipeline = null;
             Img? plain = null; // the captured frame, without frame generation
             TimeSpan? lastTime = null;
             double interval = 1.0 / 60; // seconds between real frames, smoothed
+            double fractionCarry = 0;
             var clock = Stopwatch.StartNew();
             var lastTrack = 0L;
             var lastLog = 0L;
@@ -85,11 +118,17 @@ internal static class FrameGenHost
             while (!closed && !parentGone && IsWindow(window))
             {
                 Presenter.Pump();
-                if (clock.ElapsedMilliseconds - lastTrack > 500)
+                if (clock.ElapsedMilliseconds - lastTrack > 250)
                 {
                     lastTrack = clock.ElapsedMilliseconds;
                     presenter.Track(window);
-                    presenter.KeepBelowOverlay();
+                    GetWindowThreadProcessId(GetForegroundWindow(), out var frontPid);
+                    // Sidebar's own panel counts as the game being in front.
+                    var gameInFront = frontPid == gamePid || frontPid == ownPid || (sidebarPid != 0 && frontPid == sidebarPid);
+                    // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
+                    presenter.SetVisible(gameInFront || multiDisplay);
+                    if (!presenter.Hidden) presenter.KeepBelowOverlay();
+                    cursor.Update(gameInFront, WindowGeometry.Content(window, capture));
                 }
 
                 using var frame = source.Next(50);
@@ -109,27 +148,42 @@ internal static class FrameGenHost
                     if (plain is null || plain.Width != w || plain.Height != h)
                     {
                         plain?.Dispose();
-                        plain = new Img(device, w, h, Vortice.DXGI.Format.B8G8R8A8_UNorm, uav: false);
+                        plain = new Img(device, w, h, LsfgPipeline.SourceFormat(hdr), uav: false, rtv: true);
                     }
                     context.CopySubresourceRegion(plain.Texture, 0, 0, 0, 0, frame.Texture, 0, box);
-                    presenter.Show(plain.Srv, w, h, window);
+                    if (frame.Pointer is { } p0) presenter.Painter.Pointer(plain.Rtv!, p0);
+                    presenter.Show(plain.Srv, w, h, window, capture, (1 / interval, 1 / interval));
                     continue;
                 }
 
+                var maxGenerated = adaptive ? MaxAdaptive : fractional ? (int)Math.Ceiling(fraction) : fixedMultiplier - 1;
                 if (pipeline is null || pipeline.Width != w || pipeline.Height != h)
                 {
                     pipeline?.Dispose();
-                    pipeline = new LsfgPipeline(device, context, shaders!, w, h, adaptive ? MaxAdaptive : fixedMultiplier - 1, flowScale, performance);
+                    pipeline = new LsfgPipeline(device, context, shaders!, w, h, maxGenerated, flowScale, performance, hdr);
                     lastTime = null;
                     Log.Info($"[frame-gen] {w}x{h}");
                 }
 
-                // Adaptive: as many frames in between as it takes to reach the target frame rate.
-                if (adaptive) pipeline.SetGenerated((int)Math.Round(interval * target) - 1);
+                if (adaptive)
+                {
+                    // Adaptive: as many frames in between as it takes to reach the target frame rate.
+                    pipeline.SetGenerated((int)Math.Round(interval * target) - 1);
+                }
+                else if (fractional)
+                {
+                    // Fractional (e.g. ×2.5): the frames shown per real frame alternate so that they average the factor.
+                    fractionCarry += fraction;
+                    var shown = (int)Math.Floor(fractionCarry);
+                    fractionCarry -= shown;
+                    pipeline.SetGenerated(Math.Max(0, shown - 1));
+                }
 
                 context.CopySubresourceRegion(pipeline.NextSource.Texture, 0, 0, 0, 0, frame.Texture, 0, box);
                 var newest = pipeline.NextSource;
+                if (frame.Pointer is { } p1) presenter.Painter.Pointer(newest.Rtv!, p1);
                 var ready = pipeline.Process();
+                var fps = (1 / interval, (1 / interval) * (pipeline.Generated + 1));
 
                 var start = clock.Elapsed.TotalSeconds;
                 if (ready)
@@ -138,16 +192,16 @@ internal static class FrameGenHost
                     for (var i = 0; i < pipeline.Generated; i++)
                     {
                         WaitUntil(clock, start + i * step);
-                        presenter.Show(pipeline.Outputs[i].Srv, w, h, window);
+                        presenter.Show(pipeline.Outputs[i].Srv, w, h, window, capture, fps);
                     }
                     WaitUntil(clock, start + pipeline.Generated * step);
                 }
-                presenter.Show(newest.Srv, w, h, window);
+                presenter.Show(newest.Srv, w, h, window, capture, fps);
 
                 if (clock.ElapsedMilliseconds - lastLog > 10000)
                 {
                     lastLog = clock.ElapsedMilliseconds;
-                    Log.Info($"[frame-gen] {1 / interval:0} fps real, {pipeline.Generated} generated per frame");
+                    Log.Info($"[frame-gen] {1 / interval:0} fps real, {pipeline.Generated} generated per frame, {w}x{h}");
                 }
             }
 
@@ -163,8 +217,62 @@ internal static class FrameGenHost
         }
         finally
         {
+            if (resized is { } r && window != IntPtr.Zero && IsWindow(window)) WindowGeometry.Restore(window, r);
             timeEndPeriod(1);
         }
+    }
+
+    /// <summary>Auto mode: the factor that fills the output (for the cursor speed).</summary>
+    private static float AutoScale(Presenter presenter, (int Width, int Height) source)
+    {
+        var mon = presenter.Monitor;
+        if (source.Width <= 0 || source.Height <= 0) return 1;
+        return (float)Math.Min(mon.Width / (double)source.Width, mon.Height / (double)source.Height);
+    }
+
+    /// <summary>The Direct3D 11 device, on the preferred GPU ("Preferred GPU", by its name) or the default one.</summary>
+    private static (ID3D11Device, ID3D11DeviceContext) CreateDevice(string gpu)
+    {
+        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0];
+        if (!string.IsNullOrEmpty(gpu))
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
+            {
+                using (adapter)
+                {
+                    if (!string.Equals(adapter.Description1.Description.Trim(), gpu, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out ID3D11Device d, out ID3D11DeviceContext c).Success)
+                    {
+                        Log.Info($"[frame-gen] GPU: {gpu}");
+                        return (d, c);
+                    }
+                }
+            }
+            Log.Error($"[frame-gen] preferred GPU {gpu} not found, using the default one");
+        }
+        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out ID3D11Device device, out ID3D11DeviceContext context).CheckError();
+        return (device, context);
+    }
+
+    /// <summary>The GPUs Windows offers (for "Preferred GPU").</summary>
+    public static List<string> Gpus()
+    {
+        var list = new List<string>();
+        try
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
+                using (adapter)
+                {
+                    var d = adapter.Description1;
+                    if ((d.Flags & AdapterFlags.Software) != 0) continue;
+                    var name = d.Description.Trim();
+                    if (!list.Contains(name)) list.Add(name);
+                }
+        }
+        catch (Exception ex) { Log.Error("GPU list", ex); }
+        return list;
     }
 
     /// <summary>Sleeps most of the way, then spins: frame times need better than a millisecond.</summary>
@@ -182,4 +290,6 @@ internal static class FrameGenHost
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 }

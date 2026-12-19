@@ -140,6 +140,8 @@ jobs:
             @("blit.hlsl", "ps_5_0", "ps_bicubic", "blit_bicubic", @()),
             @("blit.hlsl", "ps_5_0", "ps_sharp_bilinear", "blit_sharp_bilinear", @()),
             @("sgsr.hlsl", "ps_5_0", "ps_sgsr", "sgsr", @()),
+            @("blit.hlsl", "ps_5_0", "ps_alpha", "blit_alpha", @()),
+            @("text.hlsl", "ps_5_0", "ps_text", "text", @()),
             @("fsr.hlsl", "cs_5_0", "main", "fsr_easu", @("/DSIDEBAR_EASU=1")),
             @("fsr.hlsl", "cs_5_0", "main", "fsr_rcas", @("/DSIDEBAR_RCAS=1")),
             @("nis.hlsl", "cs_5_0", "main", "nis", @("/DNIS_BLOCK_WIDTH=32", "/DNIS_BLOCK_HEIGHT=24", "/DNIS_THREAD_GROUP_SIZE=256"))
@@ -167,6 +169,13 @@ jobs:
       - name: Setup
         shell: pwsh
         run: |
+          # Microsoft Edge WebView2 Runtime, Evergreen Standalone Installer (x64): Microsoft allows shipping it with apps.
+          # The setup installs it only where it is missing (Windows 10), so Sidebar installs without internet.
+          New-Item -ItemType Directory -Force out\redist | Out-Null
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2124701" -OutFile out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          $sig = Get-AuthenticodeSignature out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw "WebView2 installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          "WebView2 installer: {0:N1} MB, signed by Microsoft" -f ((Get-Item out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe).Length / 1MB)
           choco install innosetup -y --no-progress | Out-Null
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer\Sidebar.iss
           Get-ChildItem out\Sidebar-Setup-*.exe

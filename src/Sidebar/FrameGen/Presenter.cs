@@ -9,11 +9,17 @@ namespace Sidebar.FrameGen;
 
 /// <summary>How frames are shown: the settings of Lossless Scaling's output.</summary>
 internal sealed record PresentOptions(
-    string Sync,          // "vsync" or "off" (allow tearing: also for G-Sync / FreeSync)
-    int MaxLatency,       // 1–3 frames queued at most
+    string Sync,          // off (allow tearing), default (no tearing, no V-Sync), vsync, vsync2 (half), vsync3 (third)
+    bool Gsync,           // G-Sync / FreeSync support: tearing allowed so the monitor follows the frames
+    int MaxLatency,       // frames queued at most (1–10)
     string Scaling,       // a Scaler method
     float Sharpness,      // 0..1
-    string Fit,           // "fit" (keep aspect ratio), "stretch"
+    string ScaleMode,     // auto (fills the screen) or custom (Factor)
+    string Fit,           // auto mode: "fit" (aspect ratio) or "stretch" (fullscreen)
+    float Factor,         // custom mode: scale factor
+    bool Hdr,             // HDR output (scRGB)
+    bool DrawFps,         // the frame-rate counter at the top left
+    string Display,       // output display (\\.\DISPLAYn), or "" for the game's monitor
     bool ExcludeFromCapture,
     string? LosslessDll,
     bool Ls1Performance);
@@ -39,7 +45,10 @@ internal sealed class Presenter : IDisposable
     private IDCompositionVisual? _visual;
     private bool _tearing;
     private readonly Scaler _scaler;
+    private readonly Painter _painter;
     private RECT _monitor;
+    private uint _interval;
+    private bool _hidden;
 
     public string Description { get; private set; } = "";
 
@@ -48,7 +57,7 @@ internal sealed class Presenter : IDisposable
         _d = device;
         _c = device.ImmediateContext;
         _o = options;
-        _monitor = MonitorRect(gameWindow);
+        _monitor = OutputRect(gameWindow, options.Display);
         _proc = (hwnd, msg, wp, lp) => msg == 0x0084 /* WM_NCHITTEST */ ? new IntPtr(-1) /* HTTRANSPARENT */ : DefWindowProcW(hwnd, msg, wp, lp);
         var wc = new WNDCLASSEX
         {
@@ -60,7 +69,7 @@ internal sealed class Presenter : IDisposable
         RegisterClassExW(ref wc);
 
         using var dxgiDevice = device.QueryInterface<IDXGIDevice1>();
-        dxgiDevice.MaximumFrameLatency = (uint)Math.Clamp(options.MaxLatency, 1, 3);
+        dxgiDevice.MaximumFrameLatency = (uint)Math.Clamp(options.MaxLatency, 1, 16);
         using var adapter = dxgiDevice.GetAdapter();
         using var factory = adapter.GetParent<IDXGIFactory2>();
         var tearingSupported = false;
@@ -72,20 +81,22 @@ internal sealed class Presenter : IDisposable
         catch { }
 
         int w = Width, h = Height;
+        var format = options.Hdr ? Format.R16G16B16A16_Float : Format.B8G8R8A8_UNorm;
+        _interval = options.Sync switch { "vsync" => 1u, "vsync2" => 2u, "vsync3" => 3u, _ => 0u };
         try
         {
             // Own swapchain on the window: what allows tearing and VRR.
             _hwnd = CreateOutputWindow(false);
-            _tearing = options.Sync == "off" && tearingSupported;
+            _tearing = _interval == 0 && (options.Sync == "off" || options.Gsync) && tearingSupported;
             _swap = factory.CreateSwapChainForHwnd(device, _hwnd, new SwapChainDescription1
             {
-                Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm,
+                Width = (uint)w, Height = (uint)h, Format = format,
                 SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
                 BufferCount = 3, Scaling = Scaling.None, SwapEffect = SwapEffect.FlipDiscard, AlphaMode = AlphaMode.Ignore,
                 Flags = _tearing ? SwapChainFlags.AllowTearing : SwapChainFlags.None,
             });
             factory.MakeWindowAssociation(_hwnd, WindowAssociationFlags.IgnoreAll);
-            Description = $"window swapchain, {(_tearing ? "tearing allowed (VRR)" : "V-Sync")}, max latency {options.MaxLatency}";
+            Description = $"window swapchain, sync {options.Sync}{(options.Gsync ? " + G-Sync" : "")}, tearing {(_tearing ? "allowed" : "off")}, max latency {options.MaxLatency}";
         }
         catch (Exception ex)
         {
@@ -95,7 +106,7 @@ internal sealed class Presenter : IDisposable
             _hwnd = CreateOutputWindow(true);
             _swap = factory.CreateSwapChainForComposition(device, new SwapChainDescription1
             {
-                Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm,
+                Width = (uint)w, Height = (uint)h, Format = format,
                 SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
                 BufferCount = 2, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = AlphaMode.Ignore,
             });
@@ -107,8 +118,20 @@ internal sealed class Presenter : IDisposable
             _dcomp.Commit();
             Description = $"compositor overlay, V-Sync, max latency {options.MaxLatency}";
         }
+        if (options.Hdr)
+        {
+            // HDR: linear scRGB, as Windows Graphics Capture and Desktop Duplication deliver it in 16-bit float.
+            try
+            {
+                using var swap3 = _swap.QueryInterface<IDXGISwapChain3>();
+                swap3.SetColorSpace1(ColorSpaceType.RgbFullG10NoneP709);
+                Description += ", HDR";
+            }
+            catch (Exception ex) { Log.Error("[frame-gen] HDR colour space refused", ex); }
+        }
         _rtv = CreateRtv();
-        _scaler = new Scaler(device, options.Scaling, options.Sharpness, options.LosslessDll, options.Ls1Performance);
+        _scaler = new Scaler(device, options.Scaling, options.Sharpness, options.LosslessDll, options.Ls1Performance, options.Hdr);
+        _painter = new Painter(device);
         Description += $", scaling {_scaler.Method}";
 
         // Hidden from screen capture (and from DXGI capture, so Sidebar never captures its own frames), as Lossless Scaling does.
@@ -145,10 +168,27 @@ internal sealed class Presenter : IDisposable
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
+    /// <summary>
+    /// Hides or shows the output (Multi display mode off: Lossless Scaling stops showing while another window,
+    /// other than Sidebar's panel, is in front).
+    /// </summary>
+    public void SetVisible(bool visible)
+    {
+        if (visible == !_hidden) return;
+        _hidden = !visible;
+        ShowWindow(_hwnd, visible ? 4 /* SW_SHOWNOACTIVATE */ : 0 /* SW_HIDE */);
+        if (visible) KeepBelowOverlay();
+    }
+
+    public bool Hidden => _hidden;
+
+    /// <summary>The output monitor, for "Resize before scaling".</summary>
+    public (int Left, int Top, int Width, int Height) Monitor => (_monitor.Left, _monitor.Top, Width, Height);
+
     /// <summary>Follows the game to another monitor or resolution.</summary>
     public void Track(IntPtr gameWindow)
     {
-        var m = MonitorRect(gameWindow);
+        var m = OutputRect(gameWindow, _o.Display);
         if (m.Left == _monitor.Left && m.Top == _monitor.Top && m.Right == _monitor.Right && m.Bottom == _monitor.Bottom) return;
         _monitor = m;
         SetWindowPos(_hwnd, IntPtr.Zero, m.Left, m.Top, Width, Height, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
@@ -170,18 +210,30 @@ internal sealed class Presenter : IDisposable
     /// Shows a frame (<paramref name="sw"/> × <paramref name="sh"/>). Without scaling it sits where the game window is;
     /// with scaling it fills the monitor (keeping the aspect ratio, whole factors for integer scaling, or stretched).
     /// </summary>
-    public void Show(ID3D11ShaderResourceView frame, int sw, int sh, IntPtr gameWindow)
+    public void Show(ID3D11ShaderResourceView frame, int sw, int sh, IntPtr gameWindow, CaptureOptions capture, (double Real, double Shown)? fps = null)
     {
+        if (_hidden) return;
         int x, y, w, h;
         if (_scaler.Method == "none")
         {
-            var b = FrameBounds(gameWindow);
-            (x, y, w, h) = (b.Left - _monitor.Left, b.Top - _monitor.Top, sw, sh);
+            // Not scaled: the frame sits exactly where the game content is.
+            var content = WindowGeometry.Content(gameWindow, capture);
+            (x, y, w, h) = (content.Left - _monitor.Left, content.Top - _monitor.Top, sw, sh);
+        }
+        else if (_o.ScaleMode == "custom")
+        {
+            // Custom: the factor as set, centred on the output.
+            var f = Math.Clamp(_o.Factor, 1f, 10f);
+            if (_scaler.Method == "integer") f = MathF.Max(1, MathF.Floor(f));
+            w = (int)Math.Round(sw * f);
+            h = (int)Math.Round(sh * f);
+            (x, y) = ((Width - w) / 2, (Height - h) / 2);
         }
         else if (_o.Fit == "stretch" && _scaler.Method != "integer")
-            (x, y, w, h) = (0, 0, Width, Height);
+            (x, y, w, h) = (0, 0, Width, Height); // Auto, Fullscreen
         else
         {
+            // Auto, Aspect ratio: as large as the output allows, black bars around.
             var scale = Math.Min(Width / (double)sw, Height / (double)sh);
             if (_scaler.Method == "integer") scale = Math.Max(1, Math.Floor(scale));
             w = (int)Math.Round(sw * scale);
@@ -191,9 +243,11 @@ internal sealed class Presenter : IDisposable
 
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
-        if (_tearing) _swap.Present(0, PresentFlags.AllowTearing);
-        else _swap.Present(1, PresentFlags.None);
+        if (_o.DrawFps && fps is { } f2) _painter.Fps(_rtv, Height, f2.Real, f2.Shown);
+        _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
     }
+
+    public Painter Painter => _painter;
 
     /// <summary>Keeps the window responsive (it never takes input, but Windows still sends it messages).</summary>
     public static void Pump()
@@ -204,6 +258,40 @@ internal sealed class Presenter : IDisposable
             DispatchMessageW(ref msg);
         }
     }
+
+    /// <summary>The output display: the one chosen ("Output display"), or the game's monitor.</summary>
+    private static RECT OutputRect(IntPtr window, string display)
+    {
+        if (!string.IsNullOrEmpty(display))
+        {
+            RECT? found = null;
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (mon, _, _, _) =>
+            {
+                var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+                if (GetMonitorInfoW(mon, ref info) && string.Equals(info.szDevice, display, StringComparison.OrdinalIgnoreCase)) found = info.rcMonitor;
+                return true;
+            }, IntPtr.Zero);
+            if (found is { } r) return r;
+        }
+        return MonitorRect(window);
+    }
+
+    /// <summary>All displays: device name, size and whether it is the primary one (for "Output display").</summary>
+    public static List<(string Device, int Width, int Height, bool Primary)> Displays()
+    {
+        var list = new List<(string, int, int, bool)>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (mon, _, _, _) =>
+        {
+            var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfoW(mon, ref info))
+                list.Add((info.szDevice, info.rcMonitor.Right - info.rcMonitor.Left, info.rcMonitor.Bottom - info.rcMonitor.Top, (info.dwFlags & 1) != 0));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
 
     private static RECT MonitorRect(IntPtr window)
     {
@@ -222,6 +310,7 @@ internal sealed class Presenter : IDisposable
 
     public void Dispose()
     {
+        _painter.Dispose();
         _scaler.Dispose();
         _rtv.Dispose();
         _visual?.Dispose();

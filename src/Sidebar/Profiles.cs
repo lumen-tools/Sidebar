@@ -14,15 +14,34 @@ public sealed class PanelSettings
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string FpsLimit { get; set; } = "off";       // off, or 10 up to the monitor's refresh rate
     // Lossless Scaling engine (Frame Gen and scaling)
-    public string FrameGen { get; set; } = "off";       // off, x2, x3, x4, adaptive
+    public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
+    public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
     public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
+    public string FgQueue { get; set; } = "1";          // capture queue target 0–2
+    public bool CursorClip { get; set; }                // keep the pointer inside the game
+    public bool CursorSpeed { get; set; }               // slower pointer by the scale factor
+    public bool CursorHide { get; set; }                // hide the pointer
+    public bool CursorScale { get; set; }               // the pointer is part of the scaled picture
+    public string CropLeft { get; set; } = "0";         // crop input, pixels from each edge
+    public string CropTop { get; set; } = "0";
+    public string CropRight { get; set; } = "0";
+    public string CropBottom { get; set; } = "0";
+    public string ScaleMode { get; set; } = "auto";     // auto, custom
+    public string ScaleFactor { get; set; } = "1.5";    // custom mode: 1.0–10.0
+    public bool ScaleResize { get; set; }               // custom mode: resize the game window before scaling
+    public bool FgHdr { get; set; }                     // HDR support
+    public bool FgGsync { get; set; }                   // G-Sync / FreeSync support
+    public bool FgDrawFps { get; set; }                 // frame-rate counter at the top left
+    public string FgGpu { get; set; } = "";             // preferred GPU by name, "" = default
+    public string FgDisplay { get; set; } = "";         // output display (\\.\DISPLAYn), "" = the game's monitor
+    public bool FgMultiDisplay { get; set; }            // keep showing while another window is in front
     public string FlowScale { get; set; } = "100";      // 25–100 (% of the resolution used for motion)
     public string FgCapture { get; set; } = "wgc";      // wgc, dxgi
-    public string FgSync { get; set; } = "vsync";       // vsync, off (allow tearing, for G-Sync / FreeSync)
-    public string FgLatency { get; set; } = "1";        // max frame latency 1–3
+    public string FgSync { get; set; } = "default";     // off (allow tearing), default, vsync, vsync2 (half), vsync3 (third)
+    public string FgLatency { get; set; } = "3";        // max frame latency 1–10
     public string Scaling { get; set; } = "none";       // none, ls1, fsr, nis, sgsr, bicubic, sharpbilinear, bilinear, integer, nearest
     public string ScaleSharpness { get; set; } = "5";   // 0–10
-    public string ScaleFit { get; set; } = "fit";       // fit (keep aspect ratio), stretch
+    public string ScaleFit { get; set; } = "fit";       // auto mode: fit (aspect ratio), stretch (fullscreen)
     public bool Ls1Performance { get; set; }
     public bool SwapSideRear { get; set; }              // surround: side and rear channels trade places (7.1)
     public bool FgPerformance { get; set; }             // LSFG performance mode (lighter on the GPU)
@@ -73,15 +92,54 @@ public sealed class PanelSettings
                 OverlaySize = value.GetString()!; return true;
             case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "off" || InRange(value.GetString(), 10, 1000)):
                 FpsLimit = value.GetString()!; return true;
-            case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4", "adaptive"):
+            case "frameGen" when value.ValueKind == JsonValueKind.String &&
+                (Allowed(value.GetString(), "off", "fractional", "adaptive") || (value.GetString()!.StartsWith('x') && InRange(value.GetString()![1..], 2, 20))):
                 FrameGen = value.GetString()!; return true;
+            case "fgFraction" when value.ValueKind == JsonValueKind.String && Decimal(value.GetString(), 1.1, 10):
+                FgFraction = Norm(value.GetString()!); return true;
+            case "fgQueue" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "0", "1", "2"):
+                FgQueue = value.GetString()!; return true;
+            case "cursorClip" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                CursorClip = value.GetBoolean(); return true;
+            case "cursorSpeed" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                CursorSpeed = value.GetBoolean(); return true;
+            case "cursorHide" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                CursorHide = value.GetBoolean(); return true;
+            case "cursorScale" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                CursorScale = value.GetBoolean(); return true;
+            case "cropLeft" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 4000):
+                CropLeft = value.GetString()!; return true;
+            case "cropTop" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 4000):
+                CropTop = value.GetString()!; return true;
+            case "cropRight" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 4000):
+                CropRight = value.GetString()!; return true;
+            case "cropBottom" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 4000):
+                CropBottom = value.GetString()!; return true;
+            case "scaleMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "auto", "custom"):
+                ScaleMode = value.GetString()!; return true;
+            case "scaleFactor" when value.ValueKind == JsonValueKind.String && Decimal(value.GetString(), 1, 10):
+                ScaleFactor = Norm(value.GetString()!); return true;
+            case "scaleResize" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ScaleResize = value.GetBoolean(); return true;
+            case "fgHdr" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                FgHdr = value.GetBoolean(); return true;
+            case "fgGsync" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                FgGsync = value.GetBoolean(); return true;
+            case "fgDrawFps" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                FgDrawFps = value.GetBoolean(); return true;
+            case "fgGpu" when value.ValueKind == JsonValueKind.String && value.GetString()!.Length <= 128:
+                FgGpu = value.GetString()!; return true;
+            case "fgDisplay" when value.ValueKind == JsonValueKind.String && (value.GetString() == "" || value.GetString()!.StartsWith(@"\\.\DISPLAY")):
+                FgDisplay = value.GetString()!; return true;
+            case "fgMultiDisplay" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                FgMultiDisplay = value.GetBoolean(); return true;
             case "fgTarget" when value.ValueKind == JsonValueKind.String && (value.GetString() == "0" || InRange(value.GetString(), 30, 1000)):
                 FgTarget = value.GetString()!; return true;
             case "fgCapture" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "wgc", "dxgi"):
                 FgCapture = value.GetString()!; return true;
-            case "fgSync" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "vsync", "off"):
+            case "fgSync" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "default", "vsync", "vsync2", "vsync3"):
                 FgSync = value.GetString()!; return true;
-            case "fgLatency" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3"):
+            case "fgLatency" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 1, 10):
                 FgLatency = value.GetString()!; return true;
             case "scaling" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), global::Sidebar.FrameGen.Scaler.Methods):
                 Scaling = value.GetString()!; return true;
@@ -148,6 +206,12 @@ public sealed class PanelSettings
     }
 
     private static bool Allowed(string? v, params string[] options) => v is not null && options.Contains(v);
+
+    private static bool Decimal(string? v, double min, double max) =>
+        double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= min - 1e-9 && n <= max + 1e-9;
+
+    private static string Norm(string v) =>
+        double.Parse(v, System.Globalization.CultureInfo.InvariantCulture).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private static bool InRange(string? v, int min, int max) =>
         int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= min && n <= max && n.ToString() == v;

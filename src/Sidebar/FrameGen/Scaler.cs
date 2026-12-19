@@ -23,6 +23,7 @@ internal sealed class Scaler : IDisposable
     private readonly ID3D11DeviceContext _c;
     private readonly string _method;
     private readonly float _sharpness; // 0..1
+    private readonly Format _imageFormat; // 8-bit, or 16-bit float for HDR
     private readonly List<IDisposable> _owned = [];
 
     private readonly ID3D11VertexShader _vs;
@@ -43,8 +44,9 @@ internal sealed class Scaler : IDisposable
 
     public string Method => _method;
 
-    public Scaler(ID3D11Device device, string method, float sharpness, string? losslessDll, bool ls1Performance)
+    public Scaler(ID3D11Device device, string method, float sharpness, string? losslessDll, bool ls1Performance, bool hdr = false)
     {
+        _imageFormat = hdr ? Format.R16G16B16A16_Float : Format.R8G8B8A8_UNorm;
         _d = device;
         _c = device.ImmediateContext;
         _method = Methods.Contains(method) ? method : "none";
@@ -156,11 +158,11 @@ internal sealed class Scaler : IDisposable
         foreach (var i in new[] { _a, _b, _feature, _ls1A, _ls1B }) i?.Dispose();
         _computeCb?.Dispose();
         _size = (sw, sh, dw, dh);
-        _a = new Img(_d, dw, dh, Format.R8G8B8A8_UNorm);
-        _b = _method == "fsr" ? new Img(_d, dw, dh, Format.R8G8B8A8_UNorm) : null;
+        _a = new Img(_d, dw, dh, _imageFormat);
+        _b = _method == "fsr" ? new Img(_d, dw, dh, _imageFormat) : null;
         _feature = _ls1Recon is not null ? new Img(_d, sw * 2, sh * 2, Format.R8_SNorm) : null;
-        _ls1A = _ls1Recon is not null && !_ls1Performance ? new Img(_d, sw, sh, Format.R8G8B8A8_UNorm) : null;
-        _ls1B = _ls1Recon is not null && !_ls1Performance ? new Img(_d, sw, sh, Format.R8G8B8A8_UNorm) : null;
+        _ls1A = _ls1Recon is not null && !_ls1Performance ? new Img(_d, sw, sh, _imageFormat) : null;
+        _ls1B = _ls1Recon is not null && !_ls1Performance ? new Img(_d, sw, sh, _imageFormat) : null;
         _computeCb = _d.CreateBuffer(new BufferDescription(128, BindFlags.ConstantBuffer, ResourceUsage.Default));
     }
 

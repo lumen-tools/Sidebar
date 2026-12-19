@@ -15,6 +15,8 @@ internal sealed class CapturedFrame(ID3D11Texture2D texture, int x, int y, TimeS
     public int X { get; } = x;
     public int Y { get; } = y;
     public TimeSpan Time { get; } = time;
+    /// <summary>DXGI capture with "Scale cursor": the pointer to draw into the picture (WGC draws it itself).</summary>
+    public PointerImage? Pointer { get; init; }
     public void Dispose() { Texture.Dispose(); release(); }
 }
 
@@ -59,11 +61,20 @@ internal sealed class WindowCapture : IFrameSource
     private readonly GraphicsCaptureSession _session;
     private readonly AutoResetEvent _arrived = new(false);
     private Windows.Graphics.SizeInt32 _poolSize;
+    private readonly IntPtr _window;
+    private readonly CaptureOptions _o;
+    private readonly DirectXPixelFormat _format;
+    private readonly int _buffers;
+    private (int Width, int Height) _size;
 
     public event Action? Closed;
 
-    public WindowCapture(ID3D11Device device, IntPtr window)
+    public WindowCapture(ID3D11Device device, IntPtr window, CaptureOptions options)
     {
+        _window = window;
+        _o = options;
+        _format = options.Hdr ? DirectXPixelFormat.R16G16B16A16Float : DirectXPixelFormat.B8G8R8A8UIntNormalized;
+        _buffers = Math.Clamp(options.Queue + 1, 1, 3);
         using var dxgi = device.QueryInterface<Vortice.DXGI.IDXGIDevice>();
         Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out var raw));
         _winrtDevice = MarshalInterface<IDirect3DDevice>.FromAbi(raw);
@@ -78,10 +89,12 @@ internal sealed class WindowCapture : IFrameSource
         _item.Closed += (_, _) => Closed?.Invoke();
 
         _poolSize = _item.Size;
-        _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _poolSize);
+        _size = (_poolSize.Width, _poolSize.Height);
+        _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_winrtDevice, _format, _buffers, _poolSize);
         _pool.FrameArrived += (_, _) => _arrived.Set();
         _session = _pool.CreateCaptureSession(_item);
-        try { _session.IsCursorCaptureEnabled = false; } catch { }
+        // Scale cursor: the pointer is part of the picture and is scaled with it (as in Lossless Scaling).
+        try { _session.IsCursorCaptureEnabled = options.Cursor; } catch { }
         try { _session.IsBorderRequired = false; } catch { } // Windows 11: no yellow border
         _session.StartCapture();
     }
@@ -98,23 +111,36 @@ internal sealed class WindowCapture : IFrameSource
         if (!_arrived.WaitOne(timeoutMs)) return null;
         var frame = _pool.TryGetNextFrame();
         if (frame is null) return null;
+        if (_o.Queue == 0)
+        {
+            // Queue target 0: always the newest frame, older ones are dropped (lowest latency).
+            for (var next = _pool.TryGetNextFrame(); next is not null; next = _pool.TryGetNextFrame())
+            {
+                frame.Dispose();
+                frame = next;
+            }
+        }
 
         if (frame.ContentSize.Width != _poolSize.Width || frame.ContentSize.Height != _poolSize.Height)
         {
             // The window changed size: the pool follows, and this frame is dropped.
             _poolSize = frame.ContentSize;
             frame.Dispose();
-            _pool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _poolSize);
+            _pool.Recreate(_winrtDevice, _format, _buffers, _poolSize);
             return null;
         }
 
         var access = frame.Surface.As<IDirect3DDxgiInterfaceAccess>();
         var iid = Texture2DIid;
         var texture = new ID3D11Texture2D(access.GetInterface(ref iid));
-        return new CapturedFrame(texture, 0, 0, frame.SystemRelativeTime, frame.Dispose);
+        // Only the game content: the picture covers the window's frame, the content is its client area (minus the crop).
+        var frameBounds = WindowGeometry.Frame(_window);
+        var inside = WindowGeometry.Inside(WindowGeometry.Content(_window, _o), frameBounds.Left, frameBounds.Top, _poolSize.Width, _poolSize.Height);
+        _size = (inside.Width, inside.Height);
+        return new CapturedFrame(texture, inside.Left, inside.Top, frame.SystemRelativeTime, frame.Dispose);
     }
 
-    public (int Width, int Height) Size => (_poolSize.Width, _poolSize.Height);
+    public (int Width, int Height) Size => _size;
 
     public void Dispose()
     {

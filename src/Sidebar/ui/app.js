@@ -8,8 +8,10 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { fgFraction: "2.5", fgQueue: "1", cursorClip: false, cursorSpeed: false, cursorHide: false, cursorScale: false,
+    cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
+    fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "off", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -44,7 +46,7 @@ function quickRows() {
     { kind: "action", id: "openOverlay", label: "Overlay settings \u203a", run: () => { page = "overlay"; focusIndex = 0; render(); } },
     fpsLimitRow(s),
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
-      options: FRAME_GEN_OPTIONS },
+      options: quickFrameGenOptions(s) },
     { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS,
       sub: s.scaling === "none" && s.shader ? "Turns off the shader" : "" },
     { kind: "action", id: "openLossless", label: "Frame Gen & scaling settings \u203a", run: () => { page = "lossless"; focusIndex = 0; render(); } },
@@ -66,7 +68,7 @@ function quickRows() {
       : []),
     ...(s.surroundMode !== "headphones"
       ? [(state.asioDrivers || []).length
-          ? { kind: "cycle", id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0],
+          ? { kind: "cycle", stack: true, id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0],
               options: state.asioDrivers.map((d) => [d, d]), sub: "Used for 5.1 and 7.1",
               set: (v) => { state.asioDriver = v; send({ type: "asioDriver", value: v }); } }
           : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found" }]
@@ -263,6 +265,23 @@ function shaderSettingsRows() {
 // ---------- Frame Gen & scaling (Sidebar's Lossless Scaling engine) ----------
 
 const FRAME_GEN_OPTIONS = [["off", "Off"], ["x2", "\u00d72"], ["x3", "\u00d73"], ["x4", "\u00d74"], ["adaptive", "Auto"]];
+let lastFixed = 2; // the multiplier "Fixed" returns to
+
+/// The quick page's Frame Gen buttons, plus the current mode when it is set on the Frame Gen page (×5 … ×20, fractional).
+function quickFrameGenOptions(s) {
+  const fg = s.frameGen || "off";
+  if (FRAME_GEN_OPTIONS.some(([v]) => v === fg)) return FRAME_GEN_OPTIONS;
+  const label = fg === "fractional" ? `\u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}` : `\u00d7${fg.slice(1)}`;
+  return [...FRAME_GEN_OPTIONS.slice(0, 4), [fg, label], FRAME_GEN_OPTIONS[4]];
+}
+
+/// Sets one value and tells the app (for rows whose id is not the setting itself).
+function setSetting(key, value) {
+  state.settings[key] = value;
+  if (key === "frameGen" && value !== "off") state.settings.shader = false;
+  send({ type: "set", key, value });
+  render();
+}
 const SCALING_OPTIONS = [["none", "Off"], ["ls1", "LS1"], ["fsr", "AMD FSR"], ["nis", "NVIDIA NIS"], ["sgsr", "Snapdragon GSR"],
   ["bicubic", "Bicubic"], ["sharpbilinear", "Sharp bilinear"], ["bilinear", "Bilinear"], ["integer", "Integer"], ["nearest", "Nearest neighbor"]];
 
@@ -278,7 +297,8 @@ function frameGenSub(s) {
   const status = (state.status || {}).frameGen;
   if (status) return status;
   if (s.frameGen === "off" && s.shader) return "Turns off the shader";
-  if (s.frameGen === "adaptive") return `Auto \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
+  if (s.frameGen === "adaptive") return `Adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
+  if (s.frameGen === "fractional") return `LSFG 3.1 \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
   return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
 }
 
@@ -291,40 +311,97 @@ function fpsLimitRow(s) {
 
 function losslessRows() {
   const s = state.settings;
-  const fgOn = s.frameGen !== "off";
+  const fg = s.frameGen || "off";
+  const fgMode = fg === "off" ? "off" : fg === "fractional" ? "fractional" : fg === "adaptive" ? "adaptive" : "fixed";
+  const fixedN = fgMode === "fixed" ? parseInt(fg.slice(1), 10) || 2 : lastFixed;
+  const fgOn = fgMode !== "off";
+  const scaled = s.scaling !== "none";
   const sharpened = ["ls1", "fsr", "nis"].includes(s.scaling);
+  const custom = (s.scaleMode || "auto") === "custom";
+  const gpus = state.gpus || [];
+  const displays = state.displays || [];
+  const crop = (id, label) => ({ kind: "slider", id, label, min: 0, max: 1000, step: 1, editable: true, unit: "px", zeroIsValue: true,
+    value: parseInt(s[id], 10) || 0, toValue: String, format: (n) => `${n} px` });
   return [
     { heading: "Frame generation" },
-    { kind: "seg", id: "frameGen", label: "Mode", value: s.frameGen, sub: frameGenSub(s), options: FRAME_GEN_OPTIONS },
-    ...(s.frameGen === "adaptive"
+    { kind: "info", label: "Type", sub: "LSFG 3.1 \u00b7 from your Lossless Scaling" },
+    { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, sub: frameGenSub(s),
+      options: [["off", "Off"], ["fixed", "Fixed"], ["fractional", "Fractional"], ["adaptive", "Adaptive"]],
+      set: (v) => setSetting("frameGen", v === "off" ? "off" : v === "fixed" ? `x${fixedN}` : v) },
+    ...(fgMode === "fixed"
+      ? [{ kind: "slider", id: "fgMultiplier", label: "Multiplier", min: 2, max: 20, step: 1, value: fixedN,
+          format: (n) => `\u00d7${n}`, commit: (n) => { lastFixed = n; setSetting("frameGen", `x${n}`); } }]
+      : []),
+    ...(fgMode === "fractional"
+      ? [{ kind: "slider", id: "fgFraction", label: "Multiplier", min: 1.1, max: 10, step: 0.1,
+          value: parseFloat(s.fgFraction) || 2.5, toValue: (n) => n.toFixed(1), format: (n) => `\u00d7${n.toFixed(1)}` }]
+      : []),
+    ...(fgMode === "adaptive"
       ? [{ kind: "slider", id: "fgTarget", label: "Target FPS", sub: s.fgTarget === "0" ? "Your monitor's refresh rate" : "Frames added as needed",
           min: 30, max: hz(), step: 1, value: s.fgTarget === "0" ? hz() : Math.min(hz(), parseInt(s.fgTarget, 10)),
           toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => `${n} fps` }]
       : []),
-    { kind: "switch", id: "fgPerformance", label: "Performance mode", value: s.fgPerformance, disabled: !fgOn,
-      sub: "Lighter on the GPU, slightly less precise" },
     { kind: "slider", id: "flowScale", label: "Flow scale", sub: "Lower for 4K or weaker GPUs", disabled: !fgOn,
       min: 25, max: 100, step: 5, value: parseInt(s.flowScale, 10) || 100, toValue: String, format: (n) => `${n}%` },
+    { kind: "switch", id: "fgPerformance", label: "Performance", value: s.fgPerformance, disabled: !fgOn,
+      sub: "Lighter on the GPU, slightly less precise" },
+
     { heading: "Scaling" },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
-      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : s.scaling === "ls1" ? "From your Lossless Scaling" : s.scaling === "none" ? "Game shown as it is" : "Scales the game window to the full screen" },
+      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
     ...(sharpened
       ? [{ kind: "slider", id: "scaleSharpness", label: "Sharpness", min: 0, max: 10, step: 1,
           value: parseInt(s.scaleSharpness, 10), toValue: String, format: (n) => String(n) }]
       : []),
     ...(s.scaling === "ls1"
-      ? [{ kind: "switch", id: "ls1Performance", label: "LS1 performance", value: s.ls1Performance, sub: "Lighter LS1 model" }]
+      ? [{ kind: "switch", id: "ls1Performance", label: "Performance", value: s.ls1Performance, sub: "Lighter LS1 model" }]
       : []),
-    ...(s.scaling !== "none" && s.scaling !== "integer"
-      ? [{ kind: "seg", id: "scaleFit", label: "Aspect ratio", value: s.scaleFit, options: [["fit", "Keep"], ["stretch", "Stretch"]] }]
-      : []),
-    { heading: "Capture and output" },
+    { kind: "seg", id: "scaleMode", label: "Mode", value: s.scaleMode || "auto", disabled: !scaled,
+      options: [["auto", "Auto"], ["custom", "Custom"]],
+      sub: custom ? "Scales by the factor" : "Fills the screen from the game window" },
+    ...(custom
+      ? [{ kind: "slider", id: "scaleFactor", label: "Factor", min: 1, max: 10, step: 0.05, disabled: !scaled,
+          value: parseFloat(s.scaleFactor) || 1.5, toValue: (n) => String(Math.round(n * 100) / 100), format: (n) => `\u00d7${n.toFixed(2)}` },
+         { kind: "switch", id: "scaleResize", label: "Resize before scaling", value: s.scaleResize, disabled: !scaled,
+          sub: "Makes the game window smaller by the factor first (for borderless games)" }]
+      : [{ kind: "seg", id: "scaleFit", label: "Fit", value: s.scaleFit, disabled: !scaled || s.scaling === "integer",
+          options: [["stretch", "Fullscreen"], ["fit", "Aspect ratio"]] }]),
+
+    { heading: "Rendering" },
+    { kind: "cycle", id: "fgSync", label: "Sync mode", value: s.fgSync || "default",
+      options: [["off", "Off (allow tearing)"], ["default", "Default"], ["vsync", "V-Sync"], ["vsync2", "V-Sync \u00bd"], ["vsync3", "V-Sync \u2153"]],
+      sub: { off: "Lowest latency, may tear", default: "No tearing, no V-Sync", vsync: "Full refresh rate",
+             vsync2: "Half the refresh rate", vsync3: "A third of the refresh rate" }[s.fgSync || "default"] },
+    { kind: "slider", id: "fgLatency", label: "Max frame latency", min: 1, max: 10, step: 1,
+      value: parseInt(s.fgLatency, 10) || 3, toValue: String, format: (n) => String(n), sub: "3 suits most games, 10 for two GPUs" },
+    { kind: "switch", id: "fgGsync", label: "G-Sync support", value: s.fgGsync, sub: "For G-Sync / FreeSync monitors" },
+    { kind: "switch", id: "fgHdr", label: "HDR support", value: s.fgHdr, sub: "For HDR games and screens (uses more VRAM)" },
+    { kind: "switch", id: "fgDrawFps", label: "Draw FPS", value: s.fgDrawFps, sub: "Real and shown frame rate, top left" },
+
+    { heading: "Capture" },
     { kind: "seg", id: "fgCapture", label: "Capture API", value: s.fgCapture, options: [["wgc", "WGC"], ["dxgi", "DXGI"]],
       sub: s.fgCapture === "dxgi" ? "Desktop Duplication of the game's monitor" : "Windows Graphics Capture of the game window" },
-    { kind: "seg", id: "fgSync", label: "Sync mode", value: s.fgSync, options: [["vsync", "V-Sync"], ["off", "Off"]],
-      sub: s.fgSync === "off" ? "Allows tearing \u00b7 use this with G-Sync / FreeSync" : "No tearing" },
-    { kind: "seg", id: "fgLatency", label: "Max frame latency", value: s.fgLatency, options: [["1", "1"], ["2", "2"], ["3", "3"]],
-      sub: "Lower is more responsive, higher is smoother" },
+    { kind: "seg", id: "fgQueue", label: "Queue target", value: s.fgQueue || "1", options: [["0", "0"], ["1", "1"], ["2", "2"]],
+      sub: { "0": "Lowest latency, may stutter", "1": "Balanced (recommended)", "2": "For unsteady capture" }[s.fgQueue || "1"] },
+
+    { heading: "Cursor" },
+    { kind: "switch", id: "cursorClip", label: "Clip cursor", value: s.cursorClip, sub: "Keeps the pointer inside the game" },
+    { kind: "switch", id: "cursorSpeed", label: "Adjust cursor speed", value: s.cursorSpeed, sub: "Slower pointer by the scale factor" },
+    { kind: "switch", id: "cursorHide", label: "Hide cursor", value: s.cursorHide },
+    { kind: "switch", id: "cursorScale", label: "Scale cursor", value: s.cursorScale, sub: "The pointer is scaled with the picture" },
+
+    { heading: "Crop input" },
+    crop("cropLeft", "Left"), crop("cropTop", "Top"), crop("cropRight", "Right"), crop("cropBottom", "Bottom"),
+
+    { heading: "GPU & display" },
+    { kind: "cycle", stack: true, id: "fgGpu", label: "Preferred GPU", value: s.fgGpu || "",
+      options: [["", "Auto"], ...gpus.map((g) => [g, g])], sub: "The GPU that runs frame generation and scaling" },
+    { kind: "cycle", stack: true, id: "fgDisplay", label: "Output display", value: s.fgDisplay || "",
+      options: [["", "Game's monitor"], ...displays.map((d) => [d.id, d.name])] },
+
+    { heading: "Behaviour" },
+    { kind: "switch", id: "fgMultiDisplay", label: "Multi display mode", value: s.fgMultiDisplay,
+      sub: "Keeps showing while another window is in front" },
     { kind: "note", text: "Frame Gen uses LSFG 3.1 from your own Lossless Scaling (Steam); it does not run itself. " +
       "The FPS limit (RTSS) caps the game's real frames, frame generation multiplies them." },
   ];
@@ -395,19 +472,22 @@ function render() {
         label.type = "text";
         label.inputMode = "numeric";
         label.maxLength = 4;
-        label.value = row.value <= row.min ? "" : String(row.value);
-        label.placeholder = "Off";
+        // FPS limit: empty (or 0) is Off; other fields (crop) take 0 as a value.
+        const offAtMin = !row.zeroIsValue;
+        label.value = offAtMin && row.value <= row.min ? "" : String(row.value);
+        label.placeholder = offAtMin ? "Off" : String(row.min);
         label.setAttribute("aria-label", row.label);
         const commitTyped = () => {
           const n = parseInt(label.value, 10);
-          const v = !Number.isFinite(n) || n <= 0 ? row.min : Math.min(row.max, Math.max(row.min + 1, n)); // empty or 0 = Off
+          const v = !offAtMin ? (Number.isFinite(n) ? Math.min(row.max, Math.max(row.min, n)) : row.min)
+            : !Number.isFinite(n) || n <= 0 ? row.min : Math.min(row.max, Math.max(row.min + 1, n)); // empty or 0 = Off
           slide(row, v, input, null);
-          label.value = v <= row.min ? "" : String(v);
+          label.value = offAtMin && v <= row.min ? "" : String(v);
         };
         label.addEventListener("change", commitTyped);
         label.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commitTyped(); label.blur(); } });
         label.addEventListener("click", (e) => e.stopPropagation());
-        input.addEventListener("input", () => { label.value = +input.value <= row.min ? "" : input.value; slide(row, +input.value, input, null); });
+        input.addEventListener("input", () => { label.value = offAtMin && +input.value <= row.min ? "" : input.value; slide(row, +input.value, input, null); });
         wrap.append(input, label);
         if (row.unit) wrap.append(el("span", "slider-unit", row.unit));
       } else {
@@ -506,7 +586,7 @@ function slide(row, n, input, label) {
   n = Math.min(row.max, Math.max(row.min, n));
   row.value = n;
   if (input) input.value = n;
-  if (label) { if (label.tagName === "INPUT") label.value = n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
+  if (label) { if (label.tagName === "INPUT") label.value = !row.zeroIsValue && n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
   clearTimeout(slideTimers[row.id]);
   slideTimers[row.id] = setTimeout(() => {
     if (row.commit) { row.commit(n); return; }

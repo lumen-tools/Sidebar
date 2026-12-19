@@ -16,9 +16,9 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
 | Surround · speakers | 5.1 or 7.1 straight to an ASIO device, channel order per game | replaces the VB-Audio ASIO Bridge |
 | Surround · both | Channel meter (L, R, C, Lfe, Lss, Rss, Lrs, Rrs) and Side/Rear swap with a routing note, as in Decky Headphone Surround and Live Meter | sample rate and bit depth follow the cable |
-| Frame Gen | ×2, ×3, ×4 or adaptive to a target frame rate; quality or performance model; flow scale 25–100 % | Sidebar's own LSFG 3.1 engine on DirectX 11, reading the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
-| Scaling | LS1 (from your Lossless Scaling), AMD FSR 1, NVIDIA NIS, Snapdragon GSR, bicubic, sharp bilinear, bilinear, integer, nearest neighbor; sharpness; keep or stretch aspect ratio | the open scalers ship with Sidebar (`engines/scaling`, compiled by the build) |
-| Capture and output | Capture API WGC or DXGI, sync mode V-Sync or Off (tearing, for G-Sync / FreeSync), max frame latency 1–3 | a click-through window above the game, below the overlay |
+| Frame Gen | Every setting of Lossless Scaling: Fixed (×2 to ×20), Fractional or Adaptive (target FPS), flow scale, performance | Sidebar's own LSFG 3.1 engine on DirectX 11, reading the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
+| Scaling | LS1 (from your Lossless Scaling), AMD FSR 1, NVIDIA NIS, Snapdragon GSR, bicubic, sharp bilinear, bilinear, integer, nearest neighbor; sharpness; mode Auto (fullscreen or aspect ratio) or Custom (factor, resize before scaling). Like Lossless Scaling, only the game content is scaled, without title bar and borders | the open scalers ship with Sidebar (`engines/scaling`, compiled by the build) |
+| Capture, cursor, rendering | Capture API WGC or DXGI, queue target; clip, adjust speed, hide and scale the cursor; crop input; sync mode Off, Default, V-Sync, ½, ⅓; max frame latency 1–10; G-Sync, HDR, draw FPS; preferred GPU, output display; multi display mode | a click-through window above the game, below the overlay |
 
 The shader and Frame Gen / scaling are used one at a time: each captures the game and shows it in a window of its own, so turning one on turns the other off.
 
@@ -33,7 +33,7 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
    - **Lossless Scaling**, through Steam (needed for Frame Gen; nothing from it is included in Sidebar).
 3. Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon).
 
-Requirements: Windows 10 (2004) or 11, 64-bit. .NET is included. Microsoft Edge WebView2 Runtime (part of Windows 11).
+Requirements: Windows 10 (2004) or 11, 64-bit. .NET and the Microsoft Edge WebView2 Runtime are included.
 
 ### Without internet
 
@@ -46,18 +46,17 @@ Sidebar-Setup-1.0.x.exe
 Programs\
     [Guru3D]-RTSSSetup737Build28314.zip         RivaTuner Statistics Server (or RTSSSetup737.exe, any RTSSSetup*.exe / *RTSSSetup*.zip)
     HiFiCableAsioBridgeSetup_v1007.zip           VB-Audio HiFi-Cable & ASIO Bridge (the ZIP as downloaded)
-    MicrosoftEdgeWebView2RuntimeInstallerX64.exe Microsoft Edge WebView2 Runtime, "Standalone Installer x64" (only needed on Windows 10)
 ```
 
 | Program | Where to get it | How the setup installs it |
 |---|---|---|
 | RTSS | guru3d.com, RTSS download | silently (`/S`) |
 | HiFi-Cable | vb-audio.com/Cable, "HiFi-Cable & ASIO Bridge" | VB-Audio's own setup window opens (it installs a driver; restart afterwards) |
-| WebView2 Runtime | developer.microsoft.com/microsoft-edge/webview2, "Evergreen Standalone Installer", x64 | silently |
 | Lossless Scaling | Steam | not possible offline from a file: install it in Steam beforehand (Steam can then start offline) |
 
-Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`,
-`MicrosoftEdgeWebView2RuntimeInstaller`). Subfolders are searched as well.
+Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`).
+Subfolders are searched as well. The Microsoft Edge WebView2 Runtime (for the panel) is inside the setup itself and is
+installed only where it is missing (Windows 11 has it).
 
 ## Xbox mode (full screen experience)
 

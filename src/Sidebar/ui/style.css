@@ -99,3 +99,5 @@ button { font: inherit; color: inherit; }
 .slider-number:focus { outline: none; border-color: var(--accent); }
 .slider-number::placeholder { color: var(--muted); font-weight: 500; }
 .slider-unit { font-size: 13px; color: var(--muted); margin-left: -4px; }
+.row.stack .cycle-group { width: 100%; }
+.row.stack .cycle-group .cycle { flex: 1; max-width: none; }

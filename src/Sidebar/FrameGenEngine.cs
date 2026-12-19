@@ -18,7 +18,12 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var fg = settings.FrameGen switch { "x2" => "2", "x3" => "3", "x4" => "4", "adaptive" => "adaptive", _ => "off" };
+        var fg = settings.FrameGen switch
+        {
+            "adaptive" or "fractional" => settings.FrameGen,
+            var x when x.StartsWith('x') => x[1..],
+            _ => "off",
+        };
         var scaling = settings.Scaling;
         var active = (fg != "off" || scaling != "none") && game is not null && Native.IsWindow(game.Window);
         var needsDll = fg != "off" || scaling == "ls1";
@@ -50,6 +55,23 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
                 $"sharpness={(int.Parse(settings.ScaleSharpness) / 10.0).ToString(inv)}",
                 $"fit={settings.ScaleFit}",
                 $"ls1={(settings.Ls1Performance ? "performance" : "quality")}",
+                $"fraction={settings.FgFraction}",
+                $"queue={settings.FgQueue}",
+                $"clip={B(settings.CursorClip)}",
+                $"cursorspeed={B(settings.CursorSpeed)}",
+                $"hidecursor={B(settings.CursorHide)}",
+                $"scalecursor={B(settings.CursorScale)}",
+                $"cropl={settings.CropLeft}", $"cropt={settings.CropTop}", $"cropr={settings.CropRight}", $"cropb={settings.CropBottom}",
+                $"smode={settings.ScaleMode}",
+                $"factor={settings.ScaleFactor}",
+                $"resize={B(settings.ScaleResize)}",
+                $"hdr={B(settings.FgHdr)}",
+                $"gsync={B(settings.FgGsync)}",
+                $"drawfps={B(settings.FgDrawFps)}",
+                $"gpu={settings.FgGpu}",
+                $"display={settings.FgDisplay}",
+                $"multidisplay={B(settings.FgMultiDisplay)}",
+                $"sidebar={Environment.ProcessId}",
             ];
         }
         var want = args is null ? null : string.Join(" ", args);
@@ -80,7 +102,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             }
             _running = want;
             Status = "";
-            Log.Info($"[frame-gen] {game!.Exe}: {want}");
+            Log.Info($"[frame-gen] {game!.Exe}: {string.Join(" ", args!.Skip(1).Where(x => !x.StartsWith("dll=")))}");
         }
         catch (Exception ex)
         {
@@ -88,6 +110,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             Log.Error("frame generation could not start", ex);
         }
     }
+
+    private static string B(bool v) => v ? "1" : "0";
 
     private void Stop()
     {

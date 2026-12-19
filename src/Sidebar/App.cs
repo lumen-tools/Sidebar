@@ -39,6 +39,7 @@ public sealed class App : Application
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
     private readonly Audio.LoopbackMeter _loopback = new();
+    private readonly Lazy<List<string>> _gpus = new(FrameGen.FrameGenHost.Gpus);
     private int _meterTicks;
     private string? _lastOutputProblem = "?";
     private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
@@ -76,6 +77,7 @@ public sealed class App : Application
 
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
+        FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
         // Windows shuts down or signs out: stop the engines cleanly (RTSS entries, audio device).
         SessionEnding += (_, _) => { Log.Info("Windows session ends"); Quit(); };
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
@@ -274,6 +276,13 @@ public sealed class App : Application
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
             refreshRate = FrameGen.Presenter.RefreshRate(game?.Window ?? Native.GetDesktopWindow()),
+            // For "Preferred GPU" and "Output display".
+            gpus = _gpus.Value,
+            displays = FrameGen.Presenter.Displays().Select(d => new
+            {
+                id = d.Device,
+                name = $"{d.Device.Replace(@"\\.\", "")} \u00b7 {d.Width}\u00d7{d.Height}{(d.Primary ? " (primary)" : "")}",
+            }).ToArray(),
         });
     }
 

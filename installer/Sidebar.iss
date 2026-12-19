@@ -33,12 +33,15 @@ CloseApplications=no
 
 [Files]
 Source: "..\out\Sidebar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
+; The panel draws with Microsoft Edge WebView2. Windows 11 has it; elsewhere it is installed from the setup itself.
+Source: "..\out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not WebView2Installed
 
 [Icons]
 ; Start menu entry, so Windows search finds Sidebar. It opens the running Sidebar or starts it (no UAC prompt).
 Name: "{autoprograms}\Sidebar"; Filename: "{app}\Sidebar.exe"; Comment: "Quick settings for games"; IconFilename: "{app}\Sidebar.exe"
 
 [Run]
+Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated; Check: not WebView2Installed
 ; --install switches on "Start with Windows" (a scheduled task, no tray icon) and opens the setup page.
 Filename: "{app}\Sidebar.exe"; Parameters: "--install"; Flags: nowait postinstall skipifsilent runascurrentuser; Description: "Start Sidebar"
 

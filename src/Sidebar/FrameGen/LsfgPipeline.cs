@@ -15,23 +15,27 @@ internal sealed class Img : IDisposable
     public readonly ID3D11Texture2D Texture;
     public readonly ID3D11ShaderResourceView Srv;
     public readonly ID3D11UnorderedAccessView? Uav;
+    public readonly ID3D11RenderTargetView? Rtv;
     public readonly int Width, Height;
+    public readonly Format Format;
 
-    public Img(ID3D11Device d, int w, int h, Format format, bool uav = true)
+    public Img(ID3D11Device d, int w, int h, Format format, bool uav = true, bool rtv = false)
     {
+        Format = format;
         Width = Math.Max(1, w);
         Height = Math.Max(1, h);
         Texture = d.CreateTexture2D(new Texture2DDescription
         {
             Width = (uint)Width, Height = (uint)Height, MipLevels = 1, ArraySize = 1, Format = format,
             SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Default,
-            BindFlags = BindFlags.ShaderResource | (uav ? BindFlags.UnorderedAccess : 0),
+            BindFlags = BindFlags.ShaderResource | (uav ? BindFlags.UnorderedAccess : 0) | (rtv ? BindFlags.RenderTarget : 0),
         });
         Srv = d.CreateShaderResourceView(Texture);
         if (uav) Uav = d.CreateUnorderedAccessView(Texture);
+        if (rtv) Rtv = d.CreateRenderTargetView(Texture);
     }
 
-    public void Dispose() { Uav?.Dispose(); Srv.Dispose(); Texture.Dispose(); }
+    public void Dispose() { Rtv?.Dispose(); Uav?.Dispose(); Srv.Dispose(); Texture.Dispose(); }
 }
 
 /// <summary>One compute dispatch with its bound resources (a "managed shader" in MAKO).</summary>
@@ -109,7 +113,10 @@ internal sealed class LsfgPipeline : IDisposable
         public readonly Pass[] Generate = new Pass[2];     // per source slot
     }
 
-    public LsfgPipeline(ID3D11Device d, ID3D11DeviceContext c, Dictionary<int, byte[]> dxbc, int width, int height, int generated, float flowScale, bool performance)
+    /// <summary>The captured frames' format: 8-bit BGRA, or 16-bit float for HDR.</summary>
+    public static Format SourceFormat(bool hdr) => hdr ? Format.R16G16B16A16_Float : Format.B8G8R8A8_UNorm;
+
+    public LsfgPipeline(ID3D11Device d, ID3D11DeviceContext c, Dictionary<int, byte[]> dxbc, int width, int height, int generated, float flowScale, bool performance, bool hdr = false)
     {
         _c = c;
         M = performance ? 1 : 2;
@@ -138,9 +145,10 @@ internal sealed class LsfgPipeline : IDisposable
         static int Groups(int v, int add, int shift) => (v + add) >> shift;
         static (int, int) Half(Img i) => ((i.Width + 1) >> 1, (i.Height + 1) >> 1);
 
-        for (var s = 0; s < 2; s++) Sources[s] = New(width, height, Format.B8G8R8A8_UNorm);
+        // Sources are only read (and drawn on for the cursor); outputs are written by the generation shader.
+        for (var s = 0; s < 2; s++) Sources[s] = Own(new Img(d, width, height, SourceFormat(hdr), uav: false, rtv: true));
         Outputs = new Img[generated];
-        for (var i = 0; i < generated; i++) Outputs[i] = New(width, height);
+        for (var i = 0; i < generated; i++) Outputs[i] = New(width, height, hdr ? Format.R16G16B16A16_Float : Format.R8G8B8A8_UNorm);
 
         // ---- Mipmaps: 7 single-channel levels of the newest frame, at the flow resolution.
         var mips = new Img[7];
