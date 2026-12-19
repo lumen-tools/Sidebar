@@ -83,6 +83,7 @@ jobs:
           mkdir stage
           cp winglass/x64/Release/WinGlass.exe stage/
           cp winglass/LICENSE stage/LICENSE-WinGlass.txt
+          python engines/shader/list-presets.py winglass stage/presets.json
 
       - uses: actions/upload-artifact@v4
         with:

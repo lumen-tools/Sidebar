@@ -124,6 +124,7 @@ public sealed class App : Application
         switch (type)
         {
             case "ready":
+                _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Value.Select(p => p.Category + "/" + p.Name).ToArray() });
                 PushState();
                 break;
             case "close":

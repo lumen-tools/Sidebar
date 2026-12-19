@@ -15,7 +15,7 @@ public sealed class PanelSettings
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
-    public string ShaderPreset { get; set; } = "any";       // any, 3d, 2d, pixel
+    public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
 
     public PanelSettings Clone() => (PanelSettings)MemberwiseClone();
 
@@ -36,7 +36,7 @@ public sealed class PanelSettings
                 SpeakerOrder = value.GetString()!; return true;
             case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
                 SurroundRoom = value.GetString()!; return true;
-            case "shaderPreset" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "any", "3d", "2d", "pixel"):
+            case "shaderPreset" when value.ValueKind == JsonValueKind.String && IsPresetId(value.GetString()):
                 ShaderPreset = value.GetString()!; return true;
             case "surround" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 Surround = value.GetBoolean(); return true;
@@ -46,6 +46,10 @@ public sealed class PanelSettings
                 return false;
         }
     }
+
+    /// <summary>"category/name" of a WinGlass preset; the engine checks that it exists.</summary>
+    private static bool IsPresetId(string? v) =>
+        v is { Length: > 2 and < 300 } && v.Contains('/') && !v.Any(c => c is '"' or '\\' or '\r' or '\n' or '\0');
 
     private static bool IsRoomId(string? v)
     {

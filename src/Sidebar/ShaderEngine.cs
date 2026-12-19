@@ -12,13 +12,36 @@ namespace Sidebar;
 /// </summary>
 internal sealed class ShaderEngine : IEngine, IDisposable
 {
-    public static readonly IReadOnlyDictionary<string, string> Presets = new Dictionary<string, string>
+    /// <summary>All presets WinGlass ships, from presets.json (written by the build from WinGlass's sources).</summary>
+    public static readonly Lazy<List<(string Category, string Name)>> Presets = new(LoadPresets);
+
+    private static List<(string Category, string Name)> LoadPresets()
     {
-        ["any"] = "notexture-any-game",
-        ["3d"] = "grille-3d-modern",
-        ["2d"] = "grille-2d-modern",
-        ["pixel"] = "grille-pixelart",
-    };
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "presets.json");
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            return doc.RootElement.EnumerateArray()
+                .Select(e => (e.GetProperty("category").GetString() ?? "", e.GetProperty("name").GetString() ?? ""))
+                .Where(p => p.Item1 != "" && p.Item2 != "").ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("shader preset list could not be read", ex);
+            return [("crt-vibe", "notexture-any-game")];
+        }
+    }
+
+    private static (string Category, string Name) Resolve(string id)
+    {
+        var slash = id.LastIndexOf('/');
+        if (slash > 0)
+        {
+            var wanted = (id[..slash], id[(slash + 1)..]);
+            if (Presets.Value.Contains(wanted)) return wanted;
+        }
+        return ("crt-vibe", "notexture-any-game");
+    }
 
     private readonly string _exe = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "WinGlass.exe");
     private readonly string _dataDir = Path.Combine(AppPaths.DataDir, "shader");
@@ -52,12 +75,12 @@ internal sealed class ShaderEngine : IEngine, IDisposable
         {
             Directory.CreateDirectory(_dataDir);
             var profile = Path.Combine(_dataDir, "sidebar.sgp");
-            var preset = Presets.TryGetValue(settings.ShaderPreset, out var p) ? p : Presets["any"];
+            var (category, preset) = Resolve(settings.ShaderPreset);
             File.WriteAllText(profile, string.Join("\r\n",
                 "ProfileVersion \"1.1\"",
                 "PixelSize \"1\"",
                 "Bilinear \"0\"",
-                "ShaderCategory \"crt-vibe\"",
+                $"ShaderCategory \"{category}\"",
                 $"ShaderName \"{preset}\"",
                 $"CaptureWindow \"{title.Replace("\"", "")}\"",
                 "Transparent \"1\"",
@@ -70,7 +93,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable
                 ArgumentList = { "-embedded", _dataDir, "-fullscreen", profile },
             });
             _runningFor = key;
-            Log.Info($"[shader] {game.Exe}: {preset}");
+            Log.Info($"[shader] {game.Exe}: {category}/{preset}");
 
             // WinGlass shows its window when it starts: give the focus back to the game.
             ThreadPool.QueueUserWorkItem(_ =>

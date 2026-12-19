@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -17,7 +17,9 @@ let state = {
 let page = "quick";
 let focusIndex = 0;
 
-const pages = ["quick", "settings"];
+const pages = ["quick", "shader", "settings"];
+let shaderList = [];
+let browsePath = null; // folder segments shown on the shader page
 let components = [];
 let componentsTimer = null;
 
@@ -49,9 +51,8 @@ function quickRows() {
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
-    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: "CRT Vibe" },
-    { kind: "seg", id: "shaderPreset", label: "Look", value: s.shaderPreset,
-      options: [["any", "Any"], ["3d", "3D"], ["2d", "2D"], ["pixel", "Pixel"]] },
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
+    { kind: "action", id: "browseShaders", label: "Choose shader \u203a", run: () => openShaderPage() },
   ];
 }
 
@@ -88,7 +89,60 @@ function setupRows() {
   return rows;
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : p === "setup" ? setupRows() : settingsRows(); }
+function presetLabel(id) {
+  if (!id) return "";
+  const i = id.lastIndexOf("/");
+  return id.slice(0, i).split("/").join(" \u203a ") + " \u203a " + id.slice(i + 1);
+}
+
+function openShaderPage() {
+  const id = state.settings.shaderPreset || "";
+  browsePath = id.includes("/") ? id.slice(0, id.lastIndexOf("/")).split("/") : [];
+  page = "shader";
+  focusIndex = 0;
+  render();
+}
+
+// A folder browser over all WinGlass presets ("category/sub/name"): folders first, then the presets here.
+function shaderRows() {
+  if (browsePath === null) browsePath = [];
+  const s = state.settings;
+  const here = browsePath.join("/");
+  const rows = [
+    { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
+    { heading: browsePath.length ? "All \u203a " + browsePath.join(" \u203a ") : "All shaders \u00b7 " + shaderList.length },
+  ];
+  if (browsePath.length) rows.push({ kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } });
+
+  const folders = new Map();
+  const presets = [];
+  for (const id of shaderList) {
+    const cut = id.lastIndexOf("/");
+    const cat = id.slice(0, cut);
+    if (cat === here) presets.push(id);
+    else if (here === "" || cat.startsWith(here + "/")) {
+      const rest = here === "" ? cat : cat.slice(here.length + 1);
+      const next = rest.split("/")[0];
+      folders.set(next, (folders.get(next) || 0) + 1);
+    }
+  }
+  for (const [name, count] of folders)
+    rows.push({ kind: "action", id: "f-" + name, label: name + "  \u203a", sub: count + (count === 1 ? " shader" : " shaders"),
+      run: () => { browsePath.push(name); focusIndex = 0; render(); } });
+  for (const id of presets) {
+    const chosen = id === s.shaderPreset;
+    rows.push({ kind: "action", id: "p-" + id, label: (chosen ? "\u2713 " : "") + id.slice(id.lastIndexOf("/") + 1),
+      run: () => {
+        state.settings.shaderPreset = id;
+        send({ type: "set", key: "shaderPreset", value: id });
+        if (!state.settings.shader) { state.settings.shader = true; send({ type: "set", key: "shader", value: true }); }
+        render();
+      } });
+  }
+  return rows;
+}
+
+function rowsFor(p) { return p === "quick" ? quickRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
 
 // ---------- rendering ----------
 
@@ -105,7 +159,7 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of ["quick", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
+  for (const p of ["quick", "shader", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
   for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup"));
   clearInterval(componentsTimer);
   if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
@@ -226,7 +280,7 @@ function nav(key) {
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": activate(row); break;
-    case "b": if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "b": if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
     case "lb": switchPage(-1); break;
     case "rb": switchPage(+1); break;
   }
@@ -243,7 +297,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 for (const b of document.querySelectorAll(".rail-btn")) {
-  b.addEventListener("click", () => { page = b.dataset.page; focusIndex = 0; render(); });
+  b.addEventListener("click", () => { if (b.dataset.page === "shader") openShaderPage(); else { page = b.dataset.page; focusIndex = 0; render(); } });
 }
 // "b" on the setup page goes back to settings instead of closing
 
@@ -256,6 +310,9 @@ if (host) {
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
       render();
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
+    } else if (msg.type === "shaders") {
+      shaderList = Array.isArray(msg.items) ? msg.items : [];
+      if (page === "shader") render();
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
