@@ -120,6 +120,7 @@ function shaderRows() {
   const here = browsePath.join("/");
   const rows = [
     { kind: "switch", id: "shader", label: "Shader", value: s.shader, sub: presetLabel(s.shaderPreset) },
+    { kind: "action", id: "shaderSettings", label: "Shader settings \u203a", run: () => openShaderSettings() },
     { heading: browsePath.length ? "All \u203a " + browsePath.join(" \u203a ") : "All shaders \u00b7 " + shaderList.length },
   ];
   if (browsePath.length) rows.push({ kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } });
@@ -160,7 +161,9 @@ const SOURCE_OPTIONS = [["native", "Native"], ["240p", "240p"], ["480p", "480i/p
 const SOURCE_NOTES = { native: "Full resolution, pixel size 1 (CRT Vibe, FakeHDR \u2026)", "240p": "NES, SNES, Mega Drive, PS1, N64, Saturn, Arcade",
   "480p": "PS2, GameCube, Wii, Dreamcast", "144p": "Game Boy, Game Boy Color", "160p": "Game Boy Advance", "192p": "Nintendo DS", manual: "Pixel size set by hand" };
 
+let shaderSettingsFrom = "quick";
 function openShaderSettings() {
+  if (page !== "shaderSettings") shaderSettingsFrom = page;
   page = "shaderSettings";
   focusIndex = 0;
   send({ type: "shaderParams" });
@@ -282,7 +285,13 @@ function el(tag, cls, text) {
   return e;
 }
 
+function paintHints() {
+  const back = document.getElementById("hintBack");
+  if (back) back.textContent = page === "quick" ? "B  Close" : "B  Back";
+}
+
 function render() {
+  paintHints();
   document.getElementById("gameName").textContent = state.game ? state.game.name : "Desktop";
   document.getElementById("gameSub").textContent = state.game
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
@@ -331,11 +340,21 @@ function render() {
       row.input = input; row.valueLabel = label;
       r.append(wrap);
     } else if (row.kind === "cycle") {
+      // Mouse: arrows step back and forward, the value itself steps forward. Controller: left / right, A.
       const current = row.options.find(([v]) => v === row.value) || row.options[0];
-      const b = el("button", "cycle", "\u2039  " + (current ? current[1] : "") + "  \u203a");
-      b.type = "button";
-      b.addEventListener("click", () => cycle(row, +1));
-      r.append(b);
+      const group = el("div", "cycle-group");
+      const prev = el("button", "cycle-arrow", "\u2039");
+      const value = el("button", "cycle", current ? current[1] : "");
+      const next = el("button", "cycle-arrow", "\u203a");
+      for (const [b, dir] of [[prev, -1], [value, +1], [next, +1]]) {
+        b.type = "button";
+        b.tabIndex = -1;
+        b.addEventListener("click", (e) => { e.stopPropagation(); cycle(row, dir); });
+      }
+      prev.setAttribute("aria-label", "Previous");
+      next.setAttribute("aria-label", "Next");
+      group.append(prev, value, next);
+      r.append(group);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -446,7 +465,7 @@ function nav(key) {
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": activate(row); break;
-    case "b": if (page === "shaderSettings") { page = "quick"; focusIndex = 0; render(); } else if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
+    case "b": if (page === "shaderSettings") { page = shaderSettingsFrom; focusIndex = 0; render(); } else if (page === "shader" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); } else if (page === "setup") { page = "settings"; focusIndex = 0; render(); } else if (page !== "quick") { page = "quick"; focusIndex = 0; render(); } else send({ type: "close" }); break;
     case "lb": switchPage(-1); break;
     case "rb": switchPage(+1); break;
   }
@@ -461,6 +480,10 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   nav(key);
 });
+
+document.getElementById("hintBack")?.addEventListener("click", () => nav("b"));
+document.getElementById("hintPrev")?.addEventListener("click", () => nav("lb"));
+document.getElementById("hintNext")?.addEventListener("click", () => nav("rb"));
 
 for (const b of document.querySelectorAll(".rail-btn")) {
   b.addEventListener("click", () => { if (b.dataset.page === "shader") openShaderPage(); else { page = b.dataset.page; focusIndex = 0; render(); } });

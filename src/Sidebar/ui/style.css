@@ -81,3 +81,12 @@ button { font: inherit; color: inherit; }
 .row.stack { flex-direction: column; align-items: stretch; gap: 4px; padding-top: 8px; padding-bottom: 8px; min-height: 0; }
 .row.stack .slider { width: 100%; }
 .row.stack .slider input[type=range] { flex: 1; width: auto; }
+
+/* Value pickers: arrows for the mouse, left / right on the controller */
+.cycle-group { display: flex; align-items: center; gap: 2px; flex-shrink: 1; min-width: 0; }
+.cycle-arrow { width: 30px; height: 36px; border: 0; border-radius: 6px; background: var(--seg); color: var(--text); font-size: 18px; cursor: pointer; flex-shrink: 0; }
+.cycle-arrow:hover, .cycle:hover { background: #2a3746; }
+.cycle-group .cycle { max-width: 150px; }
+/* Footer hints double as buttons for the mouse */
+.hint { border: 0; background: none; color: inherit; font: inherit; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+.hint:hover { background: rgba(255,255,255,0.08); color: var(--text); }
