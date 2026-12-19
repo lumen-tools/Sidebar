@@ -19,7 +19,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
     private bool _startedEarly;
     private int? _globalLimit; // the limit now in the global profile (null: not set since RTSS started)
-    private string? _wantLayout;   // RTSS overlay layout the panel asks for (null: RTSS overlay off)
+    private string? _wantLayout;   // RTSS overlay layout for the panel's level, size and 1% low
+    private bool _wantOsd;         // the RTSS overlay is the overlay and is on
+    private IntPtr _noteWindow;    // the game that was running when RTSS restarted for a new layout
     private string? _loadedLayout; // layout written into the Overlay editor's settings before RTSS started
     private bool? _osdOn;          // EnableOSD as last set in the global profile
 
@@ -33,10 +35,14 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         var limit = !settings.FpsLimitOn || settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
         // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
         // not when the first game appears.
-        // Known before RTSS starts, so it starts with the right overlay layout.
-        _wantLayout = settings.OverlayOn && settings.OverlayEngine == "rtss" ? RtssOverlays.LayoutFor(settings, ScreenHeight(game)) : null;
+        // Known before RTSS starts, so it starts with the right overlay layout - also while LT MangoHud is the overlay,
+        // so switching to the RTSS overlays later is live (the Overlay editor loads a layout only when RTSS starts).
+        _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game));
+        _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
+        // The note to restart the game goes once that game window is gone (restarted or another game).
+        if (Status.StartsWith("Restart the game to see") && (game is null || game.Window != _noteWindow)) { Status = ""; StatusChanged?.Invoke(); }
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
-        ApplyOverlay(settings);
+        ApplyOverlay(game, settings);
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -52,7 +58,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _hooks.SetGlobal("FramerateLimit", limit);
             _globalLimit = limit;
             _applied[game.Exe] = limit;
-            Status = "";
+            if (!Status.StartsWith("Restart the game to see")) Status = ""; // the overlay's note stays until the game changes
             // RTSS's hooks stay in a game until it ends: a game started while the desktop RTSS ran still reads
             // the desktop's profiles and never sees Sidebar's limit.
             Native.GetWindowThreadProcessId(game.Window, out var pid);
@@ -99,19 +105,28 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// The OSD is switched live in the global profile. The plugin reads its layout only when RTSS starts (it has no
     /// way to load another one while running), so a different level, size or 1% low restarts Sidebar's RTSS.
     /// </summary>
-    private void ApplyOverlay(PanelSettings settings)
+    private void ApplyOverlay(GameInfo? game, PanelSettings settings)
     {
         var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
         if (want && _wantLayout is null) Log.Error("[overlay] RTSS overlay file missing in engines\\rtss-overlays");
-        if (!want && _osdOn != true) return; // RTSS overlay never shown: nothing to hide
+        if (!IsOurRtssRunning() && !_wantOsd) return;
 
-        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
+        // Another layout needs a restart of Sidebar's RTSS. While the RTSS overlay is not used, that waits until no game
+        // runs (a restart can take RTSS out of a running game); while it is used, it happens now and the panel says that
+        // a running game needs a restart to show the new overlay.
+        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning() && (_wantOsd || game is null))
         {
             Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}");
             StopCopy();
+            if (game is not null)
+            {
+                Status = "Restart the game to see the new RTSS overlay";
+                _noteWindow = game.Window;
+                StatusChanged?.Invoke();
+            }
         }
         if (!EnsureRunning()) return;
-        SetOsd(_wantLayout is not null);
+        SetOsd(_wantOsd);
     }
 
     private void SetOsd(bool on)
@@ -469,8 +484,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var limit = _hooks.GetGlobal("FramerateLimit");
             Log.Info($"[fps-limit] RTSS global profile: detection level {detection?.ToString() ?? "?"}, OSD {osd?.ToString() ?? "?"}, limit {limit?.ToString() ?? "?"}");
             // The OSD is on only for the RTSS overlays (LT MangoHud draws its own).
-            _hooks.SetGlobal("EnableOSD", _wantLayout is not null ? 1 : 0);
-            _osdOn = _wantLayout is not null;
+            _hooks.SetGlobal("EnableOSD", _wantOsd ? 1 : 0);
+            _osdOn = _wantOsd;
             if (detection is null or < 1)
             {
                 _hooks.SetGlobal("AppDetectionLevel", 1);

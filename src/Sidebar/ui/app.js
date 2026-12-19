@@ -331,7 +331,8 @@ function overlayRows() {
   const level = rtss && s.overlay === "4" ? "3" : s.overlay;
   return [
     { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn,
-      sub: rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
+      sub: rtss && ((state.status || {}).fpsLimit || "").startsWith("Restart the game to see") ? "\u26a0 " + state.status.fpsLimit
+        : rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
     { kind: "seg", id: "overlayEngine", label: "Engine", value: rtss ? "rtss" : "ltmh",
       options: [["ltmh", "LT MangoHud"], ["rtss", "RTSS"]],
       sub: rtss ? "Drawn by RTSS inside the game" : "Drawn above the game, also on the desktop" },
