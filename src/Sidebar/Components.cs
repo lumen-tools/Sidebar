@@ -23,8 +23,11 @@ internal static class Components
         };
 
         var rtss = RtssDir();
+        // Sidebar's own copy keeps working after the desktop RTSS was uninstalled (it is made again only for updates).
+        var copy = File.Exists(Path.Combine(AppPaths.DataDir, "rtss", "RTSS.exe"));
         list.Add(new Item("rtss", "FPS limit · RTSS", "Sidebar uses its own copy, your installation stays as it is",
-            rtss is not null, rtss ?? "Not found", rtss is null ? "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download" : null, "Get RTSS"));
+            rtss is not null || copy, rtss ?? (copy ? "Sidebar's copy (RTSS itself is not installed)" : "Not found"),
+            rtss is null && !copy ? "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download" : null, "Get RTSS"));
 
         var cable = HiFiCableInstalled();
         list.Add(new Item("hificable", "Surround · VB-Audio HiFi-Cable", "Virtual 7.1 device that games play into",
