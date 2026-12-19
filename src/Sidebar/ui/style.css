@@ -72,8 +72,9 @@ button { font: inherit; color: inherit; }
 .meter-line.swapped { color: #ffc14d; }
 
 /* Sliders (FPS limit, flow scale, target frame rate, sharpness) */
-.slider { display: flex; align-items: center; gap: 10px; min-width: 190px; }
-.slider input[type=range] { -webkit-appearance: none; appearance: none; width: 130px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); outline: none; }
+.slider { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.slider input[type=range] { -webkit-appearance: none; appearance: none; width: 120px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); outline: none; }
 .slider input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; cursor: pointer; }
 .slider input[type=range]:disabled::-webkit-slider-thumb { background: #4a5866; }
-.slider-value { min-width: 54px; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.slider-value { min-width: 62px; white-space: nowrap; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row > div:first-child { min-width: 0; }

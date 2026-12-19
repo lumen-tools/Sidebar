@@ -163,7 +163,7 @@ function hz() { return Math.max(30, state.refreshRate || 60); }
 function frameGenSub(s) {
   const status = (state.status || {}).frameGen;
   if (status) return status;
-  if (s.frameGen === "adaptive") return `LSFG 3.1 \u00b7 adaptive to ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
+  if (s.frameGen === "adaptive") return `Auto \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
   return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
 }
 
@@ -182,9 +182,9 @@ function losslessRows() {
     { heading: "Frame generation" },
     { kind: "seg", id: "frameGen", label: "Mode", value: s.frameGen, sub: frameGenSub(s), options: FRAME_GEN_OPTIONS },
     ...(s.frameGen === "adaptive"
-      ? [{ kind: "slider", id: "fgTarget", label: "Target frame rate", sub: "Generates as many frames as it takes",
+      ? [{ kind: "slider", id: "fgTarget", label: "Target FPS", sub: s.fgTarget === "0" ? "Your monitor's refresh rate" : "Frames added as needed",
           min: 30, max: hz(), step: 1, value: s.fgTarget === "0" ? hz() : Math.min(hz(), parseInt(s.fgTarget, 10)),
-          toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => (n >= hz() ? `${n} fps (monitor)` : `${n} fps`) }]
+          toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => `${n} fps` }]
       : []),
     { kind: "switch", id: "fgPerformance", label: "Performance mode", value: s.fgPerformance, disabled: !fgOn,
       sub: "Lighter on the GPU, slightly less precise" },
