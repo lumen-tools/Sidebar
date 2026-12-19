@@ -218,6 +218,14 @@ public sealed class App : Application
     private void ClosePanel()
     {
         _panel?.Close(returnFocus: true);
+        // The setup page shows once: closed without "Done", it does not come back by itself (Settings › Components and
+        // setup has it), and missing programs are shown on their greyed-out plugins.
+        if (_showSetup)
+        {
+            try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
+            _showSetup = false;
+            PushState();
+        }
     }
 
     private void OnUiMessage(JsonElement msg)
@@ -431,12 +439,28 @@ public sealed class App : Application
         });
     }
 
+    // The component check reads the audio devices, Steam's libraries and the registry: it runs in the background and the
+    // panel gets the last result at once (it ran on the panel's thread when it opened, which made opening slow).
+    private object? _componentsCache;
+    private int _componentsRunning;
+
     private void PushComponents()
     {
-        _panel?.Send(new
+        if (_componentsCache is not null) _panel?.Send(_componentsCache);
+        if (Interlocked.Exchange(ref _componentsRunning, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(_ =>
         {
-            type = "components",
-            items = Components.Check().Select(c => new { id = c.Id, name = c.Name, purpose = c.Purpose, found = c.Found, detail = c.Detail, action = c.Action is not null, actionLabel = c.ActionLabel }).ToArray(),
+            try
+            {
+                var fresh = new
+                {
+                    type = "components",
+                    items = Components.Check().Select(c => new { id = c.Id, name = c.Name, purpose = c.Purpose, found = c.Found, detail = c.Detail, action = c.Action is not null, actionLabel = c.ActionLabel }).ToArray(),
+                };
+                Dispatcher.BeginInvoke(() => { _componentsCache = fresh; _panel?.Send(fresh); });
+            }
+            catch (Exception ex) { Log.Error("component check failed", ex); }
+            finally { Volatile.Write(ref _componentsRunning, 0); }
         });
     }
 
