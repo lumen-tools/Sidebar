@@ -55,6 +55,12 @@ As in Decky Glass: **Shader › Save states** stores the preset, pixel size, bil
 
 **Backup:** each save state is a file in `Documents\Sidebar\Save States` (*Open the save states folder* on the same page opens it). Copy the folder somewhere safe. **On a new PC with Sidebar**, put the folder back into `Documents\Sidebar\` – the save states appear on the page right away; presets that are part of Sidebar work on any PC.
 
+## Above full screen games
+
+Sidebar's panel and its LT MangoHud overlay use Windows' **UIAccess** band, the layer of the on-screen keyboard: they show above games in full screen too, not only in borderless windows. Windows grants it only to signed programs in Program Files, started through the shell. Every Sidebar build makes its own certificate, signs its programs with it and deletes the private key; the setup adds that certificate to the trusted certificates (replacing an earlier version's) and the uninstall removes it. `SidebarStart.exe` is Sidebar without UIAccess: the scheduled task, the setup and the Start menu start it, and it starts `Sidebar.exe` through the shell - or runs Sidebar itself, below full screen games, if Windows refuses. The log says which (`started (uiAccess: above full screen games)`).
+
+A game in true exclusive full screen (older DirectX 9/11 games that take over the screen) can still cover it; most games today run through Windows' compositor even in "full screen". The RTSS overlay is drawn inside the game and shows either way.
+
 ## Desktop versions
 
 Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame generation and surround. As long as Sidebar runs, it closes the desktop versions of these programs, like [AppCloser](https://github.com/lumen-tools/AppCloser) (asked to close first, ended after 3 seconds). Programs are found by process name, wherever they are installed:

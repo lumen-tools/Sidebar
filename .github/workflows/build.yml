@@ -197,6 +197,33 @@ jobs:
       - name: Publish
         run: dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained true -o out/Sidebar
 
+      # UIAccess (the panel and the LT MangoHud overlay above full screen games) needs signed programs whose certificate
+      # Windows trusts. Each build makes its own certificate, signs with it and throws the private key away: only the
+      # public certificate goes into the setup, which adds it to the trusted certificates (and removes the one of an
+      # earlier version). SidebarStart.exe is Sidebar.exe without uiAccess: it starts Sidebar.exe through the shell.
+      - name: Starter and signing (UIAccess)
+        shell: pwsh
+        run: |
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64" -Directory | Sort-Object FullName -Descending | Where-Object { Test-Path "$($_.FullName)\mt.exe" } | Select-Object -First 1
+          if (-not $sdk) { throw "Windows SDK (mt.exe) not found" }
+          Copy-Item out\Sidebar\Sidebar.exe out\Sidebar\SidebarStart.exe
+          (Get-Content src\Sidebar\app.manifest -Raw) -replace 'uiAccess="true"', 'uiAccess="false"' | Set-Content out\starter.manifest -Encoding utf8
+          & "$($sdk.FullName)\mt.exe" -nologo -manifest out\starter.manifest "-outputresource:out\Sidebar\SidebarStart.exe;#1"
+          if ($LASTEXITCODE -ne 0) { throw "mt.exe failed" }
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Sidebar local signing (lumen-tools)" `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072 -NotAfter (Get-Date).AddYears(20)
+          New-Item -ItemType Directory -Force out\redist | Out-Null
+          Export-Certificate -Cert $cert -FilePath out\redist\Sidebar-signing.cer | Out-Null
+          $files = @("out\Sidebar\Sidebar.exe", "out\Sidebar\SidebarStart.exe") + (Get-ChildItem out\Sidebar\engines\overlay\*.exe).FullName
+          foreach ($f in $files) {
+            $r = Set-AuthenticodeSignature -FilePath $f -Certificate $cert -HashAlgorithm SHA256
+            "{0}: {1}" -f (Split-Path $f -Leaf), $r.Status
+          }
+          # The private key is not kept anywhere.
+          Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
+          "Certificate {0} (private key deleted)" -f $cert.Thumbprint
+
       - name: List package
         shell: pwsh
         run: Get-ChildItem -Recurse out/Sidebar/engines, out/Sidebar/ui | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.FullName.Substring((Resolve-Path out/Sidebar).Path.Length) }

@@ -89,7 +89,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             DesktopCloser.Close(DesktopCloser.LosslessScaling); // Lossless Scaling would capture the same game
-            var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Sidebar.exe");
+            // The engine runs as SidebarStart.exe (no uiAccess): a uiAccess program cannot be started directly.
+            var exe = UiAccess.StarterExe;
             var psi = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,

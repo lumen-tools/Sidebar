@@ -40,7 +40,7 @@ internal static class Launcher
         // No scheduled task ("Start with Windows" is off): ask for elevation once.
         try
         {
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath ?? "Sidebar.exe", "--open") { UseShellExecute = true, Verb = "runas" });
+            Process.Start(new ProcessStartInfo(UiAccess.MainExe, "--open") { UseShellExecute = true, Verb = "runas" });
             return 0;
         }
         catch { return 1; } // UAC prompt declined

@@ -16,7 +16,8 @@ internal static class Autostart
     {
         if (on)
         {
-            var exe = Environment.ProcessPath ?? System.IO.Path.Combine(AppContext.BaseDirectory, "Sidebar.exe");
+            // The task starts SidebarStart.exe: Task Scheduler cannot start a uiAccess program itself.
+            var exe = UiAccess.StarterExe;
             var code = Run("/Create", "/F", "/TN", TaskName, "/TR", $"\"{exe}\" --autostart", "/SC", "ONLOGON", "/RL", "HIGHEST", "/IT");
             Log.Info($"Autostart on (schtasks {code})");
         }

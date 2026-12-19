@@ -35,6 +35,9 @@ CloseApplications=no
 Source: "..\out\Sidebar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
 ; The panel draws with Microsoft Edge WebView2. Windows 11 has it; elsewhere it is installed from the setup itself.
 Source: "..\out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not WebView2Installed
+; The certificate Sidebar's programs are signed with (made for this build; its private key no longer exists). Trusted,
+; Windows grants them uiAccess: the panel and the overlay above full screen games.
+Source: "..\out\redist\Sidebar-signing.cer"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 ; The font of the RTSS overlays (MangoHud look): Unispace Bold, CC0. Stays installed (other programs may use it).
 Source: "..\out\Sidebar\engines\rtss-overlays\font\Unispace Bd.otf"; DestDir: "{autofonts}"; FontInstall: "Unispace Bold (OpenType)"; Flags: onlyifdoesntexist uninsneveruninstall fontisnttruetype
@@ -42,7 +45,7 @@ Source: "..\out\Sidebar\engines\rtss-overlays\font\Unispace Bd.otf"; DestDir: "{
 [Icons]
 ; Start menu entry "Open Sidebar": found by Windows search, can be pinned to Start or the taskbar. It opens the panel
 ; of the running Sidebar, or starts Sidebar and opens it (no UAC prompt when "Start with Windows" is on).
-Name: "{autoprograms}\Open Sidebar"; Filename: "{app}\Sidebar.exe"; Parameters: "--open"; Comment: "Opens the Sidebar panel"; IconFilename: "{app}\Sidebar.exe"
+Name: "{autoprograms}\Open Sidebar"; Filename: "{app}\SidebarStart.exe"; Parameters: "--open"; Comment: "Opens the Sidebar panel"; IconFilename: "{app}\Sidebar.exe"
 
 [InstallDelete]
 ; The Start menu entry was called "Sidebar" up to v1.0.7.
@@ -51,12 +54,12 @@ Type: files; Name: "{autoprograms}\Sidebar.lnk"
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated; Check: not WebView2Installed
 ; --install switches on "Start with Windows" (a scheduled task, no tray icon) and opens the setup page.
-Filename: "{app}\Sidebar.exe"; Parameters: "--install"; Flags: nowait postinstall skipifsilent runascurrentuser; Description: "Start Sidebar"
+Filename: "{app}\SidebarStart.exe"; Parameters: "--install"; Flags: nowait postinstall skipifsilent runascurrentuser; Description: "Start Sidebar"
 
 [UninstallRun]
 ; Stops Sidebar and its engines, removes the autostart task, the data folder and the registry keys,
 ; and gives the Windows default audio device back.
-Filename: "{app}\Sidebar.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "SidebarCleanup"
+Filename: "{app}\SidebarStart.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "SidebarCleanup"
 
 [Code]
 const
@@ -67,7 +70,13 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\Sidebar.exe')) then
+  { Versions before 1.2 have no SidebarStart.exe. }
+  if FileExists(ExpandConstant('{app}\SidebarStart.exe')) then
+  begin
+    Exec(ExpandConstant('{app}\SidebarStart.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(3000);
+  end
+  else if FileExists(ExpandConstant('{app}\Sidebar.exe')) then
   begin
     Exec(ExpandConstant('{app}\Sidebar.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(3000);
@@ -268,10 +277,28 @@ begin
   end;
 end;
 
+const
+  CertSubject = 'CN=Sidebar local signing (lumen-tools)';
+
+{ Replaces the trusted Sidebar certificate (an earlier version's goes) - or only removes it (uninstall). }
+procedure SetSigningCertificate(Install: Boolean);
+var
+  Script, Cer: String;
+  Code: Integer;
+begin
+  Cer := ExpandConstant('{tmp}\Sidebar-signing.cer');
+  Script := 'Get-ChildItem Cert:\LocalMachine\Root,Cert:\LocalMachine\TrustedPublisher | Where-Object { $_.Subject -eq ''' + CertSubject + ''' } | Remove-Item -ErrorAction SilentlyContinue';
+  if Install then
+    Script := Script + '; Import-Certificate -FilePath ''' + Cer + ''' -CertStoreLocation Cert:\LocalMachine\Root | Out-Null' +
+                       '; Import-Certificate -FilePath ''' + Cer + ''' -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null';
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    SetSigningCertificate(True);
     InstallBroughtPrograms;
     AskForMissingPrograms;
   end;
@@ -287,6 +314,7 @@ var
   Command, List: String;
   Drivers: TArrayOfString;
 begin
+  if CurUninstallStep = usPostUninstall then SetSigningCertificate(False);
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
 
   { The programs Sidebar used are the user's own installations: Sidebar leaves them alone and only lists the ones that are

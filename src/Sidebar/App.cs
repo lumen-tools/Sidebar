@@ -16,6 +16,10 @@ public sealed class App : Application
         // Sidebar's own frame generation process (started by FrameGenEngine): no app, no panel.
         if (args.Length > 0 && args[0] == "--framegen") return FrameGen.FrameGenHost.Run(args);
 
+        // SidebarStart.exe (Sidebar without uiAccess, for the scheduled task, the setup and the Start menu) starts
+        // Sidebar.exe through the shell, so Windows grants it uiAccess (the panel above full screen games).
+        if (UiAccess.IsStarter && !args.Any(a => a is "--uninstall" or "--quit") && Launcher.IsElevated() && UiAccess.StartMain(args)) return 0;
+
         // Started as the user (Start menu, Windows search): open the running Sidebar or start it elevated.
         if (!Launcher.IsElevated() && !args.Any(a => a is "--uninstall" or "--quit")) return Launcher.Run(args);
 
@@ -75,7 +79,7 @@ public sealed class App : Application
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
-        Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started");
+        Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started{(UiAccess.Active() ? " (uiAccess: above full screen games)" : UiAccess.IsStarter ? " (without uiAccess)" : "")}");
 
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));

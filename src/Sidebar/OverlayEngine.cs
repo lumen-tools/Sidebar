@@ -87,10 +87,12 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             Directory.CreateDirectory(_dataDir);
             DesktopCloser.Close(DesktopCloser.MangoHud);
+            // Through the shell: the embedded LT MangoHud has uiAccess (its numbers above full screen games), which a
+            // direct start refuses.
             _process = Process.Start(new ProcessStartInfo(_exe, $"--embedded \"{_dataDir}\"")
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Path.GetDirectoryName(_exe)!,
             });
             // Wait until its message window exists (normally well under a second).

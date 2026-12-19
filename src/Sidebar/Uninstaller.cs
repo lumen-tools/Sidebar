@@ -27,11 +27,12 @@ internal static class Uninstaller
             try { if (!p.WaitForExit(10000)) p.Kill(); } catch { }
         }
         // Engines that might have been left behind by a crash.
-        foreach (var name in new[] { "LTMangoHudWindows", "WinGlass", "RTSS", "HWiNFO64", "HWiNFO32" })
+        foreach (var name in new[] { "LTMangoHudWindows", "WinGlass", "RTSS", "HWiNFO64", "HWiNFO32", "SidebarStart" })
             foreach (var p in Process.GetProcessesByName(name))
             {
                 try
                 {
+                    if (p.Id == me) continue; // the uninstall runs as SidebarStart.exe itself
                     var path = Native.GetProcessPath((uint)p.Id) ?? "";
                     if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) ||
                         path.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase)) p.Kill();
