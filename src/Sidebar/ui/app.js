@@ -453,6 +453,9 @@ function el(tag, cls, text) {
 function paintHints() {
   const back = document.getElementById("hintBack");
   if (back) back.textContent = page === "home" ? "B  Close" : "B  Back";
+  // The back arrow at the top left, on every page: one step back, on the overview it closes the panel (as B).
+  const arrow = document.getElementById("backArrow");
+  if (arrow) { arrow.setAttribute("aria-label", page === "home" ? "Close" : "Back"); arrow.title = page === "home" ? "Close" : "Back"; }
   const pager = document.getElementById("hintPager");
   if (pager) pager.hidden = !PLUGINS.includes(page);
 }
@@ -694,6 +697,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("hintBack")?.addEventListener("click", () => nav("b"));
+document.getElementById("backArrow")?.addEventListener("click", () => nav("b"));
 document.getElementById("hintPrev")?.addEventListener("click", () => nav("lb"));
 document.getElementById("hintNext")?.addEventListener("click", () => nav("rb"));
 
