@@ -18,14 +18,15 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
     private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "hwinfo");
     private Process? _process;
     private bool _endedByItself;
+    private bool _failed;
 
     public string Name => "hwinfo";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
-        if (!want) { Stop(); _endedByItself = false; return; }
-        if (_process is { HasExited: false }) return;
+        if (!want) { Stop(); _endedByItself = false; _failed = false; return; }
+        if (_process is { HasExited: false } || _failed) return;
         if (_process is { HasExited: true })
         {
             // It ended by itself (for example the free version's shared memory limit): not started again behind the
@@ -54,20 +55,34 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
             // OSD (sensors sent to RTSS by HWiNFO) stays off - it would add its text to the overlay.
             WriteSettings(Path.ChangeExtension(exe, ".INI"));
 
+            if (!Launcher.IsElevated())
+            {
+                // Never a UAC prompt in the middle of a game: without administrator rights Sidebar does not start it.
+                Log.Info("[hwinfo] Sidebar runs without administrator rights: HWiNFO is not started");
+                _failed = true;
+                return;
+            }
             DesktopCloser.Close(Path.GetFileNameWithoutExtension(exe));
+            // HWiNFO asks for administrator rights in its manifest: started through the shell, which grants them
+            // without a prompt because Sidebar already runs with them (a direct start fails with "elevation required").
             _process = Process.Start(new ProcessStartInfo(exe)
             {
                 WorkingDirectory = _copyDir,
-                UseShellExecute = false,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                CreateNoWindow = true,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Minimized,
             });
             if (_process is null) return;
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
             var started = _process;
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
         }
-        catch (Exception ex) { Log.Error("[hwinfo] could not be started", ex); }
+        catch (Exception ex)
+        {
+            // Tried once per switching on: no new attempt (and log entry) with every change in the panel.
+            _failed = true;
+            Log.Error("[hwinfo] could not be started", ex);
+        }
     }
 
     /// <summary>The installed HWiNFO's folder (installer or a folder in Program Files), or null.</summary>

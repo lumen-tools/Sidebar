@@ -162,6 +162,18 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
                 Thread.Sleep(1500);
                 if (focus != IntPtr.Zero) Native.SetForegroundWindow(focus);
                 if (global && process == _process) DesktopShadingChanged?.Invoke(true);
+                // Some games minimize themselves when WinGlass's window takes the focus for a moment; the shader then
+                // shows the last picture, frozen. Such a game is brought back for the first seconds.
+                for (var i = 0; i < 12 && focus != IntPtr.Zero && process == _process; i++)
+                {
+                    if (IsIconic(focus))
+                    {
+                        ShowWindow(focus, 9 /* SW_RESTORE */);
+                        Native.SetForegroundWindow(focus);
+                        Log.Info("[shader] the game minimized itself when the shader started; brought back");
+                    }
+                    Thread.Sleep(500);
+                }
             });
         }
         catch (Exception ex)
@@ -339,4 +351,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wParam, ref COPYDATASTRUCT data, uint flags, uint timeout, out IntPtr result);
 
     public void Dispose() => Stop();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
 }
