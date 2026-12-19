@@ -58,7 +58,7 @@ internal static class Components
         {
             using var e = new NAudio.CoreAudioApi.MMDeviceEnumerator();
             return e.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.DeviceState.Active | NAudio.CoreAudioApi.DeviceState.Disabled | NAudio.CoreAudioApi.DeviceState.Unplugged)
-                .Any(d => d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase));
+                .Any(SurroundEngine.IsCable);
         }
         catch { return false; }
     }

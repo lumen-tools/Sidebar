@@ -107,14 +107,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             using var e = new MMDeviceEnumerator();
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var isCable = current.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase);
+            var isCable = IsCable(current);
             if (running is null)
                 return isCable
                     ? (current.FriendlyName, "Surround is off, but Windows still plays to Hi-Fi Cable Input: there is no sound", "Use my speakers / headphones")
                     : (current.FriendlyName, null, null);
-            if (Status != "") return (current.FriendlyName, null, null); // surround could not start: its own message says why
             if (!isCable || (_cableOutId is not null && current.ID != _cableOutId))
-                return (current.FriendlyName, "Games are not going through Sidebar: the Windows output must be Hi-Fi Cable Input", "Use Hi-Fi Cable Input");
+                return (current.FriendlyName, "Wrong Windows output: games must play to Hi-Fi Cable Input for surround", "Use Hi-Fi Cable Input");
+            if (Status != "") return (current.FriendlyName, null, null); // surround could not start: its own message says why
             var wanted = running.StartsWith("speakers51") ? 6 : 8;
             var channels = current.AudioClient.MixFormat.Channels;
             if (channels != wanted)
@@ -145,7 +145,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     if (back is not null) { try { target = e.GetDevice(back); } catch { } }
                     if (target is null || target.State != DeviceState.Active)
                         target = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                            .FirstOrDefault(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase));
+                            .FirstOrDefault(d => !IsCable(d));
                     if (target is not null && PolicyConfig.SetDefault(target.ID)) Log.Info($"[surround] output fixed: {target.FriendlyName}");
                     return;
                 }
@@ -293,7 +293,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var cableIn = Find(enumerator, DataFlow.Capture, "Hi-Fi Cable");
             if (cableOut is null || cableIn is null)
             {
-                Status = "VB-Audio HiFi-Cable is not installed";
+                Status = CableMissing(enumerator, cableOut is null ? DataFlow.Render : DataFlow.Capture);
+                Log.Info($"[surround] {Status}; playback devices: {string.Join(", ", enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Select(d => d.FriendlyName))}");
                 _running = want;
                 return;
             }
@@ -355,7 +356,27 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     private static MMDevice? Find(MMDeviceEnumerator e, DataFlow flow, string name) =>
-        e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(name, StringComparison.OrdinalIgnoreCase));
+        e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(IsCable);
+
+    /// <summary>
+    /// VB-Audio HiFi-Cable, whatever Windows calls it: "Hi-Fi Cable Input", "HiFi Cable", renamed endpoints (the
+    /// adapter name "VB-Audio Hi-Fi Cable" stays) or another language.
+    /// </summary>
+    public static bool IsCable(MMDevice d)
+    {
+        static bool Named(string? n) => n is not null &&
+            (n.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase) || n.Contains("HiFi Cable", StringComparison.OrdinalIgnoreCase) ||
+             n.Contains("HiFi-Cable", StringComparison.OrdinalIgnoreCase) || n.Contains("Hi-Fi-Cable", StringComparison.OrdinalIgnoreCase));
+        try { return Named(d.FriendlyName) || Named(d.DeviceFriendlyName); } catch { return false; }
+    }
+
+    /// <summary>Why HiFi-Cable cannot be used: installed but switched off in Windows, or not there at all.</summary>
+    private static string CableMissing(MMDeviceEnumerator e, DataFlow flow)
+    {
+        var any = e.EnumerateAudioEndPoints(flow, DeviceState.Disabled | DeviceState.Unplugged | DeviceState.NotPresent).FirstOrDefault(IsCable);
+        var which = flow == DataFlow.Render ? "Hi-Fi Cable Input (playback)" : "Hi-Fi Cable Output (recording)";
+        return any is null ? "VB-Audio HiFi-Cable not found" : $"{which} is turned off in the Windows sound settings";
+    }
 
     private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room, bool swap)
     {
@@ -363,11 +384,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         MMDevice? phones = null;
         if (_config.HeadphonesDeviceId is { } id)
             try { phones = enumerator.GetDevice(id); } catch { }
-        if (phones is null || phones.State != DeviceState.Active || phones.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase))
+        if (phones is null || phones.State != DeviceState.Active || IsCable(phones))
         {
             // No earlier device known (Hi-Fi Cable was already the default): prefer what Windows knows as headphones.
             var candidates = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                .Where(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase)).ToList();
+                .Where(d => !IsCable(d)).ToList();
             phones = candidates.FirstOrDefault(IsHeadphones) ?? candidates.FirstOrDefault();
         }
         if (phones is null) throw new InvalidOperationException("no headphones device");
