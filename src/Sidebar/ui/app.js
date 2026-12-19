@@ -42,6 +42,7 @@ let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
 function openPage(p) {
+  closePicker();
   if (p === "shader") send({ type: "shaderParams" });
   page = p;
   focusIndex = 0;
@@ -653,17 +654,20 @@ function render() {
       row.input = input; row.valueLabel = label;
       r.append(wrap);
     } else if (row.kind === "cycle") {
-      // Mouse: arrows step back and forward, the value itself steps forward. Controller: left / right, A.
+      // Mouse: arrows step back and forward, the value opens the list of all options. Controller: left / right, A opens the list.
       const current = row.options.find(([v]) => v === row.value) || row.options[0];
       const group = el("div", "cycle-group");
       const prev = el("button", "cycle-arrow", "\u2039");
       const value = el("button", "cycle", current ? current[1] : "");
       const next = el("button", "cycle-arrow", "\u203a");
-      for (const [b, dir] of [[prev, -1], [value, +1], [next, +1]]) {
+      for (const [b, dir] of [[prev, -1], [next, +1]]) {
         b.type = "button";
         b.tabIndex = -1;
         b.addEventListener("click", (e) => { e.stopPropagation(); cycle(row, dir); });
       }
+      value.type = "button";
+      value.tabIndex = -1;
+      value.addEventListener("click", (e) => { e.stopPropagation(); openPicker(row); });
       prev.setAttribute("aria-label", "Previous");
       next.setAttribute("aria-label", "Next");
       group.append(prev, value, next);
@@ -727,10 +731,69 @@ function setValue(row, value) {
   render();
 }
 
+// ---------- option list (like a drop-down) ----------
+// A click on a value (or A on its row) opens a list of all options: up / down move, A or a click chooses, B closes.
+
+let picker = null; // { id, label, options: [[value, label]], index }
+
+function openPicker(row) {
+  if (!row || row.disabled || !row.options || !row.options.length) return;
+  const index = Math.max(0, row.options.findIndex(([v]) => v === row.value));
+  picker = { id: row.id, label: row.label, options: row.options, index };
+  paintPicker();
+}
+
+function closePicker() {
+  picker = null;
+  document.getElementById("picker")?.remove();
+}
+
+function choosePicker(i) {
+  if (!picker) return;
+  const value = picker.options[i][0];
+  const id = picker.id;
+  closePicker();
+  const row = current.find((r) => r.id === id);
+  if (row && row.value !== value) setValue(row, value);
+}
+
+function paintPicker() {
+  document.getElementById("picker")?.remove();
+  if (!picker) return;
+  const shade = el("div", "picker-shade");
+  shade.id = "picker";
+  shade.addEventListener("click", closePicker);
+  const box = el("div", "picker");
+  box.addEventListener("click", (e) => e.stopPropagation());
+  box.append(el("div", "picker-title", picker.label));
+  const list = el("div", "picker-list");
+  picker.options.forEach(([, label], i) => {
+    const item = el("button", "picker-item" + (i === picker.index ? " focus" : ""), label);
+    item.type = "button";
+    item.addEventListener("mouseenter", () => { picker.index = i; list.querySelectorAll(".picker-item").forEach((b, j) => b.classList.toggle("focus", j === i)); });
+    item.addEventListener("click", () => choosePicker(i));
+    list.append(item);
+  });
+  box.append(list);
+  shade.append(box);
+  document.querySelector(".panel").append(shade);
+  list.children[picker.index]?.scrollIntoView({ block: "center" });
+}
+
+function pickerNav(key) {
+  if (key === "up" || key === "down") {
+    picker.index = Math.min(picker.options.length - 1, Math.max(0, picker.index + (key === "up" ? -1 : 1)));
+    const items = document.querySelectorAll("#picker .picker-item");
+    items.forEach((b, j) => b.classList.toggle("focus", j === picker.index));
+    items[picker.index]?.scrollIntoView({ block: "nearest" });
+  } else if (key === "a") choosePicker(picker.index);
+  else if (key === "b") closePicker();
+}
+
 function activate(row) {
   if (!row || row.disabled) return;
   if (row.kind === "switch") setValue(row, !row.value);
-  else if (row.kind === "cycle") cycle(row, +1);
+  else if (row.kind === "cycle") openPicker(row);
   else if (row.kind === "action") row.run();
   else if (row.kind === "plugin") openPage(row.page);
   else if (row.kind === "search" && row.input) { row.input.focus(); if (row.input.value) row.run(row.input.value); }
@@ -782,6 +845,7 @@ function switchPage(dir) {
 }
 
 function nav(key) {
+  if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
     case "up": focusIndex = Math.max(0, focusIndex - 1); paintFocus(); break;
