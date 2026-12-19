@@ -36,6 +36,7 @@ Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows 
 | .NET, Microsoft Edge WebView2 Runtime | the panel | ✅ included | – | – |
 | RivaTuner Statistics Server (RTSS) | FPS limit, RTSS overlay | ❌ install yourself | [guru3d.com](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/) | `[Guru3D]-RTSSSetup737Build28314.zip` or `RTSSSetup737.exe` (installed silently) |
 | VB-Audio HiFi-Cable | Sound (surround) | ❌ install yourself | [vb-audio.com/Cable](https://vb-audio.com/Cable/), "HiFi-Cable & ASIO Bridge" | `HiFiCableAsioBridgeSetup_v1007.zip` (VB-Audio's own setup window opens; restart afterwards) |
+| An ASIO driver (your sound card's or interface's own, or e.g. [ASIO4ALL](https://asio4all.org/), FlexASIO) | Sound on speakers (real 5.1 / 7.1 through ASIO); not needed for headphones | ❌ install yourself | your sound card's or interface's maker | the driver's own setup, run it yourself (not installed from `Programs`) |
 | Lossless Scaling | Frame Gen and LS1 scaling (FSR, NIS and the others work without it) | ❌ buy and install yourself | Steam | not possible from a file: install it in Steam beforehand |
 | PawnIO (optional) | CPU temperature in the LT MangoHud overlay | ❌ optional | [PawnIO.Setup releases](https://github.com/namazso/PawnIO.Setup/releases) | `PawnIO_setup.exe` (installed silently, stays installed) |
 
