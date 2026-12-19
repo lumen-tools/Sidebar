@@ -35,6 +35,10 @@ Settings can be global or per game (*Per-game profile* switch at the top of the 
 
 Requirements: Windows 10 (2004) or 11, 64-bit. .NET and the Microsoft Edge WebView2 Runtime are included.
 
+### Missing programs
+
+After Sidebar is installed, setup offers what is still missing, one by one: RTSS (its Guru3D download page), VB-Audio HiFi-Cable (its VB-Audio download page) and Lossless Scaling (Steam's install dialog). It opens the page and waits until the program is installed; Cancel goes on without it. Sidebar's setup page offers the same later and ticks a program off as soon as it is there.
+
 ### Without internet
 
 Sidebar's own engines (overlay, shaders, scalers, surround) are inside the setup. The other programs can come along

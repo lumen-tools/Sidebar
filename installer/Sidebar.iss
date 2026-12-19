@@ -233,9 +233,56 @@ begin
   end;
 end;
 
+function LosslessScalingInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 993090') or
+            RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 993090');
+end;
+
+{ One program that is still missing: setup offers to open where it comes from and waits until it is installed
+  (or the user goes on without it; Sidebar's setup page offers it again later). }
+procedure AskFor(Name, Purpose, Where, Url: String; Kind: Integer);
+var
+  Code: Integer;
+  Found: Boolean;
+begin
+  if MsgBox(Name + ' is not installed. Sidebar needs it for ' + Purpose + '.' + #13#10#13#10 +
+            'Open ' + Where + ' now? Setup waits until it is installed.', mbConfirmation, MB_YESNO) <> IDYES then exit;
+  ShellExec('open', Url, '', '', SW_SHOW, ewNoWait, Code);
+  repeat
+    case Kind of
+      0: Found := RtssInstalled;
+      1: Found := HiFiCableInstalled;
+    else
+      Found := LosslessScalingInstalled;
+    end;
+    if Found then break;
+    if MsgBox('Install ' + Name + ' now (' + Where + '). When it is done, press OK.' + #13#10#13#10 +
+              'Cancel goes on without it: Sidebar''s setup page offers it again later.',
+              mbInformation, MB_OKCANCEL) = IDCANCEL then break;
+  until False;
+end;
+
+{ After Sidebar is installed: what is still missing is offered one by one, and setup waits for each. }
+procedure AskForMissingPrograms;
+begin
+  if WizardSilent then exit;
+  if not RtssInstalled then
+    AskFor('RivaTuner Statistics Server (RTSS)', 'the FPS limit and the RTSS overlay', 'its download page at Guru3D',
+           'https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/', 0);
+  if not HiFiCableInstalled then
+    AskFor('VB-Audio HiFi-Cable', 'surround sound', 'its download page at VB-Audio', 'https://vb-audio.com/Cable/', 1);
+  if not LosslessScalingInstalled then
+    AskFor('Lossless Scaling', 'Frame Gen and LS1 scaling (bought on Steam)', 'Steam', 'steam://install/993090', 2);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then InstallBroughtPrograms;
+  if CurStep = ssPostInstall then
+  begin
+    InstallBroughtPrograms;
+    AskForMissingPrograms;
+  end;
 end;
 
 function Ask(Text: String): Boolean;
