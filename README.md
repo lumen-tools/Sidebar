@@ -37,7 +37,7 @@ Requirements: Windows 10 (2004) or 11, 64-bit. .NET and the Microsoft Edge WebVi
 
 ### Missing programs
 
-After Sidebar is installed, setup offers what is still missing, one by one: RTSS (its Guru3D download page), VB-Audio HiFi-Cable (its VB-Audio download page) and Lossless Scaling (Steam's install dialog). It opens the page and waits until the program is installed; Cancel goes on without it. Sidebar's setup page offers the same later and ticks a program off as soon as it is there.
+After Sidebar is installed, setup lists what is still missing (RTSS, VB-Audio HiFi-Cable, Lossless Scaling) and can open their download pages (Steam's install dialog for Lossless Scaling); OK goes on either way. Sidebar works without them: a plugin that needs a missing program stays greyed out on the overview, with a note, and its switch cannot be turned on until the program is there. Sidebar's setup page (Settings › Components and setup) shows them with their buttons and ticks them off as soon as they are installed.
 
 ### Without internet
 

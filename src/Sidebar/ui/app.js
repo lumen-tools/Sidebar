@@ -63,14 +63,14 @@ function homeRows() {
       sub: state.game ? "All plugins use settings for this game only" : "Open the panel over a game to use this",
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
-    { kind: "plugin", page: "overlay", label: "Overlay",
-      sub: s.overlayOn ? `${s.overlayEngine === "rtss" ? "RTSS \u00b7 " : ""}Level ${s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay] || ""}` : "Off" },
-    { kind: "plugin", page: "fps", label: "FPS limit",
-      sub: (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
-    { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: s.lsEnabled ? ls.sub : "Off" },
+    { kind: "plugin", page: "overlay", label: "Overlay", muted: s.overlayEngine === "rtss" && missing("rtss"),
+      sub: s.overlayEngine === "rtss" && missing("rtss") ? NEEDS.rtss : s.overlayOn ? `${s.overlayEngine === "rtss" ? "RTSS \u00b7 " : ""}Level ${s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay] || ""}` : "Off" },
+    { kind: "plugin", page: "fps", label: "FPS limit", muted: missing("rtss"),
+      sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
+    { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: missing("lossless") && !s.lsEnabled ? NEEDS.lossless : s.lsEnabled ? ls.sub : "Off" },
     { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
-    { kind: "plugin", page: "sound", label: "Sound",
-      sub: Date.now() < switchingUntil ? "Switching output\u2026"
+    { kind: "plugin", page: "sound", label: "Sound", muted: missing("hificable"),
+      sub: missing("hificable") ? NEEDS.hificable : Date.now() < switchingUntil ? "Switching output\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
         : s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
     { heading: "Sidebar" },
@@ -82,8 +82,8 @@ function soundRows() {
   const s = state.settings;
   const off = !s.surround;
   return [
-    { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: s.surround ? surroundSub(s) : "On: Windows plays to Hi-Fi Cable Input. Off: to the headphones" },
+    { kind: "switch", id: "surround", label: "Surround", value: s.surround, disabled: missing("hificable") && !s.surround,
+      sub: missing("hificable") ? NEEDS.hificable : s.surround ? surroundSub(s) : "On: Windows plays to Hi-Fi Cable Input. Off: to the headphones" },
     // A wrong Windows output is shown right under the switch, as long as it lasts (checked when the panel opens,
     // when surround is switched and once a second while the panel is open).
     ...(Date.now() < switchingUntil
@@ -215,7 +215,8 @@ function formatRows(off) {
 function fpsRows() {
   const s = state.settings;
   return [
-    { kind: "switch", id: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn, sub: (state.status || {}).fpsLimit || "RTSS \u00b7 Sidebar's own copy" },
+    { kind: "switch", id: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn, disabled: missing("rtss") && !s.fpsLimitOn,
+      sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || "RTSS \u00b7 Sidebar's own copy" },
     { kind: "slider", id: "fpsLimit", label: "Limit", editable: true, zeroIsValue: true, unit: "fps",
       min: 10, max: hz(), step: 1, value: Math.min(hz(), parseInt(s.fpsLimit, 10) || 60), toValue: String, format: (n) => `${n} fps` },
     { kind: "note", text: "Caps the game's real frame rate. With Lossless Scaling, frame generation multiplies the frames that are left." },
@@ -259,7 +260,10 @@ function setupRows() {
       rows.push({ kind: "info", label: c.name, sub: (c.found ? "\u2713 " : "\u2717 ") + c.detail + " \u00b7 " + c.purpose });
     }
   }
-  rows.push({ kind: "action", id: "done", label: "Done", run: () => { send({ type: "setupDone" }); openPage("home"); } });
+  const lacking = components.some((c) => !c.found && ["rtss", "hificable", "lossless"].includes(c.id));
+  rows.push({ kind: "action", id: "done", label: lacking ? "Continue without them" : "Done",
+    sub: lacking ? "Plugins that need a missing program stay greyed out, with a note, until it is installed" : "",
+    run: () => { send({ type: "setupDone" }); openPage("home"); } });
   return rows;
 }
 
@@ -340,8 +344,8 @@ function overlayRows() {
   const levels = rtss ? OVERLAY_LEVELS.slice(0, 3) : OVERLAY_LEVELS;
   const level = rtss && s.overlay === "4" ? "3" : s.overlay;
   return [
-    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn,
-      sub: rtss && /^(Restart the game to see|RTSS overlay:)/.test((state.status || {}).fpsLimit || "") ? "\u26a0 " + state.status.fpsLimit
+    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn, disabled: rtss && missing("rtss") && !s.overlayOn,
+      sub: rtss && missing("rtss") ? "Needs RTSS, or choose the LT MangoHud engine" : rtss && /^(Restart the game to see|RTSS overlay:)/.test((state.status || {}).fpsLimit || "") ? "\u26a0 " + state.status.fpsLimit
         : rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
     { kind: "seg", id: "overlayEngine", label: "Engine", value: rtss ? "rtss" : "ltmh",
       options: [["ltmh", "LT MangoHud"], ["rtss", "RTSS"]],
@@ -451,6 +455,18 @@ function frameGenSub(s) {
 }
 
 /// The Lossless Scaling switch: everything below can be set first; Frame Gen and scaling start when it is on.
+/// A program Sidebar needs and that is not installed (RTSS, HiFi-Cable, Lossless Scaling): its plugin is shown greyed
+/// out with a note, and its switch cannot be turned on until it is there.
+function missing(id) {
+  const c = components.find((x) => x.id === id);
+  return !!c && !c.found;
+}
+const NEEDS = {
+  rtss: "Needs RTSS \u00b7 install it from Settings \u203a Components and setup",
+  hificable: "Needs VB-Audio HiFi-Cable \u00b7 install it from Settings \u203a Components and setup",
+  lossless: "Frame Gen and LS1 need Lossless Scaling (Steam) \u00b7 Settings \u203a Components and setup",
+};
+
 function lsSwitchRow(s) {
   const parts = [];
   if (s.frameGen && s.frameGen !== "off") parts.push(frameGenSub(s));
@@ -479,7 +495,8 @@ function losslessRows() {
     lsSwitchRow(s),
     { heading: "Frame generation" },
     { kind: "info", label: "Type", sub: "LSFG 3.1 \u00b7 from your Lossless Scaling" },
-    { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, sub: frameGenSub(s),
+    { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, disabled: missing("lossless") && fgMode === "off",
+      sub: missing("lossless") ? "Needs Lossless Scaling (Steam) \u00b7 Settings \u203a Components and setup" : frameGenSub(s),
       options: [["off", "Off"], ["fixed", "Fixed"], ["fractional", "Fractional"], ["adaptive", "Adaptive"]],
       set: (v) => setSetting("frameGen", v === "off" ? "off" : v === "fixed" ? `x${fixedN}` : v) },
     ...(fgMode === "fixed"
@@ -696,6 +713,7 @@ function render() {
     } else if (row.kind === "plugin") {
       // A plugin, as in Decky: the row opens its page; it is switched on and off there.
       r.classList.add("plugin");
+      if (row.muted) r.classList.add("muted");
       r.append(el("span", "chevron", "\u203a"));
       r.addEventListener("click", () => openPage(row.page));
     } else if (row.kind === "switch") {
@@ -927,7 +945,7 @@ if (host) {
     } else if (msg.type === "components") {
       const before = JSON.stringify(components);
       components = Array.isArray(msg.items) ? msg.items : [];
-      if (page === "setup" && JSON.stringify(components) !== before) render();
+      if (JSON.stringify(components) !== before) render();
     } else if (msg.type === "eqResults") {
       eqResults = Array.isArray(msg.items) ? msg.items : [];
       eqStatus = msg.error || (eqResults.length ? `${eqResults.length} headphones` : "Nothing found");
@@ -954,7 +972,7 @@ if (host) {
       nav(msg.key);
     } else if (msg.type === "shown") {
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
-      else { page = "home"; focusIndex = 0; render(); }
+      else { page = "home"; focusIndex = 0; send({ type: "components" }); render(); }
       // Tell the app once the new content is on screen: then it slides the panel in.
       requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "painted" })));
     }
