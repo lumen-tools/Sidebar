@@ -300,7 +300,11 @@ public sealed class App : Application
                 PushState();
                 // Surround switched: check the Windows output once it has been set (the engines switch in the background).
                 if (k.GetString() is "surround" or "surroundMode")
-                    ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1500); Dispatcher.BeginInvoke(() => CheckDevices()); });
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        Thread.Sleep(300); Dispatcher.BeginInvoke(() => CheckDevices());
+                        Thread.Sleep(1200); Dispatcher.BeginInvoke(() => CheckDevices());
+                    });
                 break;
             case "perGame" when exe is not null && msg.TryGetProperty("value", out var on):
                 _profiles.SetPerGame(exe, on.ValueKind == JsonValueKind.True);
