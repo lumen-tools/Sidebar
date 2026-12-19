@@ -160,13 +160,45 @@ internal sealed class Presenter : IDisposable
         return _d.CreateRenderTargetView(back);
     }
 
-    /// <summary>Stays topmost but below the LT MangoHud overlay, so the numbers are drawn above the frames.</summary>
+    /// <summary>Sidebar's process: its panel always stays above the picture.</summary>
+    public uint SidebarPid { get; set; }
+
+    /// <summary>
+    /// Stays topmost, but below the LT MangoHud overlay (the numbers are drawn above the frames) and below Sidebar's
+    /// panel: re-raising itself to the very top a few times a second put the picture over the panel, which then
+    /// seemed not to open.
+    /// </summary>
     public void KeepBelowOverlay()
     {
         var overlay = FindWindowW("SidebarOverlayWindow", null);
-        SetWindowPos(_hwnd, overlay != IntPtr.Zero ? overlay : new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+        var above = overlay != IntPtr.Zero ? overlay : PanelWindow();
+        SetWindowPos(_hwnd, above != IntPtr.Zero ? above : new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
+
+    /// <summary>Sidebar's panel: a visible topmost window of Sidebar's process.</summary>
+    private IntPtr PanelWindow()
+    {
+        if (SidebarPid == 0) return IntPtr.Zero;
+        var found = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid == SidebarPid && IsWindowVisible(h) && (GetWindowLongW(h, -20 /* GWL_EXSTYLE */) & 0x8 /* TOPMOST */) != 0)
+            {
+                found = h;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
 
     /// <summary>
     /// Hides or shows the output (Multi display mode off: Lossless Scaling stops showing while another window,

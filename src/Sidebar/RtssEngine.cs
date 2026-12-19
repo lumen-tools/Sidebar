@@ -702,7 +702,7 @@ internal static class TrayHider
                     var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
                     if (Shell_NotifyIcon(NIM_DELETE, ref nid)) removed++;
                 }
-            if (removed > 0) Log.Info("[fps-limit] RTSS tray icon removed");
+            if (removed > 0) { Log.Info("[fps-limit] RTSS tray icon removed"); logged = true; }
             else if (!logged && DateTime.UtcNow > firstTry)
             {
                 Log.Info($"[fps-limit] RTSS tray icon not found yet ({windows.Count} windows tried)");

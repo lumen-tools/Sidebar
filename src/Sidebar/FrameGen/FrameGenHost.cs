@@ -75,7 +75,7 @@ internal static class FrameGenHost
             using var _ = device;
             using var __ = context;
 
-            using var presenter = new Presenter(device, window, options);
+            using var presenter = new Presenter(device, window, options) { SidebarPid = sidebarPid };
             Log.Info($"[frame-gen] output: {presenter.Description}");
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
