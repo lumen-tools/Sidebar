@@ -40,7 +40,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game));
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
-        if (Status.StartsWith("Restart the game to see") && (game is null || game.Window != _noteWindow)) { Status = ""; StatusChanged?.Invoke(); }
+        if ((Status.StartsWith("Restart the game to see") || Status.StartsWith("RTSS overlay:")) && (game is null || game.Window != _noteWindow)) { Status = ""; StatusChanged?.Invoke(); }
+        if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
         if (game is null) return; // the limit is per game executable
@@ -58,7 +59,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _hooks.SetGlobal("FramerateLimit", limit);
             _globalLimit = limit;
             _applied[game.Exe] = limit;
-            if (!Status.StartsWith("Restart the game to see")) Status = ""; // the overlay's note stays until the game changes
+            if (!Status.StartsWith("Restart the game to see") && !Status.StartsWith("RTSS overlay:")) Status = ""; // the overlay's notes stay until the game changes
             // RTSS's hooks stay in a game until it ends: a game started while the desktop RTSS ran still reads
             // the desktop's profiles and never sees Sidebar's limit.
             Native.GetWindowThreadProcessId(game.Window, out var pid);
@@ -127,6 +128,102 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         if (!EnsureRunning()) return;
         SetOsd(_wantOsd);
+        if (_wantOsd && game is not null && game.Window != _checkedWindow)
+        {
+            _checkedWindow = game.Window;
+            var g = game;
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(6000); CheckOverlay(g); });
+        }
+    }
+
+    private IntPtr _checkedWindow;
+
+    /// <summary>
+    /// Is the RTSS overlay really there? Checked a few seconds after it was turned on in a game: whether RTSS loaded its
+    /// Overlay editor plugin, whether that plugin puts text into RTSS's OSD, and whether RTSS is in the game. The result
+    /// goes into the log and, if something is missing, into the panel.
+    /// </summary>
+    private void CheckOverlay(GameInfo game)
+    {
+        try
+        {
+            var rtssPid = _process is { HasExited: false } p ? (uint)p.Id : 0u;
+            var plugin = rtssPid != 0 && ModuleLoaded(rtssPid, "OverlayEditor.dll");
+            var (slot, textLength) = OverlaySlot();
+            Native.GetWindowThreadProcessId(game.Window, out var gamePid);
+            var hook = HookReport(gamePid, game.Exe);
+            var editorDll = File.Exists(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.dll"));
+            var pluginEntry = Ini.Read(Path.Combine(_copyDir, "Profiles", "Config"), "Plugins", "OverlayEditor.dll");
+            var layout = Ini.Read(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout");
+            Log.Info($"[overlay] RTSS overlay check in {game.Exe}: plugin file {(editorDll ? "there" : "MISSING")}, " +
+                     $"[Plugins] OverlayEditor.dll={pluginEntry ?? "(none)"}, plugin {(plugin ? "loaded" : "NOT loaded")} in RTSS, " +
+                     $"OSD slot {(slot ? $"with {textLength} characters" : "MISSING")}, layout {layout ?? "(none)"} " +
+                     $"({(layout is not null && File.Exists(layout) ? "found" : "NOT found")}); game: {hook.Text}");
+            var problem = !editorDll ? "Overlay editor plugin missing in Sidebar's RTSS"
+                : !plugin ? "RTSS did not load its Overlay editor plugin"
+                : !slot || textLength == 0 ? "The Overlay editor gives RTSS no text"
+                : !hook.Hooked ? "RTSS is not in this game: restart the game"
+                : null;
+            if (problem is not null && Status == "")
+            {
+                Status = "RTSS overlay: " + problem;
+                _noteWindow = game.Window;
+                StatusChanged?.Invoke();
+            }
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS overlay check failed", ex); }
+    }
+
+    /// <summary>The Overlay editor's OSD slot in RTSS's shared memory (owner "RTSSOverlayEditor") and its text length.</summary>
+    private static (bool Found, int TextLength) OverlaySlot()
+    {
+        try
+        {
+            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+            if (view.ReadUInt32(0) != 0x52545353) return (false, 0);
+            var entrySize = view.ReadUInt32(20);
+            var arrOffset = view.ReadUInt32(24);
+            var arrSize = view.ReadUInt32(28);
+            for (uint i = 0; i < arrSize; i++)
+            {
+                long at = arrOffset + i * (long)entrySize;
+                if (ReadText(view, at + 256, 256) != "RTSSOverlayEditor") continue;
+                var text = ReadText(view, at, 256).Length + (entrySize > 512 ? ReadText(view, at + 512, 4096).Length : 0);
+                return (true, text);
+            }
+        }
+        catch { }
+        return (false, 0);
+    }
+
+    private static string ReadText(System.IO.MemoryMappedFiles.MemoryMappedViewAccessor view, long at, int max)
+    {
+        var bytes = new byte[max];
+        view.ReadArray(at, bytes, 0, max);
+        var end = Array.IndexOf(bytes, (byte)0);
+        return System.Text.Encoding.Latin1.GetString(bytes, 0, end < 0 ? max : end);
+    }
+
+    private static bool ModuleLoaded(uint pid, string file)
+    {
+        var h = OpenProcess(0x0400 | 0x0010, false, pid);
+        if (h == IntPtr.Zero) return false;
+        try
+        {
+            var modules = new IntPtr[2048];
+            if (!EnumProcessModulesEx(h, modules, modules.Length * IntPtr.Size, out var needed, 0x03)) return false;
+            var name = new System.Text.StringBuilder(1024);
+            for (var i = 0; i < Math.Min(modules.Length, needed / IntPtr.Size); i++)
+            {
+                name.Clear();
+                if (GetModuleFileNameExW(h, modules[i], name, name.Capacity) != 0 && Path.GetFileName(name.ToString()).Equals(file, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch { }
+        finally { CloseHandle(h); }
+        return false;
     }
 
     private void SetOsd(bool on)
