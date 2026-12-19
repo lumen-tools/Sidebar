@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      draft:
+        description: 'Create a draft release (e.g. v1.0.0). Leave empty for a normal build.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -131,7 +136,8 @@ jobs:
       - name: Version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(grep -oP '(?<=<Version>)[^<]+' src/Sidebar/Sidebar.csproj)-dev.${GITHUB_RUN_NUMBER}"; fi
+          D="${{ github.event.inputs.draft }}"
+          if [[ "$D" == v* ]]; then V="${D#v}"; elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(grep -oP '(?<=<Version>)[^<]+' src/Sidebar/Sidebar.csproj)-dev.${GITHUB_RUN_NUMBER}"; fi
           echo "SIDEBAR_VERSION=$V" >> "$GITHUB_ENV"
 
       - name: Setup
@@ -146,10 +152,12 @@ jobs:
           name: Sidebar-Setup
           path: out/Sidebar-Setup-*.exe
 
-      # Releases are drafts only, created from a tag v*. No tag is set until the first version is finished.
+      # Releases are drafts only: from a tag v*, or started by hand in Actions ("Run workflow", draft = v1.0.0).
+      # A draft does not create the tag; GitHub creates it only if the draft is published.
       - name: Draft release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.inputs.draft, 'v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" (Get-ChildItem out\Sidebar-Setup-*.exe).FullName --draft --generate-notes --title "Sidebar ${{ github.ref_name }}"
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.draft }}
+        run: gh release create "$env:TAG" (Get-ChildItem out\Sidebar-Setup-*.exe).FullName --draft --target "${{ github.sha }}" --generate-notes --title "Sidebar $env:TAG"
