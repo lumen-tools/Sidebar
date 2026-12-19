@@ -11,7 +11,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderScope: "game", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -30,6 +30,7 @@ const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "settings", "setup"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
+let roomNote = ""; // result of the last HeSuVi import, shown under the import row
 let output = { device: "", problem: null, fix: null }; // the output check (as in Virtual Surround Host)
 let shaderParams = { preset: null, items: [] }; // parameters of the current preset, from the app
 let componentsTimer = null;
@@ -69,6 +70,7 @@ function homeRows() {
 
 function soundRows() {
   const s = state.settings;
+  const off = !s.surround;
   return [
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: surroundSub(s) },
@@ -78,25 +80,37 @@ function soundRows() {
       ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: output.problem,
           run: () => send({ type: "fixOutput" }) }]
       : []),
-    { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
+    // Without surround Windows plays its own sound unchanged: the surround settings stay visible but greyed out.
+    // The output device itself is chosen in Windows; here it is only the format surround turns the sound into.
+    { kind: "seg", id: "surroundMode", label: "Format", value: s.surroundMode, disabled: off,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
     ...(s.surroundMode !== "speakers51"
-      ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear,
+      ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear, disabled: off,
           sub: s.swapSideRear ? "Side/Rear swapped · for games that mix up the surround pairs" : "Standard channel routing" }]
       : []),
     ...(s.surroundMode !== "headphones"
       ? [(state.asioDrivers || []).length
-          ? { kind: "cycle", stack: true, id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0],
+          ? { kind: "cycle", stack: true, id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0], disabled: off,
               options: state.asioDrivers.map((d) => [d, d]), sub: "Used for 5.1 and 7.1",
               set: (v) => { state.asioDriver = v; send({ type: "asioDriver", value: v }); } }
-          : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found" }]
+          : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found", disabled: off }]
       : []),
     ...(s.surroundMode === "speakers71"
-      ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder,
+      ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder, disabled: off,
           options: [["standard", "1 2 3 4 7 8 5 6"], ["straight", "1 2 3 4 5 6 7 8"]] }]
       : []),
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
-      ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
+      ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, disabled: off, options: state.rooms.map((r) => [r.id, r.name]) }]
+      : []),
+    // Own HeSuVi presets (.wav, 7 or 14 channels): copied into Sidebar, listed as "Own · name".
+    ...(s.surroundMode === "headphones"
+      ? [{ kind: "action", id: "importRooms", label: "Import HeSuVi preset \u203a", disabled: off,
+          sub: roomNote || "A .wav from HeSuVi\u2019s hrir folder or any HeSuVi preset",
+          run: () => { roomNote = ""; send({ type: "importRooms" }); } },
+        ...((s.surroundRoom || "").startsWith("own:")
+          ? [{ kind: "action", id: "removeRoom", label: "Remove this preset", danger: true, disabled: off,
+              run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
+          : [])]
       : []),
   ];
 }
@@ -118,11 +132,7 @@ function settingsRows() {
       value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
     { heading: "Open the panel" },
     { kind: "info", label: "Keyboard", sub: state.hotkey },
-    { kind: "cycle", id: "controllerShortcut", label: "Controller", value: state.controllerShortcut || "auto",
-      options: [["auto", "Xbox + Y or View + Y"], ["guide", "Xbox + Y"], ["view", "View + Y"], ["lbrb", "LB + RB + Y"]],
-      set: (v) => send({ type: "controllerShortcut", value: v }) },
-    { kind: "note", text: "In Windows\u2019 Xbox mode the Xbox button belongs to Game Bar: open Sidebar with View + Y there. " +
-      "On the desktop, if the Xbox button also opens Game Bar, turn off \u201cOpen Xbox Game Bar using this button on a controller\u201d in Settings \u203a Gaming \u203a Xbox Game Bar." },
+    { kind: "info", label: "Controller", sub: "View + Y" },
     { kind: "action", id: "openSetup", label: "Components and setup", run: () => { page = "setup"; focusIndex = 0; render(); } },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
@@ -248,9 +258,12 @@ function shaderRows() {
   const params = shaderParams.preset === s.shaderPreset ? shaderParams.items : [];
   const rows = [
     { kind: "switch", id: "shader", label: "Shader", value: !!s.shader, sub: !s.shader && s.lsEnabled ? "Turn off Lossless Scaling first" : "WinGlass \u00b7 Sidebar's own copy" },
+    { kind: "seg", id: "shaderScope", label: "Applies to", value: s.shaderScope || "game",
+      sub: (s.shaderScope || "game") === "global" ? "The whole screen, Windows too \u00b7 never Sidebar" : "Only the game window",
+      options: [["game", "Game"], ["global", "Global"]] },
     { kind: "action", id: "browseShaders", label: "Preset \u203a", sub: presetLabel(s.shaderPreset), run: () => openShaderBrowser() },
     { heading: "Picture" },
-    { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
+    { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: (s.shaderScope || "game") === "global" ? "1 = the screen's own resolution" : "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
       value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
     { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: (parseFloat(s.shaderPixelSize) || 1) <= 1,
       sub: "Averages each source pixel when scaling down (removes the mosaic)" },
@@ -307,7 +320,7 @@ function hz() { return Math.max(30, state.refreshRate || 60); }
 function shaderSub(s) {
   if (!s.shader && s.lsEnabled) return "Turn off Lossless Scaling first";
   const id = s.shaderPreset || "";
-  return id.slice(id.lastIndexOf("/") + 1);
+  return id.slice(id.lastIndexOf("/") + 1) + (s.shaderScope === "global" ? " \u00b7 Global" : "");
 }
 
 function frameGenSub(s) {
@@ -705,6 +718,11 @@ if (host) {
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
+    } else if (msg.type === "roomsImported") {
+      const skipped = msg.skipped || [];
+      roomNote = (msg.added ? `Imported ${msg.added} preset${msg.added === 1 ? "" : "s"}` : "Nothing imported") +
+        (skipped.length ? ` \u00b7 not a HeSuVi preset: ${skipped.join(", ")}` : "");
+      render();
     } else if (msg.type === "outputCheck") {
       output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null };
       if (page === "sound" || page === "home") render();

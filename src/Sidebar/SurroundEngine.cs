@@ -187,6 +187,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public static string BundledRoomsDir => Path.Combine(AppContext.BaseDirectory, "engines", "surround", "rooms");
     public static readonly string HeSuViDir = @"C:\Program Files\EqualizerAPO\config\HeSuVi\hrir";
+    /// <summary>HeSuVi presets the user imported into Sidebar (works without HeSuVi or Equalizer APO).</summary>
+    public static string OwnRoomsDir => Path.Combine(AppPaths.DataDir, "rooms");
 
     private static readonly Dictionary<string, string> RoomNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -241,6 +243,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (File.Exists(Path.Combine(BundledRoomsDir, stem + ".wav"))) list.Add((stem, name));
         try
         {
+            if (Directory.Exists(OwnRoomsDir))
+                foreach (var f in Directory.EnumerateFiles(OwnRoomsDir, "*.wav").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                    list.Add(("own:" + Path.GetFileName(f), "Own · " + Path.GetFileNameWithoutExtension(f)));
+        }
+        catch { }
+        try
+        {
             if (Directory.Exists(HeSuViDir))
                 foreach (var f in Directory.EnumerateFiles(HeSuViDir, "*.wav").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                     list.Add(("hesuvi:" + Path.GetFileName(f), "HeSuVi · " + Path.GetFileNameWithoutExtension(f)));
@@ -257,8 +266,55 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var p = Path.Combine(HeSuViDir, name);
             return File.Exists(p) ? p : null;
         }
+        if (id.StartsWith("own:"))
+        {
+            var p = Path.Combine(OwnRoomsDir, Path.GetFileName(id["own:".Length..]));
+            return File.Exists(p) ? p : null;
+        }
         var bundled = Path.Combine(BundledRoomsDir, Path.GetFileName(id) + ".wav");
         return File.Exists(bundled) ? bundled : null;
+    }
+
+    /// <summary>
+    /// Imports HeSuVi presets (.wav with 7 or 14 channels, as in HeSuVi's hrir folder). Each file is checked by loading
+    /// it once; files that are not HeSuVi presets are skipped. Returns the id of the last imported preset and the
+    /// names of the skipped files.
+    /// </summary>
+    public static (string? LastId, List<string> Skipped) ImportRooms(IEnumerable<string> files)
+    {
+        string? last = null;
+        var skipped = new List<string>();
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            try
+            {
+                if (!name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("not a .wav file");
+                Hrir.Load(file, 48000); // throws for anything that is not a HeSuVi preset
+                Directory.CreateDirectory(OwnRoomsDir);
+                var target = Path.Combine(OwnRoomsDir, name);
+                File.Copy(file, target, overwrite: true);
+                File.SetLastWriteTimeUtc(target, DateTime.UtcNow); // a preset imported again under the same name is loaded fresh
+                last = "own:" + name;
+                Log.Info($"[surround] imported HeSuVi preset {name}");
+            }
+            catch (Exception ex)
+            {
+                skipped.Add(name);
+                Log.Error($"[surround] {name} is not a HeSuVi preset", ex);
+            }
+        }
+        return (last, skipped);
+    }
+
+    /// <summary>Removes an imported preset (only those: the bundled rooms and HeSuVi's own folder stay).</summary>
+    public static bool RemoveRoom(string id)
+    {
+        if (!id.StartsWith("own:")) return false;
+        var path = RoomPath(id);
+        if (path is null) return false;
+        try { File.Delete(path); Log.Info($"[surround] removed imported preset {Path.GetFileName(path)}"); return true; }
+        catch (Exception ex) { Log.Error("[surround] imported preset could not be removed", ex); return false; }
     }
 
     // ---------- applying ----------
@@ -400,7 +456,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             throw new InvalidOperationException($"unexpected cable format {capture.WaveFormat}");
 
         var path = RoomPath(room) ?? RoomPath("Studio Small - WDR Control Room 1") ?? throw new FileNotFoundException("no room preset");
-        var key = path + "@" + inRate;
+        var key = path + "@" + inRate + "@" + File.GetLastWriteTimeUtc(path).Ticks;
         if (!_hrirCache.TryGetValue(key, out var hrir)) _hrirCache[key] = hrir = Hrir.Load(path, inRate);
         var convolver = new BinauralConvolver(hrir.Impulses);
 

@@ -38,7 +38,11 @@ internal static class Native
     public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
-    public const uint SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040, SWP_NOZORDER = 0x0004, SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040, SWP_NOZORDER = 0x0004, SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002;
+
+    // Leaves a window out of screen capture (Windows 10 2004 and later): it stays visible on the screen itself.
+    public const uint WDA_NONE = 0x0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
     /// <summary>Waits for the next frame of Windows' compositor (the monitor's refresh).</summary>
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
@@ -101,7 +105,7 @@ internal static class Native
 
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
 
-    // XInput. Ordinal 100 (XInputGetStateEx) also reports the Guide (Xbox) button, which the documented XInputGetState hides.
+    // XInput (the Xbox button is not needed: the panel opens with View + Y).
     [StructLayout(LayoutKind.Sequential)]
     public struct XINPUT_GAMEPAD
     {
@@ -116,9 +120,6 @@ internal static class Native
         public uint dwPacketNumber;
         public XINPUT_GAMEPAD Gamepad;
     }
-
-    [DllImport("xinput1_4.dll", EntryPoint = "#100")]
-    public static extern uint XInputGetStateEx(uint userIndex, out XINPUT_STATE state);
 
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     public static extern uint XInputGetState(uint userIndex, out XINPUT_STATE state);
