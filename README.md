@@ -46,15 +46,19 @@ Sidebar-Setup-1.0.x.exe
 Programs\
     [Guru3D]-RTSSSetup737Build28314.zip         RivaTuner Statistics Server (or RTSSSetup737.exe, any RTSSSetup*.exe / *RTSSSetup*.zip)
     HiFiCableAsioBridgeSetup_v1007.zip           VB-Audio HiFi-Cable & ASIO Bridge (the ZIP as downloaded)
+    PawnIO_setup.exe                             PawnIO driver, optional: CPU temperature in the overlay
 ```
 
 | Program | Where to get it | How the setup installs it |
 |---|---|---|
 | RTSS | guru3d.com, RTSS download | silently (`/S`) |
 | HiFi-Cable | vb-audio.com/Cable, "HiFi-Cable & ASIO Bridge" | VB-Audio's own setup window opens (it installs a driver; restart afterwards) |
+| PawnIO (optional) | github.com/namazso/PawnIO.Setup, Releases, `PawnIO_setup.exe` | silently (`-install -silent`); stays installed when Sidebar is uninstalled (other programs use it) |
 | Lossless Scaling | Steam | not possible offline from a file: install it in Steam beforehand (Steam can then start offline) |
 
-Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`).
+Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`).
+Without PawnIO the LT MangoHud overlay shows everything except the CPU temperature (and, on some CPUs, the CPU power);
+its modules for Intel and AMD come with Sidebar. Some strict anti-cheat systems may react to kernel drivers.
 Subfolders are searched as well. The Microsoft Edge WebView2 Runtime (for the panel) is inside the setup itself and is
 installed only where it is missing (Windows 11 has it).
 

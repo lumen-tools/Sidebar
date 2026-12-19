@@ -30,6 +30,10 @@ internal static class Components
         list.Add(new Item("hificable", "Surround · VB-Audio HiFi-Cable", "Virtual 7.1 device that games play into",
             cable, cable ? "Installed" : "Not found", cable ? null : "https://vb-audio.com/Cable/", "Get HiFi-Cable"));
 
+        var pawnio = PawnIOInstalled();
+        list.Add(new Item("pawnio", "Overlay · CPU temperature (PawnIO)", "Optional signed driver; without it the overlay shows everything but the CPU temperature",
+            pawnio, pawnio ? "Installed" : "Not installed (optional)", pawnio ? null : "https://github.com/namazso/PawnIO.Setup/releases/latest", "Get PawnIO"));
+
         var ls = LosslessScalingDir();
         list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen reads Lossless.dll from your Steam copy (LSFG 3.1)",
             ls is not null, ls is null ? "Not installed" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));
@@ -50,6 +54,17 @@ internal static class Components
             if (File.Exists(Path.Combine(dir, "RTSS.exe"))) return dir;
         var copy = Path.Combine(AppPaths.DataDir, "rtss", "RTSS.exe");
         return File.Exists(copy) ? Path.GetDirectoryName(copy) : null;
+    }
+
+    public static bool PawnIOInstalled()
+    {
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO");
+            if (k is not null) return true;
+        }
+        return false;
     }
 
     public static bool HiFiCableInstalled()

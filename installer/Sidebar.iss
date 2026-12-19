@@ -152,6 +152,12 @@ begin
   Result := FindUninstaller(HKLM64, 'Hi-Fi Cable', Command) or FindUninstaller(HKLM32, 'Hi-Fi Cable', Command);
 end;
 
+function PawnIOInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO') or
+            RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO');
+end;
+
 function WebView2Installed: Boolean;
 var
   Version: String;
@@ -192,6 +198,18 @@ begin
     begin
       WizardForm.StatusLabel.Caption := 'Installing RivaTuner Statistics Server...';
       Exec(Setup, '/S', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    end;
+  end;
+
+  { PawnIO: signed driver the overlay (LT MangoHud) reads the CPU temperature with. Optional: only if brought along.
+    It stays installed when Sidebar is uninstalled, because other programs (FanControl, LibreHardwareMonitor) use it. }
+  if not PawnIOInstalled then
+  begin
+    Setup := FindFile(Dir, 'PawnIO_setup*.exe');
+    if Setup <> '' then
+    begin
+      WizardForm.StatusLabel.Caption := 'Installing the PawnIO driver (CPU temperature)...';
+      Exec(Setup, '-install -silent', '', SW_HIDE, ewWaitUntilTerminated, Code);
     end;
   end;
 

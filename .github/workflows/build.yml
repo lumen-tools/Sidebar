@@ -58,10 +58,17 @@ jobs:
           ninja -C build64 src/LTMangoHudWindows.exe
           x86_64-w64-mingw32-strip build64/src/LTMangoHudWindows.exe
 
+      # LT MangoHud reads the CPU temperature through the PawnIO driver with these modules, from "pawnio" next to its exe.
+      - name: Package
+        run: |
+          mkdir -p package/pawnio
+          cp ltmh/fork/build64/src/LTMangoHudWindows.exe package/
+          cp ltmh/installer/pawnio/IntelMSR.bin ltmh/installer/pawnio/AMDFamily17.bin ltmh/installer/pawnio/COPYING-PawnIO-Modules.txt package/pawnio/
+
       - uses: actions/upload-artifact@v4
         with:
           name: overlay-engine
-          path: ltmh/fork/build64/src/LTMangoHudWindows.exe
+          path: package/
 
   shader-engine:
     name: Shader engine (WinGlass, embedded mode)
