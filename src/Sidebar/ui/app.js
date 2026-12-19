@@ -10,7 +10,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "ltmh", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderScope: "game", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -57,7 +57,7 @@ function homeRows() {
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
     { kind: "plugin", page: "overlay", label: "Overlay",
-      sub: s.overlayOn ? `Level ${s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlay] || ""}` : "Off" },
+      sub: s.overlayOn ? `${s.overlayEngine === "rtss" ? "RTSS \u00b7 " : ""}Level ${s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay] || ""}` : "Off" },
     { kind: "plugin", page: "fps", label: "FPS limit",
       sub: (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
     { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: s.lsEnabled ? ls.sub : "Off" },
@@ -227,21 +227,32 @@ const OVERLAY_LEVEL_NOTES = { off: "Hidden", "1": "Frame rate", "2": "Horizontal
 
 function overlayRows() {
   const s = state.settings;
+  // Two engines with the same MangoHud look: LT MangoHud Windows (a window above the game, levels 1-4, also on the
+  // desktop) or RTSS with the MangoHud RTSS overlays (drawn inside the game, levels 1-3, only in games).
+  const rtss = s.overlayEngine === "rtss";
+  const levels = rtss ? OVERLAY_LEVELS.slice(0, 3) : OVERLAY_LEVELS;
+  const level = rtss && s.overlay === "4" ? "3" : s.overlay;
   return [
-    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn, sub: "LT MangoHud \u00b7 Sidebar's own copy" },
-    { kind: "seg", id: "overlay", label: "Level", value: s.overlay, options: OVERLAY_LEVELS, sub: OVERLAY_LEVEL_NOTES[s.overlay] || "" },
+    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn,
+      sub: rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
+    { kind: "seg", id: "overlayEngine", label: "Engine", value: rtss ? "rtss" : "ltmh",
+      options: [["ltmh", "LT MangoHud"], ["rtss", "RTSS"]],
+      sub: rtss ? "Drawn by RTSS inside the game" : "Drawn above the game, also on the desktop" },
+    { kind: "seg", id: "overlay", label: "Level", value: level, options: levels,
+      sub: (OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
     { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux",
       options: [["linux", "Like Linux"], ["screen", "Same size"]],
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
-    { kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
-      options: [["games", "In games"], ["always", "Always"]] },
+    ...(rtss ? [] : [{ kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
+      options: [["games", "In games"], ["always", "Always"]] }]),
     { heading: "Frame times" },
-    { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: "Levels 2\u20134" },
-    { kind: "action", id: "resetPct", label: "Start 1% low over",
-      run: () => send({ type: "overlayResetPct" }) },
-    { heading: "Frame Gen" },
-    { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false,
-      sub: "Draws the overlay on the CPU while frames are generated, so it does not stutter" },
+    { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
+    ...(rtss ? [] : [
+      { kind: "action", id: "resetPct", label: "Start 1% low over",
+        run: () => send({ type: "overlayResetPct" }) },
+      { heading: "Frame Gen" },
+      { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false,
+        sub: "Draws the overlay on the CPU while frames are generated, so it does not stutter" }]),
   ];
 }
 

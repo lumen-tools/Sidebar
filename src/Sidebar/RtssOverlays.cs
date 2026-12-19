@@ -1,0 +1,56 @@
+using System.IO;
+
+namespace Sidebar;
+
+/// <summary>
+/// The MangoHud RTSS overlays (github.com/lumen-tools/MangoHud-RTSS-Overlays), shipped in engines\rtss-overlays:
+/// levels 1 to 3, levels 2 and 3 also with the 1% low, each in eight sizes (one per screen height).
+/// </summary>
+internal static class RtssOverlays
+{
+    public static string Folder => Path.Combine(AppContext.BaseDirectory, "engines", "rtss-overlays", "overlays");
+
+    // The screen heights the overlays come in; 1080p is MangoHud's own size on Linux (24 px).
+    private static readonly int[] Heights = [720, 800, 1080, 1200, 1440, 1600, 2160, 2400];
+
+    /// <summary>
+    /// The layout file for the panel's settings. "Like Linux" is the 1080p file on every screen (as LT MangoHud's
+    /// 24 px); "Same size" is the file for the screen's height (the nearest one), so it has the same share of it.
+    /// </summary>
+    public static string? LayoutFor(PanelSettings settings, int screenHeight)
+    {
+        var level = Math.Clamp(int.TryParse(settings.Overlay, out var l) ? l : 1, 1, 3); // level 4 is LT MangoHud only
+        var height = settings.OverlaySize == "screen" && screenHeight > 0
+            ? Heights.OrderBy(h => Math.Abs(h - screenHeight)).First()
+            : 1080;
+        var size = height == 1080 ? "1080p (Linux-Skalierung)" : $"{height}p";
+        var onePct = settings.OverlayOnePct && level >= 2 ? " + 1% Low" : "";
+        var path = Path.Combine(Folder, $"MangoHud Level {level}{onePct} - {size}.ovl");
+        return File.Exists(path) ? path : null;
+    }
+}
+
+/// <summary>Reads and writes RTSS's ini-style files (profiles, Config, plugin settings) the way RTSS itself does.</summary>
+internal static class Ini
+{
+    public static string? Read(string file, string section, string key)
+    {
+        if (!File.Exists(file)) return null;
+        var sb = new System.Text.StringBuilder(1024);
+        var n = GetPrivateProfileStringW(section, key, "\u0001", sb, sb.Capacity, file);
+        var v = sb.ToString(0, (int)n);
+        return v == "\u0001" ? null : v;
+    }
+
+    public static void Write(string file, string section, string key, string value)
+    {
+        if (!WritePrivateProfileStringW(section, key, value, file))
+            throw new IOException($"{Path.GetFileName(file)}: [{section}] {key} could not be written");
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint GetPrivateProfileStringW(string section, string key, string def, System.Text.StringBuilder value, int size, string file);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool WritePrivateProfileStringW(string section, string key, string value, string file);
+}

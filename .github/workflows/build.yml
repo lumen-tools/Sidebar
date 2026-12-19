@@ -24,6 +24,8 @@ env:
   WINGLASS_COMMIT: 87f1ca755bdf5fd54b46491628e3e289b494e373
   ROOMS_REPO: lumen-tools/Decky-Headphone-Surround
   ROOMS_COMMIT: 47674fffa357b6a859fa957c41e666b6bb632452
+  RTSS_OVERLAYS_REPO: lumen-tools/MangoHud-RTSS-Overlays
+  RTSS_OVERLAYS_COMMIT: 023f00931212b526f6aee98cb29554459a04f144
 
 jobs:
   overlay-engine:
@@ -121,6 +123,17 @@ jobs:
           git -C rooms checkout FETCH_HEAD -- defaults/hrir-audio
           mkdir -p src/Sidebar/engines/surround/rooms
           cp rooms/defaults/hrir-audio/* src/Sidebar/engines/surround/rooms/
+
+      - name: RTSS overlays (MangoHud look, with their font)
+        shell: bash
+        run: |
+          git init rtss-overlays
+          git -C rtss-overlays remote add origin https://github.com/${RTSS_OVERLAYS_REPO}
+          git -C rtss-overlays fetch --depth 1 origin ${RTSS_OVERLAYS_COMMIT}
+          git -C rtss-overlays checkout FETCH_HEAD -- overlays font LICENSE
+          mkdir -p src/Sidebar/engines/rtss-overlays
+          cp -r rtss-overlays/overlays rtss-overlays/font rtss-overlays/LICENSE src/Sidebar/engines/rtss-overlays/
+          ls src/Sidebar/engines/rtss-overlays/overlays | wc -l
 
       - uses: actions/setup-dotnet@v4
         with:

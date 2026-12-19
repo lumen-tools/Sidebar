@@ -31,11 +31,13 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var level = !settings.OverlayOn || settings.Overlay == "off" ? 0 : int.Parse(settings.Overlay);
+        // With the RTSS overlays chosen, LT MangoHud stays hidden (RtssEngine shows the overlay instead).
+        var level = !settings.OverlayOn || settings.Overlay == "off" || settings.OverlayEngine == "rtss" ? 0 : int.Parse(settings.Overlay);
         var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}";
         if (all == _applied && IsRunning()) return;
 
         if (level > 0 && !EnsureStarted()) return;
+        if (level == 0 && !IsRunning()) { _applied = all; return; } // nothing to hide
         var wnd = FindEngineWindow();
         if (wnd == IntPtr.Zero)
         {

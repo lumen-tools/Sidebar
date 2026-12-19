@@ -36,6 +36,9 @@ Source: "..\out\Sidebar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversio
 ; The panel draws with Microsoft Edge WebView2. Windows 11 has it; elsewhere it is installed from the setup itself.
 Source: "..\out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not WebView2Installed
 
+; The font of the RTSS overlays (MangoHud look): Unispace Bold, CC0. Stays installed (other programs may use it).
+Source: "..\out\Sidebar\engines\rtss-overlays\font\Unispace Bd.otf"; DestDir: "{autofonts}"; FontInstall: "Unispace Bold (OpenType)"; Flags: onlyifdoesntexist uninsneveruninstall fontisnttruetype
+
 [Icons]
 ; Start menu entry "Open Sidebar": found by Windows search, can be pinned to Start or the taskbar. It opens the panel
 ; of the running Sidebar, or starts Sidebar and opens it (no UAC prompt when "Start with Windows" is on).

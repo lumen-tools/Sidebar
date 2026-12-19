@@ -19,6 +19,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
     private bool _startedEarly;
     private int? _globalLimit; // the limit now in the global profile (null: not set since RTSS started)
+    private string? _wantLayout;   // RTSS overlay layout the panel asks for (null: RTSS overlay off)
+    private string? _loadedLayout; // layout written into the Overlay editor's settings before RTSS started
+    private bool? _osdOn;          // EnableOSD as last set in the global profile
 
     public string Name => "fps-limit";
     public bool Active => IsOurRtssRunning();
@@ -30,7 +33,10 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         var limit = !settings.FpsLimitOn || settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
         // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
         // not when the first game appears.
+        // Known before RTSS starts, so it starts with the right overlay layout.
+        _wantLayout = settings.OverlayOn && settings.OverlayEngine == "rtss" ? RtssOverlays.LayoutFor(settings, ScreenHeight(game)) : null;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
+        ApplyOverlay(settings);
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -85,6 +91,85 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     public event Action? StatusChanged;
+
+    // ---------- the RTSS overlays (MangoHud look) ----------
+
+    /// <summary>
+    /// Overlay engine "RTSS": Sidebar's RTSS draws one of the MangoHud RTSS overlays through its Overlay editor plugin.
+    /// The OSD is switched live in the global profile. The plugin reads its layout only when RTSS starts (it has no
+    /// way to load another one while running), so a different level, size or 1% low restarts Sidebar's RTSS.
+    /// </summary>
+    private void ApplyOverlay(PanelSettings settings)
+    {
+        var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
+        if (want && _wantLayout is null) Log.Error("[overlay] RTSS overlay file missing in engines\\rtss-overlays");
+        if (!want && _osdOn != true) return; // RTSS overlay never shown: nothing to hide
+
+        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
+        {
+            Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}");
+            StopCopy();
+        }
+        if (!EnsureRunning()) return;
+        SetOsd(_wantLayout is not null);
+    }
+
+    private void SetOsd(bool on)
+    {
+        if (_osdOn == on) return;
+        try
+        {
+            _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            _hooks.SetGlobal("EnableOSD", on ? 1 : 0);
+            _osdOn = on;
+            Log.Info($"[overlay] RTSS overlay {(on ? "on: " + Path.GetFileName(_loadedLayout) : "off")}");
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be switched", ex); }
+    }
+
+    /// <summary>The height of the game's screen (or the primary screen), for the overlay's size.</summary>
+    private static int ScreenHeight(GameInfo? game)
+    {
+        var monitor = Native.MonitorFromWindow(game?.Window ?? Native.GetDesktopWindow(), Native.MONITOR_DEFAULTTONEAREST);
+        var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
+        return Native.GetMonitorInfo(monitor, ref info) ? info.rcMonitor.Bottom - info.rcMonitor.Top : 0;
+    }
+
+    /// <summary>
+    /// Written while Sidebar's RTSS is not running (RTSS reads these files when it starts and writes its Config when it
+    /// ends). The settings of the MangoHud RTSS overlays' README: benchmark mode on (needed for the 1% low), percentile
+    /// buffer "ring", percentile calculation "linear", frame time measured at frame presentation; the Overlay editor
+    /// plugin on, with the layout the panel asks for. Only Sidebar's copy is changed, never the desktop RTSS.
+    /// </summary>
+    private void PrepareOverlayConfig()
+    {
+        try
+        {
+            var profiles = Path.Combine(_copyDir, "Profiles");
+            Directory.CreateDirectory(profiles);
+            var config = Path.Combine(profiles, "Config");
+            var global = Path.Combine(profiles, "Global");
+
+            // Benchmark mode is bit 0x100 of [Shared] Flags (RTSS's template has 00000001).
+            var flagsText = Ini.Read(config, "Shared", "Flags") ?? Ini.Read(Path.Combine(_copyDir, "ProfileTemplates", "Config"), "Shared", "Flags") ?? "00000001";
+            var flags = uint.TryParse(flagsText.Trim(), System.Globalization.NumberStyles.HexNumber, null, out var f) ? f : 1u;
+            Ini.Write(config, "Shared", "Flags", (flags | 0x100).ToString("X8"));
+            Ini.Write(config, "Plugins", "OverlayEditor.dll", "1");
+
+            Ini.Write(global, "Statistics", "PercentileBuffer", "1"); // ring
+            Ini.Write(global, "Statistics", "PercentileCalc", "1");   // linear
+            Ini.Write(global, "Statistics", "FrametimeCalc", "1");    // frame presentation
+
+            if (_wantLayout is not null)
+            {
+                var editor = Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg");
+                Directory.CreateDirectory(Path.GetDirectoryName(editor)!);
+                Ini.Write(editor, "Settings", "Layout", _wantLayout);
+                _loadedLayout = _wantLayout;
+            }
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS settings for the overlays could not be written", ex); }
+    }
 
     private static readonly string[] ApiNames =
         ["?", "OpenGL", "DirectDraw", "Direct3D 8", "Direct3D 9", "Direct3D 9Ex", "Direct3D 10", "Direct3D 11", "Direct3D 12", "Direct3D 12 AFR", "Vulkan"];
@@ -212,13 +297,14 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         }
 
         // "separate-1": copies made by Sidebar 1.0.0/1.0.1 took the desktop's global profile along; they are made again.
-        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-1";
+        // "separate-2": copies made before Sidebar 1.0.9 had no Overlay editor plugin; they are completed (profiles stay).
+        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-2";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
 
         Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
         var stampText = File.Exists(stamp) ? File.ReadAllText(stamp) : "";
-        if (!stampText.EndsWith("|separate-1"))
+        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2"))
         {
             // Profiles of an earlier copy may come from the desktop RTSS: start them over (Sidebar sets its limits again).
             var oldProfiles = Path.Combine(_copyDir, "Profiles");
@@ -231,8 +317,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // The copy starts from RTSS's own templates (ProfileTemplates) and keeps its own from then on.
             if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(_copyDir, rel))) continue;
-            // RTSS's plugins (hardware monitoring, some with kernel drivers) are not needed for the FPS limit.
-            if (rel.StartsWith("Plugins" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+            // RTSS's plugins (hardware monitoring, some with kernel drivers) are not needed, except the Overlay editor,
+            // which draws the RTSS overlays (MangoHud look).
+            if (rel.StartsWith("Plugins" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && !IsOverlayEditor(rel)) continue;
             var dest = Path.Combine(_copyDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             var target = new FileInfo(dest);
@@ -253,7 +340,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var plugins = Path.Combine(_copyDir, "Plugins");
             if (Directory.Exists(plugins))
                 foreach (var f in Directory.EnumerateFiles(plugins, "*.dll", SearchOption.AllDirectories))
-                    try { File.Delete(f); } catch { }
+                    if (!IsOverlayEditor(Path.GetRelativePath(_copyDir, f))) try { File.Delete(f); } catch { }
         }
         catch { }
         // Global profile from RTSS's template, as RTSS itself does on first save.
@@ -264,6 +351,10 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         File.WriteAllText(stamp, sourceVersion);
         return true;
     }
+
+    /// <summary>The Overlay editor plugin (Plugins\Client\OverlayEditor.*), the only plugin Sidebar's RTSS keeps.</summary>
+    private static bool IsOverlayEditor(string rel) =>
+        rel.StartsWith(Path.Combine("Plugins", "Client", "OverlayEditor"), StringComparison.OrdinalIgnoreCase);
 
     // ---------- the process ----------
 
@@ -278,7 +369,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (DesktopCloser.Close(DesktopCloser.Rtss) > 0) Thread.Sleep(2000);
 
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
-        if (ours is not null) { _process = ours; StartTrayHider(ours); ResetGlobalProfile(); return true; }
+        if (ours is not null) { _process = ours; _loadedLayout = Ini.Read(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout"); StartTrayHider(ours); ResetGlobalProfile(); return true; }
 
         try { if (!EnsureCopy()) return false; }
         catch (Exception ex)
@@ -292,6 +383,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
             RemoveGameProfiles(); // a game profile would hide the global limit from that game
             _globalLimit = null;
+            _osdOn = null;
+            PrepareOverlayConfig();
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
@@ -361,7 +454,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>
-    /// Sidebar's RTSS only limits frames: its own on-screen display stays off (the overlay engine shows the numbers).
+    /// Sidebar's RTSS limits frames; its on-screen display is on only for the RTSS overlays (otherwise LT MangoHud draws).
     /// Application detection must not be off ("None"): then RTSS only hooks games with a profile of their own, and
     /// Sidebar keeps the limit in the global profile so it changes live. "Low" is RTSS's own default. The values found
     /// are logged, to tell apart a game RTSS missed at its start from a profile that keeps RTSS out.
@@ -375,7 +468,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var osd = _hooks.GetGlobal("EnableOSD");
             var limit = _hooks.GetGlobal("FramerateLimit");
             Log.Info($"[fps-limit] RTSS global profile: detection level {detection?.ToString() ?? "?"}, OSD {osd?.ToString() ?? "?"}, limit {limit?.ToString() ?? "?"}");
-            _hooks.SetGlobal("EnableOSD", 0);
+            // The OSD is on only for the RTSS overlays (LT MangoHud draws its own).
+            _hooks.SetGlobal("EnableOSD", _wantLayout is not null ? 1 : 0);
+            _osdOn = _wantLayout is not null;
             if (detection is null or < 1)
             {
                 _hooks.SetGlobal("AppDetectionLevel", 1);

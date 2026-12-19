@@ -13,6 +13,7 @@ public sealed class PanelSettings
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
+    public string OverlayEngine { get; set; } = "ltmh"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
     public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
     // Lossless Scaling engine (Frame Gen and scaling)
@@ -91,6 +92,8 @@ public sealed class PanelSettings
                 OverlayOn = value.GetBoolean(); return true;
             case "fpsLimitOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FpsLimitOn = value.GetBoolean(); return true;
+            case "overlayEngine" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "ltmh", "rtss"):
+                OverlayEngine = value.GetString()!; return true;
             case "overlayMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "games", "always"):
                 OverlayMode = value.GetString()!; return true;
             case "overlayOnePct" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
