@@ -895,15 +895,23 @@ function paintMeter(box) {
   box = box || document.getElementById("meter");
   if (!box) return;
   const cells = box.querySelector(".meter-cells");
+  // Level meters as in Virtual Surround Host: one bar per channel, -60 dB to 0 dB, the channel's name below.
   if (cells.children.length !== meter.names.length) {
-    cells.replaceChildren(...meter.names.map((n) => el("div", "meter-cell", n)));
+    cells.replaceChildren(...meter.names.map((n) => {
+      const cell = el("div", "meter-cell");
+      const bar = el("div", "meter-bar");
+      bar.append(el("div", "meter-fill"));
+      cell.append(bar, el("div", "meter-name", n));
+      return cell;
+    }));
     cells.style.gridTemplateColumns = `repeat(${Math.max(1, meter.names.length)}, 1fr)`;
   }
   meter.levels.forEach((level, i) => {
     const intensity = meterIntensity(level);
     const cell = cells.children[i];
+    if (!cell) return;
     cell.classList.toggle("lit", intensity > 0);
-    cell.style.backgroundColor = intensity > 0 ? `rgba(26, 159, 255, ${(0.25 + 0.75 * intensity).toFixed(2)})` : "";
+    cell.querySelector(".meter-fill").style.height = (intensity * 100).toFixed(1) + "%";
   });
   const s = state.settings;
   const line = box.querySelector(".meter-line");
