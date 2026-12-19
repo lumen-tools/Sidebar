@@ -173,12 +173,13 @@ internal sealed class Scaler : IDisposable
         Dispatch(shader, srv, output.Uav!, (uint)((w + group - 1) / group), (uint)((h + group - 1) / group));
     }
 
-    private void Dispatch(ID3D11ComputeShader shader, ID3D11ShaderResourceView[] srv, ID3D11UnorderedAccessView uav, uint gx, uint gy)
+    /// <summary>Samplers: s0 point and s1 linear (FSR, SGSR); NIS and LS1 read a linear sampler in s0.</summary>
+    private void Dispatch(ID3D11ComputeShader shader, ID3D11ShaderResourceView[] srv, ID3D11UnorderedAccessView uav, uint gx, uint gy, bool linearFirst = false)
     {
         _c.CSSetShader(shader);
         _c.CSSetShaderResources(0, srv);
         _c.CSSetUnorderedAccessView(0, uav);
-        _c.CSSetSamplers(0, [_point, _linear]);
+        _c.CSSetSamplers(0, linearFirst ? [_linear, _linear] : [_point, _linear]);
         _c.CSSetConstantBuffer(0, _computeCb);
         _c.Dispatch(gx, gy, 1);
         _c.CSSetUnorderedAccessView(0, null!);
@@ -210,7 +211,7 @@ internal sealed class Scaler : IDisposable
         u[18] = 0; u[19] = 0; u[20] = (uint)sw; u[21] = (uint)sh;
         u[22] = 0; u[23] = 0; u[24] = (uint)dw; u[25] = (uint)dh;
         _c.UpdateSubresource(buffer, _computeCb!);
-        Dispatch(_nis!, [src, _nisScale!, _nisUsm!], _a!.Uav!, (uint)((dw + 31) / 32), (uint)((dh + 23) / 24));
+        Dispatch(_nis!, [src, _nisScale!, _nisUsm!], _a!.Uav!, (uint)((dw + 31) / 32), (uint)((dh + 23) / 24), linearFirst: true);
     }
 
     private ID3D11ShaderResourceView CoefTexture(float[] values)

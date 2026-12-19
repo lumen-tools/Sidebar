@@ -11,11 +11,14 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 | Panel | How | Notes |
 | --- | --- | --- |
 | Overlay | Own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows), levels 0–4 | built with `engines/overlay/ltmh-embedded.patch` |
-| FPS limit | Own copy of RTSS, made from the RTSS installed on this PC | RTSS is never shipped with Sidebar |
-| Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass), CRT Vibe looks | built with `engines/shader/winglass-embedded.patch` |
+| FPS limit | Own copy of RTSS, made from the RTSS installed on this PC. Slider from 10 fps up to the monitor's refresh rate, in steps of 1 | RTSS is never shipped with Sidebar |
+| Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): source resolution (240p, 480i/p, handhelds) or manual pixel size, bilinear filtering and every parameter of the preset as a slider, changed live | built with `engines/shader/winglass-embedded.patch` |
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |
-| Surround · speakers | 5.1 or 7.1 straight to an ASIO device | replaces the VB-Audio ASIO Bridge |
-| Frame Gen | ×2, ×3, ×4, performance mode, flow scale | Sidebar's own LSFG 3.1 engine on DirectX 11 (quality and performance model). It captures the game with Windows Graphics Capture (any graphics API) and reads the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
+| Surround · speakers | 5.1 or 7.1 straight to an ASIO device, channel order per game | replaces the VB-Audio ASIO Bridge |
+| Surround · both | Channel meter (L, R, C, Lfe, Lss, Rss, Lrs, Rrs) and Side/Rear swap with a routing note, as in Decky Headphone Surround and Live Meter | sample rate and bit depth follow the cable |
+| Frame Gen | ×2, ×3, ×4 or adaptive to a target frame rate; quality or performance model; flow scale 25–100 % | Sidebar's own LSFG 3.1 engine on DirectX 11, reading the shaders from `Lossless.dll` in your Steam copy of Lossless Scaling. Lossless Scaling itself does not run. |
+| Scaling | LS1 (from your Lossless Scaling), AMD FSR 1, NVIDIA NIS, Snapdragon GSR, bicubic, sharp bilinear, bilinear, integer, nearest neighbor; sharpness; keep or stretch aspect ratio | the open scalers ship with Sidebar (`engines/scaling`, compiled by the build) |
+| Capture and output | Capture API WGC or DXGI, sync mode V-Sync or Off (tearing, for G-Sync / FreeSync), max frame latency 1–3 | a click-through window above the game, below the overlay |
 
 Settings can be global or per game (*Per-game profile* switch at the top of the panel).
 
@@ -76,5 +79,9 @@ Sidebar is licensed under the GNU General Public License v3.0 (see `LICENSE`).
 The frame generation engine is a DirectX 11 port of the LSFG 3.1 pipeline from
 [MAKO Renderer](https://github.com/eugeniosegala/MAKO) (GPL-3.0), which builds on
 [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) version 2 (GPL-3.0).
-Lossless Scaling and its shaders belong to THS; Sidebar does not include them.
+Lossless Scaling and its shaders (LSFG and LS1) belong to THS; Sidebar does not include them.
+Scaling also uses [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT),
+[NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling) (MIT) and
+[Snapdragon Game Super Resolution](https://github.com/SnapdragonStudios/snapdragon-gsr) (BSD-3-Clause); their licenses are in
+`src/Sidebar/engines/scaling/third_party`.
 You need your own copy of Lossless Scaling from Steam.
