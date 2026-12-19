@@ -36,6 +36,12 @@ public sealed class PanelWindow : Window
     private bool _slidingIn;
 
     public event Action<JsonElement>? MessageReceived;
+    /// <summary>The panel has slid fully in (heavier work such as the channel meter starts only then).</summary>
+    public event Action? SlideInFinished;
+
+    // The slide in waits until the page has drawn its new content, so the first frames do not compete with it.
+    private bool _pendingSlide;
+    private System.Windows.Threading.DispatcherTimer? _paintTimeout;
     public event Action<bool>? OpenChanged;
     public bool IsOpen => _open;
 
@@ -106,7 +112,9 @@ public sealed class PanelWindow : Window
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var msg = doc.RootElement.Clone();
-            if (msg.TryGetProperty("type", out var t) && t.GetString() == "ready") _uiReady = true;
+            var type = msg.TryGetProperty("type", out var t) ? t.GetString() : null;
+            if (type == "ready") _uiReady = true;
+            if (type == "painted") { BeginSlideIn(); return; }
             MessageReceived?.Invoke(msg);
         }
         catch (Exception ex)
@@ -161,7 +169,26 @@ public sealed class PanelWindow : Window
         TakeFocus();
         _web.Focus();
         Send(new { type = "shown" });
-        StartSlide();
+        // Slide once the page has painted (it answers "painted"), at the latest after 120 ms.
+        _pendingSlide = true;
+        _paintTimeout ??= CreatePaintTimeout();
+        _paintTimeout.Stop();
+        _paintTimeout.Start();
+    }
+
+    private System.Windows.Threading.DispatcherTimer CreatePaintTimeout()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        timer.Tick += (_, _) => BeginSlideIn();
+        return timer;
+    }
+
+    private void BeginSlideIn()
+    {
+        _paintTimeout?.Stop();
+        if (!_pendingSlide) return;
+        _pendingSlide = false;
+        if (_open) StartSlide();
     }
 
     /// <summary>
@@ -192,6 +219,8 @@ public sealed class PanelWindow : Window
         if (!_open) return;
         _open = false;
         _slidingIn = false;
+        _pendingSlide = false;
+        _paintTimeout?.Stop();
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
         StartSlide();
@@ -228,6 +257,7 @@ public sealed class PanelWindow : Window
             {
                 if (generation != _slideGeneration) return;
                 _slidingIn = false;
+                if (_open) SlideInFinished?.Invoke();
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
                 if (!_open) Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             });

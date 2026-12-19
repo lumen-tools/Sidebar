@@ -681,10 +681,10 @@ if (host) {
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
-      if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); return; }
-      page = "quick";
-      focusIndex = 0;
-      render();
+      if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
+      else { page = "quick"; focusIndex = 0; render(); }
+      // Tell the app once the new content is on screen: then it slides the panel in.
+      requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "painted" })));
     }
   });
 }
