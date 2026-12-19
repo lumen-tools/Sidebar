@@ -45,6 +45,7 @@ public sealed class EngineHost : IDisposable
             _shader,
         ];
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
+        _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>

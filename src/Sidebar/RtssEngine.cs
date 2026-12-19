@@ -48,12 +48,95 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 Log.Info($"[fps-limit] {game.Exe} has the desktop RTSS loaded ({foreign}); the limit applies after a restart of the game");
             }
             Log.Info($"[fps-limit] {game.Exe}: {(limit == 0 ? "off" : limit + " fps")}");
+            if (limit > 0 && foreign is null)
+            {
+                // Is RTSS really in the game? Checked now and once more a few seconds later (hooks can come late).
+                var exe = game.Exe;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    var report = HookReport(pid, exe);
+                    Log.Info($"[fps-limit] {exe}: {report.Text}");
+                    if (report.Hooked) return;
+                    Thread.Sleep(4000);
+                    report = HookReport(pid, exe);
+                    Log.Info($"[fps-limit] {exe} (4 s later): {report.Text}");
+                    if (!report.Hooked)
+                    {
+                        Status = "RTSS is not in this game yet: restart the game";
+                        StatusChanged?.Invoke();
+                    }
+                });
+            }
         }
         catch (Exception ex)
         {
             Status = "FPS limit could not be set";
             Log.Error("RTSS profile could not be changed", ex);
         }
+    }
+
+    public event Action? StatusChanged;
+
+    private static readonly string[] ApiNames =
+        ["?", "OpenGL", "DirectDraw", "Direct3D 8", "Direct3D 9", "Direct3D 9Ex", "Direct3D 10", "Direct3D 11", "Direct3D 12", "Direct3D 12 AFR", "Vulkan"];
+
+    /// <summary>Whether RTSS's hooks are in the game: its modules and its entry in RTSS's shared memory (with the graphics API).</summary>
+    private (bool Hooked, string Text) HookReport(uint pid, string exe)
+    {
+        var modules = RtssModules(pid);
+        string shared;
+        var inShared = false;
+        try
+        {
+            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+            var signature = view.ReadUInt32(0);
+            var entrySize = view.ReadUInt32(8);
+            var arrOffset = view.ReadUInt32(12);
+            var arrSize = view.ReadUInt32(16);
+            shared = signature == 0x52545353 ? "not in RTSS's list" : "RTSS's list not ready";
+            for (uint i = 0; signature == 0x52545353 && i < arrSize; i++)
+            {
+                long at = arrOffset + i * (long)entrySize;
+                if (view.ReadUInt32(at) != pid) continue;
+                var flags = view.ReadUInt32(at + 4 + 260);
+                var api = (int)(flags & 0xFFFF);
+                shared = $"in RTSS's list, {(api < ApiNames.Length ? ApiNames[api] : "API " + api)}";
+                inShared = true;
+                break;
+            }
+        }
+        catch (FileNotFoundException) { shared = "RTSS's list does not exist (RTSS not running?)"; }
+        catch (Exception ex) { shared = "RTSS's list unreadable: " + ex.Message; }
+        var mods = modules.Count == 0 ? "no RTSS hooks loaded" : "hooks: " + string.Join(", ", modules.Select(m => m.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase) ? "Sidebar's " + Path.GetFileName(m) : m));
+        return (inShared || modules.Any(m => m.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase)), $"pid {pid}, {mods}; {shared}");
+    }
+
+    /// <summary>The paths of all RTSS hook DLLs loaded in a process.</summary>
+    private static List<string> RtssModules(uint pid)
+    {
+        var found = new List<string>();
+        if (pid == 0) return found;
+        var h = OpenProcess(0x0400 | 0x0010 /* QUERY_INFORMATION | VM_READ */, false, pid);
+        if (h == IntPtr.Zero) return found;
+        try
+        {
+            var modules = new IntPtr[2048];
+            if (!EnumProcessModulesEx(h, modules, modules.Length * IntPtr.Size, out var needed, 0x03 /* LIST_MODULES_ALL */)) return found;
+            var count = Math.Min(modules.Length, needed / IntPtr.Size);
+            var name = new System.Text.StringBuilder(1024);
+            for (var i = 0; i < count; i++)
+            {
+                name.Clear();
+                if (GetModuleFileNameExW(h, modules[i], name, name.Capacity) == 0) continue;
+                var file = Path.GetFileName(name.ToString());
+                if (file.StartsWith("RTSSHooks", StringComparison.OrdinalIgnoreCase) || file.StartsWith("RTSSVkLayer", StringComparison.OrdinalIgnoreCase))
+                    found.Add(name.ToString());
+            }
+        }
+        catch { }
+        finally { CloseHandle(h); }
+        return found;
     }
 
     /// <summary>The path of an RTSS hook DLL in the game that is not Sidebar's copy, or null.</summary>

@@ -18,6 +18,7 @@ public sealed class GameTracker : IDisposable
         "XboxGameBarWidgets.exe", "ApplicationFrameHost.exe", "Sidebar.exe", "msedgewebview2.exe",
         // Sidebar's own engines
         "WinGlass.exe", "LTMangoHudWindows.exe", "RTSS.exe", "EncoderServer.exe", "EncoderServer64.exe",
+        "RTSSHooksLoader.exe", "RTSSHooksLoader64.exe",
     };
 
     private readonly Native.WinEventDelegate _callback; // kept in a field so the GC never collects it
