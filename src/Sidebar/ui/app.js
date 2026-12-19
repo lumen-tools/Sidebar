@@ -250,7 +250,7 @@ function settingsRows() {
 function setupRows() {
   const rows = [
     { heading: "Setup" },
-    { kind: "note", text: "Sidebar brings its own engines. Two programs come from their official sites; Sidebar finds them by itself and uses its own copies, so your desktop versions stay as they are." },
+    { kind: "note", text: "Sidebar brings its own engines. RTSS, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
   ];
   for (const c of components) {
     if (c.action) {
@@ -925,8 +925,9 @@ if (host) {
       shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [] };
       if (page === "shader") render();
     } else if (msg.type === "components") {
+      const before = JSON.stringify(components);
       components = Array.isArray(msg.items) ? msg.items : [];
-      if (page === "setup") render();
+      if (page === "setup" && JSON.stringify(components) !== before) render();
     } else if (msg.type === "eqResults") {
       eqResults = Array.isArray(msg.items) ? msg.items : [];
       eqStatus = msg.error || (eqResults.length ? `${eqResults.length} headphones` : "Nothing found");
@@ -1030,3 +1031,7 @@ function updateMeter(msg) {
   };
   paintMeter();
 }
+
+// The setup page waits for what is being installed (HiFi-Cable's setup, Lossless Scaling in Steam): it asks again every
+// 3 seconds while it is open, so a missing program turns into a tick as soon as it is there.
+setInterval(() => { if (page === "setup") send({ type: "components" }); }, 3000);
