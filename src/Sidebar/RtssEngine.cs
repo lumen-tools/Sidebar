@@ -11,7 +11,7 @@ namespace Sidebar;
 /// The desktop RTSS keeps its settings. Only one RTSS can run at a time, so Sidebar leaves a running desktop
 /// RTSS alone and reports it instead of starting its copy.
 /// </summary>
-internal sealed class RtssEngine : IEngine, IDisposable
+internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "rtss");
     private Process? _process;
@@ -19,6 +19,8 @@ internal sealed class RtssEngine : IEngine, IDisposable
     private readonly Dictionary<string, int> _applied = new(StringComparer.OrdinalIgnoreCase);
 
     public string Name => "fps-limit";
+    public bool Active => IsOurRtssRunning();
+    public string[] DesktopNames { get; } = [DesktopCloser.Rtss];
     public string Status { get; private set; } = "";
 
     public void Apply(GameInfo? game, PanelSettings settings)
@@ -175,13 +177,8 @@ internal sealed class RtssEngine : IEngine, IDisposable
     {
         if (IsOurRtssRunning()) return true;
 
-        var desktop = Process.GetProcessesByName("RTSS").FirstOrDefault(p => !IsOurs(p));
-        if (desktop is not null)
-        {
-            Status = "Desktop RTSS is running. Close it to use the FPS limit here.";
-            Log.Error("A desktop RTSS is running; Sidebar's copy is not started");
-            return false;
-        }
+        // Never two RTSS side by side: the desktop RTSS is closed while Sidebar's copy works.
+        DesktopCloser.Close(DesktopCloser.Rtss);
 
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
         if (ours is not null) { _process = ours; return true; }
@@ -204,7 +201,6 @@ internal sealed class RtssEngine : IEngine, IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
             Log.Info("[fps-limit] RTSS copy started");
-            _guard ??= new System.Threading.Timer(_ => GuardAgainstDesktop(), null, 1000, 1000);
             ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(10)));
             ResetGlobalProfile();
             return true;
@@ -214,30 +210,6 @@ internal sealed class RtssEngine : IEngine, IDisposable
             Status = "RTSS could not start";
             Log.Error("RTSS copy could not start", ex);
             return false;
-        }
-    }
-
-    private System.Threading.Timer? _guard;
-    private readonly object _guardLock = new();
-
-    /// <summary>
-    /// If the desktop RTSS is started while Sidebar's copy runs, Sidebar's copy steps aside at once:
-    /// it ends, the desktop RTSS gets its entries back, and the two never hook games side by side.
-    /// </summary>
-    private void GuardAgainstDesktop()
-    {
-        lock (_guardLock)
-        {
-            if (!IsOurRtssRunning()) return;
-            Process? desktop;
-            try { desktop = Process.GetProcessesByName("RTSS").FirstOrDefault(p => !IsOurs(p)); }
-            catch { return; }
-            if (desktop is null) return;
-
-            Log.Info("[fps-limit] the desktop RTSS was started; Sidebar's RTSS steps aside");
-            StopCopy();
-            _applied.Clear();
-            Status = "Desktop RTSS is running. Close it to use the FPS limit here.";
         }
     }
 
@@ -281,8 +253,7 @@ internal sealed class RtssEngine : IEngine, IDisposable
 
     public void Dispose()
     {
-        _guard?.Dispose();
-        lock (_guardLock) StopCopy();
+        StopCopy();
     }
 
     /// <summary>At Sidebar's start: puts the desktop RTSS's entries back if Sidebar's RTSS did not end cleanly last time.</summary>

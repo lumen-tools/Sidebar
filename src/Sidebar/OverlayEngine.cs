@@ -9,7 +9,7 @@ namespace Sidebar;
 /// and it never touches a desktop installation of LT MangoHud Windows. Levels are set by posting the same
 /// menu commands its tray menu uses.
 /// </summary>
-internal sealed class OverlayEngine : IEngine, IDisposable
+internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     private const string WindowClass = "SidebarOverlayEngine";
     private const uint WM_COMMAND = 0x0111, WM_APP_EXIT = 0x8000 + 2;
@@ -26,6 +26,8 @@ internal sealed class OverlayEngine : IEngine, IDisposable
     private string? _applied;
 
     public string Name => "overlay";
+    public bool Active => _process is { HasExited: false };
+    public string[] DesktopNames { get; } = [DesktopCloser.MangoHud];
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
@@ -82,6 +84,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable
         try
         {
             Directory.CreateDirectory(_dataDir);
+            DesktopCloser.Close(DesktopCloser.MangoHud);
             _process = Process.Start(new ProcessStartInfo(_exe, $"--embedded \"{_dataDir}\"")
             {
                 UseShellExecute = false,

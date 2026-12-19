@@ -13,7 +13,7 @@ namespace Sidebar;
 /// (HeSuVi impulse responses, the rooms of the Headphone Surround plugin) or sends the channels unchanged to a
 /// 5.1 or 7.1 speaker system through ASIO. Only one of the two runs at a time. The real devices are never changed.
 /// </summary>
-internal sealed class SurroundEngine : IEngine, IDisposable
+internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     private const float MixGain = 0.354f;   // as in the Headphone Surround plugin
     private const double LfeCutoff = 120;
@@ -87,6 +87,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     private readonly Dictionary<string, Hrir> _hrirCache = new();
 
     public string Name => "surround";
+    public bool Active => _output is not null;
+    public string[] DesktopNames { get; } =
+        [DesktopCloser.AsioBridge, DesktopCloser.VirtualSurroundHost, DesktopCloser.LiveMeter];
+
+    private void CloseDesktop()
+    {
+        foreach (var name in DesktopNames) DesktopCloser.Close(name);
+    }
     /// <summary>
     /// The output check (as in Virtual Surround Host): the current Windows output, and what is wrong with it.
     /// Surround on: games must play to Hi-Fi Cable Input with the right number of channels.
@@ -351,6 +359,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
     private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room, bool swap)
     {
+        CloseDesktop();
         MMDevice? phones = null;
         if (_config.HeadphonesDeviceId is { } id)
             try { phones = enumerator.GetDevice(id); } catch { }
@@ -444,6 +453,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
     private void StartSpeakers(MMDevice cableIn, int channels, bool straight, bool swap)
     {
+        CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var drivers = AsioOut.GetDriverNames();
         var driver = _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
         if (driver is null)

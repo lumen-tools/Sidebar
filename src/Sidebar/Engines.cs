@@ -72,6 +72,25 @@ public sealed class EngineHost : IDisposable
 
     public event Action? StatusChanged;
 
+    // While one of Sidebar's own copies works, a desktop version started later is closed again (after AppCloser).
+    private System.Threading.Timer? _closer;
+    private int _closing;
+
+    private void GuardDesktopVersions()
+    {
+        if (Interlocked.Exchange(ref _closing, 1) == 1) return; // the previous round is still closing something
+        try
+        {
+            foreach (var engine in _engines.OfType<IDesktopCounterpart>())
+            {
+                if (_stopping || !engine.Active) continue;
+                foreach (var name in engine.DesktopNames) DesktopCloser.Close(name);
+            }
+        }
+        catch (Exception ex) { Log.Error("[closer] check failed", ex); }
+        finally { Volatile.Write(ref _closing, 0); }
+    }
+
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         lock (_gate) _pending = (game, settings.Clone());
@@ -79,6 +98,7 @@ public sealed class EngineHost : IDisposable
         {
             _worker = new Thread(Work) { IsBackground = true, Name = "Sidebar.Engines" };
             _worker.Start();
+            _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 2000, 2000);
         }
         _wake.Set();
     }
@@ -105,6 +125,7 @@ public sealed class EngineHost : IDisposable
     public void Dispose()
     {
         _stopping = true;
+        _closer?.Dispose();
         _wake.Set();
         _worker?.Join(3000);
         _overlay.Dispose();

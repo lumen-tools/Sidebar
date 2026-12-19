@@ -58,6 +58,20 @@ Newer versions work too; only the beginning of the names matters (`RTSSSetup`, `
 Subfolders are searched as well. The Microsoft Edge WebView2 Runtime (for the panel) is inside the setup itself and is
 installed only where it is missing (Windows 11 has it).
 
+## Desktop versions
+
+Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame generation and surround. While one of them is working, Sidebar closes the desktop version of that program, like [AppCloser](https://github.com/lumen-tools/AppCloser) (asked to close first, ended after 3 seconds). Programs are found by process name, wherever they are installed:
+
+| While this is on in Sidebar | Closed on the desktop |
+|---|---|
+| FPS limit | `RTSS.exe` |
+| Overlay | `LTMangoHudWindows.exe` |
+| Frame Gen or scaling | `LosslessScaling.exe` |
+| Shader | `WinGlass.exe` |
+| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Live.Meter.exe` |
+
+When everything is off in Sidebar, the desktop versions can be used as usual.
+
 ## Xbox mode (full screen experience)
 
 - **Opening the panel:** in Xbox mode Windows keeps the Xbox button for Game Bar. Use **View + Y** there (the default

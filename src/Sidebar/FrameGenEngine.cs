@@ -8,12 +8,14 @@ namespace Sidebar;
 /// front (Sidebar.exe --framegen) and ends it when frame generation goes off or another game comes to the front.
 /// Lossless Scaling itself never runs; only its Lossless.dll is read.
 /// </summary>
-internal sealed class FrameGenEngine : IEngine, IDisposable
+internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     private Process? _process;
     private string? _running;
 
     public string Name => "frame-gen";
+    public bool Active => _process is { HasExited: false };
+    public string[] DesktopNames { get; } = [DesktopCloser.LosslessScaling];
     public string Status { get; private set; } = "";
 
     public void Apply(GameInfo? game, PanelSettings settings)
@@ -83,6 +85,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
         try
         {
+            DesktopCloser.Close(DesktopCloser.LosslessScaling); // Lossless Scaling would capture the same game
             var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Sidebar.exe");
             var psi = new ProcessStartInfo(exe)
             {

@@ -16,7 +16,7 @@ public sealed record ShaderParam(string Name, string Description, double Min, do
 /// the game window and starts WinGlass with it. Parameters change live; pixel size and filter reload the profile,
 /// as in Decky Glass.
 /// </summary>
-internal sealed class ShaderEngine : IEngine, IDisposable
+internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     private sealed record PresetInfo(string Category, string Name, int[] Passes, Dictionary<string, double> Overrides);
 
@@ -111,6 +111,8 @@ internal sealed class ShaderEngine : IEngine, IDisposable
     private Dictionary<string, double> _sentParams = [];
 
     public string Name => "shader";
+    public bool Active => _process is { HasExited: false };
+    public string[] DesktopNames { get; } = [DesktopCloser.WinGlass];
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
@@ -135,6 +137,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable
         {
             var profile = WriteProfile(game!, settings, out var look);
             if (profile is null) return;
+            DesktopCloser.Close(DesktopCloser.WinGlass);
             _process = Process.Start(new ProcessStartInfo(_exe)
             {
                 UseShellExecute = false,
