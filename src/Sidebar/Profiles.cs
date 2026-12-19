@@ -13,7 +13,7 @@ public sealed class PanelSettings
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
-    public string OverlayEngine { get; set; } = "ltmh"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
+    public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
     public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
     // Lossless Scaling engine (Frame Gen and scaling)
@@ -35,7 +35,7 @@ public sealed class PanelSettings
     public bool ScaleResize { get; set; }               // custom mode: resize the game window before scaling
     public bool FgHdr { get; set; }                     // HDR support
     public bool FgGsync { get; set; }                   // G-Sync / FreeSync support
-    public bool FgDrawFps { get; set; }                 // frame-rate counter at the top left
+    public bool FgDrawFps { get; set; } = true;         // frame-rate counter at the top right
     public string FgGpu { get; set; } = "";             // preferred GPU by name, "" = default
     public string FgDisplay { get; set; } = "";         // output display (\\.\DISPLAYn), "" = the game's monitor
     public bool FgMultiDisplay { get; set; }            // keep showing while another window is in front

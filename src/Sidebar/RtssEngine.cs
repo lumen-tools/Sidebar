@@ -40,7 +40,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game));
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
-        if ((Status.StartsWith("Restart the game to see") || Status.StartsWith("RTSS overlay:")) && (game is null || game.Window != _noteWindow)) { Status = ""; StatusChanged?.Invoke(); }
+        if ((Status.StartsWith("Restart the game to see") || Status.StartsWith("RTSS overlay:") || Status.StartsWith("The new RTSS overlay")) &&
+            (game is null || game.Window != _noteWindow || (Status.StartsWith("The new RTSS overlay") && _wantLayout == _loadedLayout)))
+        { Status = ""; StatusChanged?.Invoke(); }
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
@@ -123,16 +125,21 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (want && _wantLayout is null) Log.Error("[overlay] RTSS overlay file missing in engines\\rtss-overlays");
         if (!IsOurRtssRunning() && !_wantOsd) return;
 
-        // Another layout needs a restart of Sidebar's RTSS. While the RTSS overlay is not used, that waits until no game
-        // runs (a restart can take RTSS out of a running game); while it is used, it happens now and the panel says that
-        // a running game needs a restart to show the new overlay.
-        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning() && (_wantOsd || game is null))
+        // Another layout needs a restart of Sidebar's RTSS. That waits until no game runs: restarting RTSS under a running
+        // game left the overlay drawn in the wrong place (a bar in the middle of the picture) until the game restarted.
+        // Meanwhile the running game keeps the overlay it has, and the panel says the new one comes with the next start.
+        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
         {
-            Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}");
-            StopCopy();
-            if (game is not null)
+            // A game that has just started (as in the log: restarted right after the game appeared) still gets it now.
+            if (game is null || JustStarted(game))
             {
-                Status = "Restart the game to see the new RTSS overlay";
+                Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}");
+                StopCopy();
+            }
+            else if (_wantOsd && Status == "")
+            {
+                Log.Info($"[overlay] new layout {Path.GetFileName(_wantLayout)} waits until {game.Exe} has ended");
+                Status = "The new RTSS overlay comes when the game is started again";
                 _noteWindow = game.Window;
                 StatusChanged?.Invoke();
             }
@@ -243,6 +250,18 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         catch { }
         finally { CloseHandle(h); }
         return false;
+    }
+
+    /// <summary>The game's process started less than 10 seconds ago (before it draws, RTSS can still be swapped).</summary>
+    private static bool JustStarted(GameInfo game)
+    {
+        try
+        {
+            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            using var p = Process.GetProcessById((int)pid);
+            return DateTime.Now - p.StartTime < TimeSpan.FromSeconds(10);
+        }
+        catch { return false; }
     }
 
     private void SetOsd(bool on)
