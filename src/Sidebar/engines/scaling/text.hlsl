@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sidebar: "Draw FPS" as in Lossless Scaling, a small counter at the top left of the output (5x7 pixel font).
+// Sidebar: "Draw FPS" as in Lossless Scaling, a small, quiet counter at the top right of the output (5x7 pixel font):
+// white on a darkened, see-through background.
 cbuffer Text : register(b0)
 {
     uint4 Chars[4];   // up to 16 characters, one per uint: index into the font
@@ -17,5 +18,5 @@ float4 ps_text(V i) : SV_Target
     int gx = (int)floor(frac(cell.x) * 7.0) - 1;
     int gy = (int)floor(cell.y * 9.0) - 1;
     bool on = gx >= 0 && gx < 5 && gy >= 0 && gy < 7 && ((Font[min(ch, 15u) * 7 + gy] >> gx) & 1u) != 0;
-    return on ? float4(1.0, 0.92, 0.35, 1.0) : float4(0.0, 0.0, 0.0, 0.55);
+    return on ? float4(1.0, 1.0, 1.0, 0.95) : float4(0.0, 0.0, 0.0, 0.4);
 }

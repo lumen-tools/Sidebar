@@ -52,18 +52,25 @@ internal sealed class Painter : IDisposable
     }
 
     /// <summary>"Draw FPS": real and shown frame rate at the top left, e.g. "60/120 FPS".</summary>
-    public void Fps(ID3D11RenderTargetView target, int outputHeight, double real, double shown)
+    /// <summary>
+    /// Draw FPS: top right (top left is where overlays sit), a little below the edge, small: white on a darkened,
+    /// see-through background with a character of room on both sides.
+    /// </summary>
+    public void Fps(ID3D11RenderTargetView target, int outputWidth, int outputHeight, double real, double shown)
     {
         const string glyphs = "0123456789 /.FPS";
-        var text = shown > real + 0.5 ? $"{Math.Round(real)}/{Math.Round(shown)} FPS" : $"{Math.Round(real)} FPS";
+        var text = shown > real + 0.5 ? $" {Math.Round(real)}/{Math.Round(shown)} FPS " : $" {Math.Round(real)} FPS ";
         text = text.Length > 16 ? text[..16] : text;
         var data = new uint[20];
         for (var i = 0; i < text.Length; i++) data[i] = (uint)Math.Max(0, glyphs.IndexOf(text[i]));
         var box = MemoryMarshal.Cast<uint, float>(data.AsSpan(16, 4));
         box[0] = text.Length;
-        var scale = Math.Max(2, outputHeight / 360);
+        var scale = Math.Max(1, (int)Math.Round(outputHeight / 720.0)); // 2 on 1440p / 1600p screens, 3 on 4K
         _c.UpdateSubresource(data, _cb);
-        Draw(target, _text, null, 8 * scale / 2, 8 * scale / 2, text.Length * 7 * scale, 9 * scale);
+        var w = text.Length * 7 * scale;
+        var h = 9 * scale;
+        var margin = Math.Max(8, outputHeight / 50);
+        Draw(target, _text, null, outputWidth - w - margin, outputHeight / 18, w, h);
     }
 
     private void Draw(ID3D11RenderTargetView target, ID3D11PixelShader ps, ID3D11ShaderResourceView? srv, int x, int y, int w, int h)

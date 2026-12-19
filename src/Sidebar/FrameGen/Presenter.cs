@@ -275,7 +275,7 @@ internal sealed class Presenter : IDisposable
 
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
-        if (_o.DrawFps && fps is { } f2) _painter.Fps(_rtv, Height, f2.Real, f2.Shown);
+        if (_o.DrawFps && fps is { } f2) _painter.Fps(_rtv, Width, Height, f2.Real, f2.Shown);
         _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
     }
 
