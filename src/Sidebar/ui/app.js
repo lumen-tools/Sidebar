@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", fgPerformance: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", fgPerformance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -47,8 +47,13 @@ function quickRows() {
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
         ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "") },
+    ...(s.surround ? [{ kind: "meter" }] : []),
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
+    ...(s.surroundMode !== "speakers51"
+      ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear,
+          sub: s.swapSideRear ? "Side/Rear swapped · for games that mix up the surround pairs" : "Standard channel routing" }]
+      : []),
     ...(s.surroundMode === "speakers71"
       ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder,
           options: [["standard", "1 2 3 4 7 8 5 6"], ["straight", "1 2 3 4 5 6 7 8"]] }]
@@ -176,6 +181,7 @@ function render() {
   for (const row of rowsFor(page)) {
     if (row.heading) { container.append(el("div", "heading", row.heading)); continue; }
     if (row.kind === "note") { container.append(el("p", "note", row.text)); continue; }
+    if (row.kind === "meter") { container.append(meterView()); continue; }
 
     const r = el("div", "row" + (row.disabled ? " disabled" : ""));
     const left = el("div");
@@ -321,6 +327,8 @@ if (host) {
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
+    } else if (msg.type === "meter") {
+      updateMeter(msg);
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
@@ -334,3 +342,58 @@ if (host) {
 
 render();
 send({ type: "ready" });
+
+// ---------- Channel meter (as in Decky Headphone Surround and Live Meter) ----------
+// The channels as they arrive from the game, before Sidebar's routing: L, R, C, Lfe, Lss, Rss, Lrs, Rrs
+// (Ls, Rs for 5.1). Blue from -60 dB to 0 dB, with a calm release.
+let meter = { names: [], levels: [] };
+const METER_FLOOR_DB = -60;
+const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
+
+function meterIntensity(level) {
+  if (!level || level <= 0) return 0;
+  const db = 20 * Math.log10(level);
+  return Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
+}
+
+function meterView() {
+  const box = el("div", "meter");
+  box.id = "meter";
+  const cells = el("div", "meter-cells");
+  box.append(cells, el("div", "meter-line"));
+  paintMeter(box);
+  return box;
+}
+
+function paintMeter(box) {
+  box = box || document.getElementById("meter");
+  if (!box) return;
+  const cells = box.querySelector(".meter-cells");
+  if (cells.children.length !== meter.names.length) {
+    cells.replaceChildren(...meter.names.map((n) => el("div", "meter-cell", n)));
+    cells.style.gridTemplateColumns = `repeat(${Math.max(1, meter.names.length)}, 1fr)`;
+  }
+  meter.levels.forEach((level, i) => {
+    const intensity = meterIntensity(level);
+    const cell = cells.children[i];
+    cell.classList.toggle("lit", intensity > 0);
+    cell.style.backgroundColor = intensity > 0 ? `rgba(26, 159, 255, ${(0.25 + 0.75 * intensity).toFixed(2)})` : "";
+  });
+  const s = state.settings;
+  const line = box.querySelector(".meter-line");
+  line.textContent = !meter.names.length ? "Waiting for audio…"
+    : meter.names.length >= 8 ? (s.swapSideRear ? "Side/Rear swapped" : "Standard channel routing")
+    : meter.names.length === 6 ? "5.1" : "";
+  line.classList.toggle("swapped", meter.names.length >= 8 && !!s.swapSideRear);
+}
+
+function updateMeter(msg) {
+  const names = Array.isArray(msg.names) ? msg.names : [];
+  const levels = Array.isArray(msg.levels) ? msg.levels : [];
+  const same = names.join() === meter.names.join();
+  meter = {
+    names,
+    levels: levels.map((l, i) => Math.max(l, same ? (meter.levels[i] || 0) * METER_RELEASE : 0)),
+  };
+  paintMeter();
+}

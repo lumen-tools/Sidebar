@@ -47,6 +47,8 @@ public sealed class EngineHost : IDisposable
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
+    public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
+
     public Dictionary<string, string> Status() => new()
     {
         ["fpsLimit"] = _fps.Status,

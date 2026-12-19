@@ -34,6 +34,54 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     private string? _running;           // "headphones|room" or "speakers71" etc.
     private string? _cableOutId;
     private WasapiCapture? _capture;
+
+    // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
+    private readonly object _meterLock = new();
+    private readonly float[] _peaks = new float[8];
+    private int _meterChannels;
+
+    private void NotePeaks(ReadOnlySpan<float> samples, int frames, int channels)
+    {
+        var n = Math.Min(channels, 8);
+        Span<float> local = stackalloc float[8];
+        for (var f = 0; f < frames; f++)
+            for (var c = 0; c < n; c++)
+            {
+                var v = Math.Abs(samples[f * channels + c]);
+                if (v > local[c]) local[c] = v;
+            }
+        lock (_meterLock)
+            for (var c = 0; c < n; c++) if (local[c] > _peaks[c]) _peaks[c] = local[c];
+    }
+
+    /// <summary>
+    /// The channel meter for the panel, like Decky Headphone Surround and Live Meter: names in the order
+    /// L, R, C, Lfe, Lss, Rss, Lrs, Rrs (Ls, Rs for 5.1) and each channel's peak since the last call. Null while surround is off.
+    /// </summary>
+    public (string[] Names, float[] Levels)? TakeMeter()
+    {
+        int channels; var peaks = new float[8];
+        lock (_meterLock)
+        {
+            channels = _meterChannels;
+            Array.Copy(_peaks, peaks, 8);
+            Array.Clear(_peaks);
+        }
+        if (channels == 0) return null;
+        (int Index, string Name)[] order = channels switch
+        {
+            >= 8 => [(0, "L"), (1, "R"), (2, "C"), (3, "Lfe"), (6, "Lss"), (7, "Rss"), (4, "Lrs"), (5, "Rrs")],
+            6 => [(0, "L"), (1, "R"), (2, "C"), (3, "Lfe"), (4, "Ls"), (5, "Rs")],
+            2 => [(0, "L"), (1, "R")],
+            _ => Enumerable.Range(0, Math.Min(channels, 8)).Select(i => (i, (i + 1).ToString())).ToArray(),
+        };
+        return (order.Select(o => o.Name).ToArray(), order.Select(o => Math.Min(1f, peaks[o.Index])).ToArray());
+    }
+
+    private void StartMeter(int channels)
+    {
+        lock (_meterLock) { _meterChannels = channels; Array.Clear(_peaks); }
+    }
     private IWavePlayer? _output;
     private DriftBuffer? _buffer;
     private readonly Dictionary<string, Hrir> _hrirCache = new();
@@ -113,6 +161,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
             : settings.SurroundMode == "speakers71" ? "speakers71|" + settings.SpeakerOrder
             : settings.SurroundMode;
+        // Side/Rear swap (7.1 only: 5.1 has one pair of surround channels).
+        if (want is not null && settings.SwapSideRear && settings.SurroundMode != "speakers51") want += "|swap";
         if (want == _running) return;
         _audio.Invoke(() => Switch(want, game is not null));
     }
@@ -152,7 +202,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
             // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.
             var channels = want == "speakers51" ? 6 : 8;
-            var straight = want.EndsWith("|straight");
+            var swap = want.EndsWith("|swap");
+            var plain = swap ? want[..^"|swap".Length] : want;
+            var straight = plain.EndsWith("|straight");
             var mix = cableOut.AudioClient.MixFormat;
             var notice = "";
             if (mix.Channels != channels)
@@ -166,8 +218,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             SaveConfig();
 
             Status = "";
-            if (want.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, want["headphones|".Length..]);
-            else StartSpeakers(cableIn, channels, straight);
+            if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, plain["headphones|".Length..], swap);
+            else StartSpeakers(cableIn, channels, straight, swap);
 
             _running = want;
             if (Status == "") Status = notice;
@@ -197,7 +249,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     private static MMDevice? Find(MMDeviceEnumerator e, DataFlow flow, string name) =>
         e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(name, StringComparison.OrdinalIgnoreCase));
 
-    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room)
+    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cableIn, string room, bool swap)
     {
         MMDevice? phones = null;
         if (_config.HeadphonesDeviceId is { } id)
@@ -239,7 +291,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         var B = BinauralConvolver.Block;
 
         // Windows channel order of the cable: FL FR FC LFE BL BR SL SR (6 channels: FL FR FC LFE SL SR).
-        int[] speakerChannel = inChannels >= 8 ? [0, 1, 2, 4, 5, 6, 7] : [0, 1, 2, -1, -1, 4, 5];
+        // Virtual speakers: FL FR FC BL BR SL SR. With the Side/Rear swap, the rear speakers play the side channels and back.
+        int[] speakerChannel = inChannels < 8 ? [0, 1, 2, -1, -1, 4, 5] : swap ? [0, 1, 2, 6, 7, 4, 5] : [0, 1, 2, 4, 5, 6, 7];
         var lfeChannel = inChannels >= 4 ? 3 : -1;
         var blocks = new float[7][];
         for (var s = 0; s < 7; s++) blocks[s] = new float[B];
@@ -253,6 +306,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         {
             var frames = e.BytesRecorded / (4 * inChannels);
             var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            NotePeaks(samples, frames, inChannels);
             for (var f = 0; f < frames; f++)
             {
                 for (var s = 0; s < 7; s++)
@@ -279,6 +333,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
         var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, 20);
         output.Init(new BufferProvider(buffer, outRate));
+        StartMeter(inChannels);
         capture.StartRecording();
         output.Play();
         _capture = capture;
@@ -287,7 +342,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         Detail = phones.FriendlyName;
     }
 
-    private void StartSpeakers(MMDevice cableIn, int channels, bool straight)
+    private void StartSpeakers(MMDevice cableIn, int channels, bool straight, bool swap)
     {
         var drivers = AsioOut.GetDriverNames();
         var driver = _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
@@ -315,17 +370,21 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
         var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
+        // Side/Rear swap: cable channels 5/6 (rear) and 7/8 (side) trade places before the channel order is applied.
+        var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
+        if (swap && inChannels >= 8) (source[4], source[5], source[6], source[7]) = (6, 7, 4, 5);
 
         capture.DataAvailable += (_, e) =>
         {
             var frames = e.BytesRecorded / (4 * inChannels);
             var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
+            NotePeaks(samples, frames, inChannels);
             var block = new float[frames * outChannels];
             for (var f = 0; f < frames; f++)
             {
                 Array.Clear(frame);
                 for (var c = 0; c < Math.Min(inChannels, map.Length); c++)
-                    if (map[c] < outChannels) frame[map[c]] = samples[f * inChannels + c];
+                    if (map[c] < outChannels) frame[map[c]] = samples[f * inChannels + source[c]];
                 Array.Copy(frame, 0, block, f * outChannels, outChannels);
             }
             buffer.Write(block, frames);
@@ -340,6 +399,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz, the rate of Hi-Fi Cable. Set both to the same rate.";
             return;
         }
+        StartMeter(inChannels);
         capture.StartRecording();
         asio.Play();
         _capture = capture;
@@ -369,6 +429,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
     private void StopStreams()
     {
+        StartMeter(0);
         try { _capture?.StopRecording(); } catch { }
         try { _output?.Stop(); } catch { }
         try { _capture?.Dispose(); } catch { }

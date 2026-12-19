@@ -11,6 +11,7 @@ public sealed class PanelSettings
     public string FpsLimit { get; set; } = "off";       // off, 30, 40, 60
     public string FrameGen { get; set; } = "off";       // off, x2, x3, x4
     public string FlowScale { get; set; } = "100";      // 100, 75, 50 (% of the resolution used for motion)
+    public bool SwapSideRear { get; set; }              // surround: side and rear channels trade places (7.1)
     public bool FgPerformance { get; set; }             // LSFG performance mode (lighter on the GPU)
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
@@ -32,6 +33,8 @@ public sealed class PanelSettings
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4"):
                 FrameGen = value.GetString()!; return true;
+            case "swapSideRear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                SwapSideRear = value.GetBoolean(); return true;
             case "fgPerformance" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FgPerformance = value.GetBoolean(); return true;
             case "flowScale" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "100", "75", "50"):

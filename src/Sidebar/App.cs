@@ -35,6 +35,7 @@ public sealed class App : Application
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
+    private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private bool _autostartOn;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -86,7 +87,17 @@ public sealed class App : Application
         _hotkey.Pressed += TogglePanel;
 
         _controller = new ControllerService();
-        _panel.OpenChanged += open => _controller.PanelOpen = open;
+        _panel.OpenChanged += open =>
+        {
+            _controller.PanelOpen = open;
+            // Channel meter: only measured for the panel while it is open (20 times a second).
+            if (open) _meterTimer.Start(); else _meterTimer.Stop();
+        };
+        _meterTimer.Tick += (_, _) =>
+        {
+            var meter = _engines.Meter();
+            _panel?.Send(new { type = "meter", names = meter?.Names, levels = meter?.Levels });
+        };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
