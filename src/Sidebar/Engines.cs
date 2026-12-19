@@ -51,6 +51,7 @@ public sealed class EngineHost : IDisposable
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
     public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
+    public void ResetSettings() => _surround.ResetConfig();
     public string? SurroundChainProblem() => _surround.ChainProblem();
     public void FixSurroundChain() => _surround.FixChain();
     public void FixOutput(Action? done = null) => _surround.FixOutput(done);

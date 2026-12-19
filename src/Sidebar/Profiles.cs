@@ -353,6 +353,15 @@ public sealed class ProfileStore
         }
     }
 
+    /// <summary>"Reset all settings": the global settings back to their defaults and every per-game profile deleted.</summary>
+    public void ResetAll()
+    {
+        var games = _model.Games.Count;
+        _model = new FileModel();
+        Save();
+        Log.Info($"[profiles] all settings reset ({games} per-game profiles deleted)");
+    }
+
     private void Save()
     {
         try

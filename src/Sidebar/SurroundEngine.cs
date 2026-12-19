@@ -961,6 +961,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch (Exception ex) { Log.Error("surround.json could not be read", ex); }
     }
 
+    /// <summary>"Reset all settings": headphones, ASIO driver, format, buffer and correction back to their defaults.</summary>
+    public void ResetConfig()
+    {
+        _config = new();
+        SaveConfig();
+        Log.Info("[surround] settings reset");
+    }
+
     private void SaveConfig()
     {
         try { File.WriteAllText(_configPath, JsonSerializer.Serialize(_config, new JsonSerializerOptions { WriteIndented = true })); }

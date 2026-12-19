@@ -22,6 +22,7 @@ let meter = { names: [], levels: [] };
 const METER_FLOOR_DB = -60;
 const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
 let page = "home";
+let resetArmed = false; // "Reset all settings" asks for a second press
 let focusIndex = 0;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
@@ -233,6 +234,15 @@ function settingsRows() {
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
     { kind: "note", text: "Frame Gen uses LSFG 3.1 from your Lossless Scaling (Steam). LSFG 4 follows." },
+    { kind: "action", id: "resetAll", danger: true,
+      label: resetArmed ? "Press again to reset everything" : "Reset all settings",
+      sub: resetArmed ? "Deletes every per-game profile too" : "All plugins, every per-game profile and the sound settings back to defaults",
+      run: () => {
+        if (!resetArmed) { resetArmed = true; render(); setTimeout(() => { if (resetArmed) { resetArmed = false; render(); } }, 5000); return; }
+        resetArmed = false;
+        send({ type: "resetAll" });
+        render();
+      } },
     { kind: "action", id: "quit", label: "Quit Sidebar", danger: true, run: () => send({ type: "quit" }) },
   ];
 }

@@ -349,6 +349,14 @@ public sealed class App : Application
             case "openComponent" when msg.TryGetProperty("id", out var cid):
                 Components.Open(cid.GetString() ?? "");
                 break;
+            case "resetAll":
+                // Everything back to how Sidebar comes: global settings, every per-game profile, the sound chain's choices.
+                // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
+                _profiles.ResetAll();
+                _engines.ResetSettings();
+                ApplyCurrent();
+                PushState();
+                break;
             case "setupDone":
                 try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
                 _showSetup = false;
