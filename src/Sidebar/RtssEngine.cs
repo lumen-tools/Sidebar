@@ -204,6 +204,7 @@ internal sealed class RtssEngine : IEngine, IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
             Log.Info("[fps-limit] RTSS copy started");
+            _guard ??= new System.Threading.Timer(_ => GuardAgainstDesktop(), null, 1000, 1000);
             ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(10)));
             ResetGlobalProfile();
             return true;
@@ -214,6 +215,47 @@ internal sealed class RtssEngine : IEngine, IDisposable
             Log.Error("RTSS copy could not start", ex);
             return false;
         }
+    }
+
+    private System.Threading.Timer? _guard;
+    private readonly object _guardLock = new();
+
+    /// <summary>
+    /// If the desktop RTSS is started while Sidebar's copy runs, Sidebar's copy steps aside at once:
+    /// it ends, the desktop RTSS gets its entries back, and the two never hook games side by side.
+    /// </summary>
+    private void GuardAgainstDesktop()
+    {
+        lock (_guardLock)
+        {
+            if (!IsOurRtssRunning()) return;
+            Process? desktop;
+            try { desktop = Process.GetProcessesByName("RTSS").FirstOrDefault(p => !IsOurs(p)); }
+            catch { return; }
+            if (desktop is null) return;
+
+            Log.Info("[fps-limit] the desktop RTSS was started; Sidebar's RTSS steps aside");
+            StopCopy();
+            _applied.Clear();
+            Status = "Desktop RTSS is running. Close it to use the FPS limit here.";
+        }
+    }
+
+    private void StopCopy()
+    {
+        try
+        {
+            if (_process is { HasExited: false })
+            {
+                _process.CloseMainWindow();
+                if (!_process.WaitForExit(2000)) _process.Kill();
+                _process.WaitForExit(2000);
+            }
+        }
+        catch { }
+        _process = null;
+        // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
+        try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
     }
 
     private bool IsOurs(Process p)
@@ -239,18 +281,8 @@ internal sealed class RtssEngine : IEngine, IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            if (_process is { HasExited: false })
-            {
-                _process.CloseMainWindow();
-                if (!_process.WaitForExit(2000)) _process.Kill();
-                _process.WaitForExit(2000);
-            }
-        }
-        catch { }
-        // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
-        try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
+        _guard?.Dispose();
+        lock (_guardLock) StopCopy();
     }
 
     /// <summary>At Sidebar's start: puts the desktop RTSS's entries back if Sidebar's RTSS did not end cleanly last time.</summary>
