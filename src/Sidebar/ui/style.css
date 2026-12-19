@@ -90,3 +90,5 @@ button { font: inherit; color: inherit; }
 /* Footer hints double as buttons for the mouse */
 .hint { border: 0; background: none; color: inherit; font: inherit; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
 .hint:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+.action.warn { background: rgba(255, 193, 77, 0.16); color: #ffc14d; }
+.row .warn ~ .row-sub { color: #ffc14d; }

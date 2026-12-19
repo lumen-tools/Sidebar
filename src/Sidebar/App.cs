@@ -35,6 +35,9 @@ public sealed class App : Application
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
+    private readonly Audio.LoopbackMeter _loopback = new();
+    private int _meterTicks;
+    private string? _lastOutputProblem = "?";
     private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private bool _autostartOn;
 
@@ -91,12 +94,35 @@ public sealed class App : Application
         {
             _controller.PanelOpen = open;
             // Channel meter: only measured for the panel while it is open (20 times a second).
-            if (open) _meterTimer.Start(); else _meterTimer.Stop();
+            if (open) { _lastOutputProblem = "?"; _meterTicks = 0; _meterTimer.Start(); }
+            else { _meterTimer.Stop(); _loopback.Stop(); }
         };
         _meterTimer.Tick += (_, _) =>
         {
+            // Surround on: the cable's channels as they arrive. Off: what Windows plays to its output (as Live Meter).
             var meter = _engines.Meter();
-            _panel?.Send(new { type = "meter", names = meter?.Names, levels = meter?.Levels });
+            string source;
+            if (meter is not null) { _loopback.Stop(); source = "surround"; }
+            else
+            {
+                if (!_loopback.Running) _loopback.Start();
+                meter = _loopback.Take();
+                source = "Windows output: " + _loopback.Device;
+            }
+            _panel?.Send(new { type = "meter", names = meter?.Names, levels = meter?.Levels, source });
+
+            // Output check, once a second (as in Virtual Surround Host): the current Windows output and any problem.
+            if (++_meterTicks % 20 == 1)
+            {
+                var (device, problem, fix) = _engines.OutputStatus();
+                var key = device + "|" + problem;
+                if (key != _lastOutputProblem)
+                {
+                    _lastOutputProblem = key;
+                    _panel?.Send(new { type = "outputCheck", device, problem, fix });
+                    if (problem is not null) Log.Info($"[surround] output check: {problem}");
+                }
+            }
         };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
@@ -143,6 +169,10 @@ public sealed class App : Application
                 break;
             case "close":
                 ClosePanel();
+                break;
+            case "fixOutput":
+                _engines.FixOutput();
+                _lastOutputProblem = "?";
                 break;
             case "shaderParams":
             {

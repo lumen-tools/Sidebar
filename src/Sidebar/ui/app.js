@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+  settings: { overlay: "off", overlaySize: "linux", fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -16,6 +16,9 @@ let state = {
   version: "",
   refreshRate: 60,
 };
+let meter = { names: [], levels: [] };
+const METER_FLOOR_DB = -60;
+const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
 let page = "quick";
 let focusIndex = 0;
 
@@ -23,6 +26,7 @@ const pages = ["quick", "lossless", "shader", "settings"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
+let output = { device: "", problem: null, fix: null }; // the output check (as in Virtual Surround Host)
 let shaderParams = { preset: null, items: [] }; // parameters of the current preset, from the app
 let componentsTimer = null;
 
@@ -37,6 +41,11 @@ function quickRows() {
     { heading: "Performance" },
     { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
+    ...(s.overlay !== "off"
+      ? [{ kind: "seg", id: "overlaySize", label: "Overlay size", value: s.overlaySize || "linux",
+          options: [["linux", "Like Linux"], ["screen", "Same size"]],
+          sub: (s.overlaySize || "linux") === "linux" ? "24 px on every screen, as MangoHud on Linux" : "Same share of every screen" }]
+      : []),
     fpsLimitRow(s),
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
       options: FRAME_GEN_OPTIONS },
@@ -47,7 +56,12 @@ function quickRows() {
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
         ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "") },
-    ...(s.surround ? [{ kind: "meter" }] : []),
+    { kind: "meter" },
+    { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
+    ...(output.problem
+      ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: output.problem,
+          run: () => send({ type: "fixOutput" }) }]
+      : []),
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
     ...(s.surroundMode !== "speakers51"
@@ -376,7 +390,7 @@ function render() {
       sw.addEventListener("click", () => activate(row));
       r.append(sw);
     } else if (row.kind === "action") {
-      const b = el("button", "action" + (row.danger ? " danger" : ""), row.label);
+      const b = el("button", "action" + (row.danger ? " danger" : "") + (row.warn ? " warn" : ""), row.label);
       b.type = "button";
       b.addEventListener("click", () => activate(row));
       if (row.sub) { const wrap = el("div"); wrap.append(b, el("div", "row-sub", row.sub)); r.replaceChildren(wrap); }
@@ -521,6 +535,9 @@ if (host) {
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
+    } else if (msg.type === "outputCheck") {
+      output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null };
+      if (page === "quick") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);
     } else if (msg.type === "nav") {
@@ -540,9 +557,6 @@ send({ type: "ready" });
 // ---------- Channel meter (as in Decky Headphone Surround and Live Meter) ----------
 // The channels as they arrive from the game, before Sidebar's routing: L, R, C, Lfe, Lss, Rss, Lrs, Rrs
 // (Ls, Rs for 5.1). Blue from -60 dB to 0 dB, with a calm release.
-let meter = { names: [], levels: [] };
-const METER_FLOOR_DB = -60;
-const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
 
 function meterIntensity(level) {
   if (!level || level <= 0) return 0;
@@ -575,10 +589,12 @@ function paintMeter(box) {
   });
   const s = state.settings;
   const line = box.querySelector(".meter-line");
-  line.textContent = !meter.names.length ? "Waiting for audio…"
+  const fromSurround = meter.source === "surround";
+  line.textContent = !meter.names.length ? "Waiting for audio\u2026"
+    : !fromSurround ? "Measured at the Windows output"
     : meter.names.length >= 8 ? (s.swapSideRear ? "Side/Rear swapped" : "Standard channel routing")
     : meter.names.length === 6 ? "5.1" : "";
-  line.classList.toggle("swapped", meter.names.length >= 8 && !!s.swapSideRear);
+  line.classList.toggle("swapped", fromSurround && meter.names.length >= 8 && !!s.swapSideRear);
 }
 
 function updateMeter(msg) {
@@ -586,6 +602,7 @@ function updateMeter(msg) {
   const levels = Array.isArray(msg.levels) ? msg.levels : [];
   const same = names.join() === meter.names.join();
   meter = {
+    source: msg.source || "",
     names,
     levels: levels.map((l, i) => Math.max(l, same ? (meter.levels[i] || 0) * METER_RELEASE : 0)),
   };

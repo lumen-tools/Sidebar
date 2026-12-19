@@ -48,6 +48,8 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
+    public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
+    public void FixOutput() => _surround.FixOutput();
 
     public Dictionary<string, string> Status() => new()
     {

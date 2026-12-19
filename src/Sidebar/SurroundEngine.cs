@@ -87,6 +87,75 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     private readonly Dictionary<string, Hrir> _hrirCache = new();
 
     public string Name => "surround";
+    /// <summary>
+    /// The output check (as in Virtual Surround Host): the current Windows output, and what is wrong with it.
+    /// Surround on: games must play to Hi-Fi Cable Input with the right number of channels.
+    /// Surround off: Hi-Fi Cable Input must not be the output, or nothing is heard.
+    /// </summary>
+    public (string Device, string? Problem, string? Fix) OutputStatus()
+    {
+        var running = _running;
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var isCable = current.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase);
+            if (running is null)
+                return isCable
+                    ? (current.FriendlyName, "Surround is off, but Windows still plays to Hi-Fi Cable Input: there is no sound", "Use my speakers / headphones")
+                    : (current.FriendlyName, null, null);
+            if (Status != "") return (current.FriendlyName, null, null); // surround could not start: its own message says why
+            if (!isCable || (_cableOutId is not null && current.ID != _cableOutId))
+                return (current.FriendlyName, "Games are not going through Sidebar: the Windows output must be Hi-Fi Cable Input", "Use Hi-Fi Cable Input");
+            var wanted = running.StartsWith("speakers51") ? 6 : 8;
+            var channels = current.AudioClient.MixFormat.Channels;
+            if (channels != wanted)
+                return (current.FriendlyName, $"Hi-Fi Cable Input is set to {channels} channels; {(wanted == 6 ? "5.1" : "7.1")} needs {wanted}", $"Set it to {(wanted == 6 ? "5.1" : "7.1")}");
+            return (current.FriendlyName, null, null);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[surround] output check failed", ex);
+            return ("", null, null);
+        }
+    }
+
+    /// <summary>Fixes what <see cref="OutputStatus"/> found.</summary>
+    public void FixOutput()
+    {
+        var running = _running;
+        _audio.Invoke(() =>
+        {
+            try
+            {
+                using var e = new MMDeviceEnumerator();
+                if (running is null)
+                {
+                    // Surround off: back to the device the user had before Hi-Fi Cable (or any other active output).
+                    var back = _config.PreviousDefaultId ?? _config.HeadphonesDeviceId;
+                    MMDevice? target = null;
+                    if (back is not null) { try { target = e.GetDevice(back); } catch { } }
+                    if (target is null || target.State != DeviceState.Active)
+                        target = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                            .FirstOrDefault(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase));
+                    if (target is not null && PolicyConfig.SetDefault(target.ID)) Log.Info($"[surround] output fixed: {target.FriendlyName}");
+                    return;
+                }
+                var cable = _cableOutId is not null ? e.GetDevice(_cableOutId) : Find(e, DataFlow.Render, "Hi-Fi Cable");
+                if (cable is null) return;
+                var wanted = running.StartsWith("speakers51") ? 6 : 8;
+                var mix = cable.AudioClient.MixFormat;
+                if (mix.Channels != wanted)
+                    PolicyConfig.SetSpeakerLayout(cable.ID, wanted, wanted == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, mix.SampleRate);
+                PolicyConfig.SetDefault(cable.ID);
+                Log.Info("[surround] output fixed: Hi-Fi Cable Input is the Windows output again");
+                // A new layout needs the capture to start again.
+                if (mix.Channels != wanted) { _running = null; Switch(running, false); }
+            }
+            catch (Exception ex) { Log.Error("[surround] output could not be fixed", ex); }
+        });
+    }
+
     public string Status { get; private set; } = "";
     public string Detail { get; private set; } = "";
 

@@ -8,6 +8,7 @@ namespace Sidebar;
 public sealed class PanelSettings
 {
     public string Overlay { get; set; } = "off";        // off, 1, 2, 3, 4
+    public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string FpsLimit { get; set; } = "off";       // off, or 10 up to the monitor's refresh rate
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2, x3, x4, adaptive
@@ -59,6 +60,8 @@ public sealed class PanelSettings
         {
             case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
+            case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
+                OverlaySize = value.GetString()!; return true;
             case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "off" || InRange(value.GetString(), 10, 1000)):
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4", "adaptive"):

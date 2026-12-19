@@ -14,18 +14,20 @@ internal sealed class OverlayEngine : IEngine, IDisposable
     private const string WindowClass = "SidebarOverlayEngine";
     private const uint WM_COMMAND = 0x0111, WM_APP_EXIT = 0x8000 + 2;
     private const int IdmLevel0 = 1000;
+    private const int IdmScaleScreen = 1060, IdmScaleLinux = 1061; // LT MangoHud's overlay size
 
     private readonly string _exe = Path.Combine(AppContext.BaseDirectory, "engines", "overlay", "LTMangoHudWindows.exe");
     private readonly string _dataDir = Path.Combine(AppPaths.DataDir, "overlay");
     private Process? _process;
     private int _level = -1;
+    private string? _size;
 
     public string Name => "overlay";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var level = settings.Overlay == "off" ? 0 : int.Parse(settings.Overlay);
-        if (level == _level && IsRunning()) return;
+        if (level == _level && settings.OverlaySize == _size && IsRunning()) return;
 
         if (level > 0 && !EnsureStarted()) return;
         var wnd = FindEngineWindow();
@@ -34,9 +36,12 @@ internal sealed class OverlayEngine : IEngine, IDisposable
             if (level > 0) Log.Error("overlay engine window not found");
             return;
         }
+        // Overlay size: like Linux (MangoHud's 24 px on every screen) or the same share of every screen.
+        PostMessage(wnd, WM_COMMAND, new IntPtr(settings.OverlaySize == "screen" ? IdmScaleScreen : IdmScaleLinux), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(IdmLevel0 + level), IntPtr.Zero);
         _level = level;
-        Log.Info($"[overlay] level {level}");
+        _size = settings.OverlaySize;
+        Log.Info($"[overlay] level {level}, size {settings.OverlaySize}");
     }
 
     private bool IsRunning() => _process is { HasExited: false } || FindEngineWindow() != IntPtr.Zero;
