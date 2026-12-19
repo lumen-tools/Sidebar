@@ -48,7 +48,7 @@ internal static class PolicyConfig
         public Guid SubFormat;
     }
 
-    private static readonly Guid FloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
+    private static readonly Guid PcmSubFormat = new("00000001-0000-0010-8000-00aa00389b71");
     private static readonly Guid PhysicalSpeakersFmtid = new("1da5d803-d492-4edd-8c23-e0c0ffee7f0e");
 
     public const uint Mask51 = 0x60F;  // FL FR FC LFE SL SR
@@ -65,7 +65,7 @@ internal static class PolicyConfig
         return ok;
     }
 
-    /// <summary>Sets the speaker layout and shared-mode format of a playback device (32-bit float).</summary>
+    /// <summary>Sets the speaker layout and format of a playback device: 24-bit PCM, which virtual cables accept.</summary>
     public static bool SetSpeakerLayout(string deviceId, int channels, uint mask, int sampleRate)
     {
         var pc = Create();
@@ -78,13 +78,13 @@ internal static class PolicyConfig
             wFormatTag = 0xFFFE,
             nChannels = (ushort)channels,
             nSamplesPerSec = (uint)sampleRate,
-            wBitsPerSample = 32,
-            nBlockAlign = (ushort)(channels * 4),
-            nAvgBytesPerSec = (uint)(sampleRate * channels * 4),
+            wBitsPerSample = 24,
+            nBlockAlign = (ushort)(channels * 3),
+            nAvgBytesPerSec = (uint)(sampleRate * channels * 3),
             cbSize = 22,
-            wValidBitsPerSample = 32,
+            wValidBitsPerSample = 24,
             dwChannelMask = mask,
-            SubFormat = FloatSubFormat,
+            SubFormat = PcmSubFormat,
         };
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<WaveFormatExtensible>());
         try

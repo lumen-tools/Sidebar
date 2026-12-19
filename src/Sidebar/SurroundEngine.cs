@@ -161,11 +161,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the default device");
             SaveConfig();
 
+            Status = "";
             if (want.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, want["headphones|".Length..]);
             else StartSpeakers(cableIn, channels);
 
             _running = want;
-            Status = notice;
+            if (Status == "") Status = notice;
             Log.Info($"[surround] {want}");
         }
         catch (Exception ex)
@@ -177,6 +178,18 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         }
     }
 
+    /// <summary>Form factor 3 = headphones, 5 = headset (PKEY_AudioEndpoint_FormFactor).</summary>
+    private static bool IsHeadphones(MMDevice d)
+    {
+        try
+        {
+            var key = new NAudio.CoreAudioApi.PropertyKey(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
+            var v = d.Properties.Contains(key) ? d.Properties[key].Value : null;
+            return v is uint u ? u is 3 or 5 : v is int i && i is 3 or 5;
+        }
+        catch { return false; }
+    }
+
     private static MMDevice? Find(MMDeviceEnumerator e, DataFlow flow, string name) =>
         e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(d => d.FriendlyName.Contains(name, StringComparison.OrdinalIgnoreCase));
 
@@ -186,8 +199,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         if (_config.HeadphonesDeviceId is { } id)
             try { phones = enumerator.GetDevice(id); } catch { }
         if (phones is null || phones.State != DeviceState.Active || phones.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase))
-            phones = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                .FirstOrDefault(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase));
+        {
+            // No earlier device known (Hi-Fi Cable was already the default): prefer what Windows knows as headphones.
+            var candidates = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                .Where(d => !d.FriendlyName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase)).ToList();
+            phones = candidates.FirstOrDefault(IsHeadphones) ?? candidates.FirstOrDefault();
+        }
         if (phones is null) throw new InvalidOperationException("no headphones device");
 
         var capture = new WasapiCapture(cableIn, true, 10);
@@ -270,7 +287,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
         var map = channels == 6 ? _config.Map51 : _config.Map71;
-        var asio = new AsioOut(driver);
+        AsioOut asio;
+        try { asio = new AsioOut(driver); }
+        catch (Exception ex)
+        {
+            Log.Error($"[surround] ASIO driver {driver} could not be opened", ex);
+            capture.Dispose();
+            Status = "ASIO device is in use. Close VB-Audio ASIO Bridge.";
+            return;
+        }
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
         var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
@@ -290,7 +315,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             buffer.Write(block, frames);
         };
 
-        asio.Init(new BufferProvider(buffer, inRate));
+        try { asio.Init(new BufferProvider(buffer, inRate)); }
+        catch (Exception ex)
+        {
+            Log.Error($"[surround] ASIO driver {driver} refused {inRate} Hz / {outChannels} channels", ex);
+            asio.Dispose();
+            capture.Dispose();
+            Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz. Set it to the same rate as Hi-Fi Cable.";
+            return;
+        }
         capture.StartRecording();
         asio.Play();
         _capture = capture;
