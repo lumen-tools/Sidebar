@@ -80,15 +80,19 @@ internal sealed class RtssEngine : IEngine, IDisposable
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(source, file);
-            // The desktop profiles stay with the desktop RTSS; the copy keeps its own.
-            if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                && File.Exists(Path.Combine(_copyDir, rel))) continue;
-            if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                && rel.EndsWith(".exe.cfg", StringComparison.OrdinalIgnoreCase)) continue;
+            // Nothing of the desktop RTSS's settings comes along: no profiles (not even Global), no plugin settings.
+            // The copy starts from RTSS's own templates (ProfileTemplates) and keeps its own from then on.
+            if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+            if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(_copyDir, rel))) continue;
             var dest = Path.Combine(_copyDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             File.Copy(file, dest, overwrite: true);
         }
+        // Global profile from RTSS's template, as RTSS itself does on first save.
+        var global = Path.Combine(_copyDir, "Profiles", "Global");
+        var template = Path.Combine(_copyDir, "ProfileTemplates", "Global");
+        Directory.CreateDirectory(Path.Combine(_copyDir, "Profiles"));
+        if (!File.Exists(global) && File.Exists(template)) File.Copy(template, global);
         File.WriteAllText(stamp, sourceVersion);
         return true;
     }

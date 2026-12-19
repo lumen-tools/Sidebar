@@ -1,8 +1,8 @@
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..ddf67ff 100644
+index febd50e..a78a337 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
-@@ -99,6 +99,12 @@ static const wchar_t* kScaleNames[2] = {
+@@ -99,6 +99,13 @@ static const wchar_t* kScaleNames[2] = {
  };
  
  static HINSTANCE g_inst;
@@ -12,10 +12,11 @@ index febd50e..ddf67ff 100644
 +static bool g_embedded = false;
 +static const wchar_t* g_reg_key = REG_KEY;
 +static const wchar_t* g_wnd_class = WND_CLASS;
++static const wchar_t* g_ovl_class = OVL_CLASS;
  static HWND g_msgwnd, g_ui, g_bp;
  static HFONT g_font, g_font_bold, g_bp_font;
  static UINT g_taskbar_created;
-@@ -166,14 +172,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
+@@ -166,14 +173,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
  static DWORD reg_dword(const wchar_t* name, DWORD def)
  {
      DWORD v = def, sz = sizeof(v);
@@ -32,7 +33,7 @@ index febd50e..ddf67ff 100644
  }
  
  // Autostart is a scheduled task created by Setup (runs elevated at logon,
-@@ -358,10 +364,10 @@ static void load_bypass()
+@@ -358,10 +365,10 @@ static void load_bypass()
  {
      std::vector<std::wstring> list;
      DWORD sz = 0;
@@ -45,7 +46,7 @@ index febd50e..ddf67ff 100644
              for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1)
                  list.push_back(p);
          }
-@@ -379,7 +385,7 @@ static void save_bypass()
+@@ -379,7 +386,7 @@ static void save_bypass()
      }
      data.push_back(0);
      if (data.size() == 1) data.push_back(0);   // empty list: two terminators
@@ -54,7 +55,7 @@ index febd50e..ddf67ff 100644
                      (DWORD)(data.size() * sizeof(wchar_t)));
  }
  
-@@ -598,7 +604,9 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
+@@ -598,7 +605,9 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
      if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
      DWORD pid = 0;
      GetWindowThreadProcessId(w, &pid);
@@ -65,7 +66,16 @@ index febd50e..ddf67ff 100644
      f->found = w;
      return FALSE;
  }
-@@ -1443,7 +1451,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -853,7 +862,7 @@ struct overlay_gfx {
+         cpu = cpu_mode;
+         hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
+                                WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
+-                               OVL_CLASS, L"LT MangoHud Windows Overlay", WS_POPUP,
++                               g_ovl_class, L"LT MangoHud Windows Overlay", WS_POPUP,
+                                0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
+         if (!hwnd) return false;
+         if (cpu) {
+@@ -1443,7 +1452,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -74,7 +84,7 @@ index febd50e..ddf67ff 100644
      return 0;
  }
  
-@@ -1473,6 +1481,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1482,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -82,7 +92,7 @@ index febd50e..ddf67ff 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1497,7 @@ static void tray_add()
+@@ -1488,6 +1498,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -90,7 +100,7 @@ index febd50e..ddf67ff 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1508,7 @@ static void tray_update()
+@@ -1498,6 +1509,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -98,7 +108,7 @@ index febd50e..ddf67ff 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1521,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1522,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -106,7 +116,7 @@ index febd50e..ddf67ff 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +1901,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +1902,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -114,7 +124,7 @@ index febd50e..ddf67ff 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2090,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2091,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -122,7 +132,7 @@ index febd50e..ddf67ff 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2185,10 +2199,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2200,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -136,9 +146,13 @@ index febd50e..ddf67ff 100644
 +        g_embedded = true;
 +        g_reg_key = L"Software\\lumen-tools\\Sidebar\\Overlay";
 +        g_wnd_class = L"SidebarOverlayEngine";
++        g_ovl_class = L"SidebarOverlayWindow";
++        // Nothing shared with a desktop LT MangoHud Windows: own ETW session, own %APPDATA% and %LOCALAPPDATA%.
++        lt_etw::set_session_name(L"SidebarOverlayTrace");
 +        CreateDirectoryW(embedded_dir.c_str(), nullptr);
 +        // MangoHud's core finds its config under %APPDATA%\MangoHud: point it at our folder.
 +        _wputenv_s(L"APPDATA", embedded_dir.c_str());
++        _wputenv_s(L"LOCALAPPDATA", embedded_dir.c_str());
 +    }
 +
      bool quit_request = cmdline && wcsstr(cmdline, L"--quit");
@@ -150,7 +164,7 @@ index febd50e..ddf67ff 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2233,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2238,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -159,7 +173,7 @@ index febd50e..ddf67ff 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2249,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2254,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -168,7 +182,7 @@ index febd50e..ddf67ff 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2278,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2283,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -177,8 +191,12 @@ index febd50e..ddf67ff 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2279,13 +2308,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
-     oc.lpszClassName = OVL_CLASS;
+@@ -2276,16 +2310,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+     WNDCLASSEXW oc = { sizeof(oc) };
+     oc.lpfnWndProc = overlay_proc;
+     oc.hInstance = inst;
+-    oc.lpszClassName = OVL_CLASS;
++    oc.lpszClassName = g_ovl_class;
      RegisterClassExW(&oc);
  
 -    g_msgwnd = CreateWindowExW(0, WND_CLASS, APP_NAME, 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
@@ -192,4 +210,32 @@ index febd50e..ddf67ff 100644
 +    if (!g_embedded && !register_reset_key(g_reset_key))
          log_line(L"reset shortcut %ls is used by another program", hotkey_text(g_reset_key).c_str());
      tray_add();
+ 
+diff --git a/fork/src/app/lt_etw.cpp b/fork/src/app/lt_etw.cpp
+index fcc7d0e..8bc2541 100644
+--- a/fork/src/app/lt_etw.cpp
++++ b/fork/src/app/lt_etw.cpp
+@@ -21,6 +21,8 @@
+ 
+ static const wchar_t* kSession = L"LTMangoHudWindowsTrace";
+ 
++void lt_etw::set_session_name(const wchar_t* name) { kSession = name; }
++
+ namespace {
+ struct chain_t {
+     uint64_t last_screen = 0;           // QPC of the last frame shown on screen
+diff --git a/fork/src/app/lt_etw.h b/fork/src/app/lt_etw.h
+index 0ba27a6..72f0620 100644
+--- a/fork/src/app/lt_etw.h
++++ b/fork/src/app/lt_etw.h
+@@ -12,6 +12,10 @@ namespace lt_etw {
+ 
+ enum class start_result { ok, access_denied, failed };
+ 
++// Name of the ETW session (system-wide). Embedded mode (Sidebar) uses its own, so it never
++// stops or shares the session of a desktop LT MangoHud Windows. Set before start().
++void set_session_name(const wchar_t* name);
++
+ start_result start();
+ void stop();
  

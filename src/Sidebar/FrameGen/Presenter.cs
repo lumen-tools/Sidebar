@@ -140,7 +140,7 @@ internal sealed class Presenter : IDisposable
     /// <summary>Stays topmost but below the LT MangoHud overlay, so the numbers are drawn above the frames.</summary>
     public void KeepBelowOverlay()
     {
-        var overlay = FindWindowW("MangoHudOverlay", null);
+        var overlay = FindWindowW("SidebarOverlayWindow", null);
         SetWindowPos(_hwnd, overlay != IntPtr.Zero ? overlay : new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
