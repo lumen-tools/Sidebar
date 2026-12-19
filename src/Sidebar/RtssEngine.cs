@@ -418,13 +418,14 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
         // "separate-1": copies made by Sidebar 1.0.0/1.0.1 took the desktop's global profile along; they are made again.
         // "separate-2": copies made before Sidebar 1.0.9 had no Overlay editor plugin; they are completed (profiles stay).
-        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-2";
+        // "separate-3": the Overlay editor's driver (RTCoreMini) comes along too: without it the overlay has no CPU power.
+        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-3";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
 
         Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
         var stampText = File.Exists(stamp) ? File.ReadAllText(stamp) : "";
-        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2"))
+        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2") && !stampText.EndsWith("|separate-3"))
         {
             // Profiles of an earlier copy may come from the desktop RTSS: start them over (Sidebar sets its limits again).
             var oldProfiles = Path.Combine(_copyDir, "Profiles");
@@ -473,8 +474,13 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>The Overlay editor plugin (Plugins\Client\OverlayEditor.*), the only plugin Sidebar's RTSS keeps.</summary>
+    /// <summary>
+    /// The Overlay editor plugin (Plugins\Client\OverlayEditor.*) and the driver its hardware readings use
+    /// (RTCoreMini: CPU power and temperatures come from the processor's registers): the only plugin files kept.
+    /// </summary>
     private static bool IsOverlayEditor(string rel) =>
-        rel.StartsWith(Path.Combine("Plugins", "Client", "OverlayEditor"), StringComparison.OrdinalIgnoreCase);
+        rel.StartsWith(Path.Combine("Plugins", "Client", "OverlayEditor"), StringComparison.OrdinalIgnoreCase) ||
+        rel.StartsWith(Path.Combine("Plugins", "Client", "RTCore"), StringComparison.OrdinalIgnoreCase);
 
     // ---------- the process ----------
 
