@@ -27,7 +27,7 @@ internal static class Uninstaller
             try { if (!p.WaitForExit(10000)) p.Kill(); } catch { }
         }
         // Engines that might have been left behind by a crash.
-        foreach (var name in new[] { "LTMangoHudWindows", "WinGlass", "RTSS" })
+        foreach (var name in new[] { "LTMangoHudWindows", "WinGlass", "RTSS", "HWiNFO64", "HWiNFO32" })
             foreach (var p in Process.GetProcessesByName(name))
             {
                 try

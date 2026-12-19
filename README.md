@@ -38,7 +38,7 @@ Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows 
 | VB-Audio HiFi-Cable | Sound (surround) | ❌ install yourself | [vb-audio.com/Cable](https://vb-audio.com/Cable/), "HiFi-Cable & ASIO Bridge" | `HiFiCableAsioBridgeSetup_v1007.zip` (VB-Audio's own setup window opens; restart afterwards) |
 | An ASIO driver (your sound card's or interface's own, or e.g. [ASIO4ALL](https://asio4all.org/), FlexASIO) | Sound on speakers (real 5.1 / 7.1 through ASIO); not needed for headphones | ❌ install yourself | your sound card's or interface's maker | the driver's own setup, run it yourself (not installed from `Programs`) |
 | Lossless Scaling | Frame Gen and LS1 scaling (FSR, NIS and the others work without it) | ❌ buy and install yourself | Steam | not possible from a file: install it in Steam beforehand |
-| HWiNFO (optional) | Battery in the RTSS overlay (running, with "Shared Memory Support" on); LT MangoHud shows the battery without it | ❌ optional | [hwinfo.com](https://www.hwinfo.com/) | its own setup, run it yourself |
+| HWiNFO (optional) | Battery in the RTSS overlay; LT MangoHud shows the battery without it. Sidebar runs its own unseen copy of your installed HWiNFO while the RTSS overlay is on (own settings, shared memory on) | ❌ optional | [hwinfo.com](https://www.hwinfo.com/) | its own setup, run it yourself |
 | PawnIO (optional) | CPU temperature in the LT MangoHud overlay | ❌ optional | [PawnIO.Setup releases](https://github.com/namazso/PawnIO.Setup/releases) | `PawnIO_setup.exe` (installed silently, stays installed) |
 
 Newer versions work too: only the beginning of the file names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`), and subfolders of `Programs` are searched as well.
@@ -52,7 +52,7 @@ Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame gen
 | Sidebar's part | Closed on the desktop |
 |---|---|
 | FPS limit | `RTSS.exe` |
-| Overlay | `LTMangoHudWindows.exe` |
+| Overlay | `LTMangoHudWindows.exe`; `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
 | Frame Gen and scaling | `LosslessScaling.exe` |
 | Shader | `WinGlass.exe` |
 | Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Live.Meter.exe` |

@@ -734,7 +734,7 @@ internal static class TrayHider
     /// of the process is tried with its own handle (and a few small ids). Runs as long as RTSS does: Explorer asks
     /// programs to add their icons again when it restarts.
     /// </summary>
-    public static void HideIconsOf(Process process, TimeSpan within)
+    public static void HideIconsOf(Process process, TimeSpan within, string what = "RTSS", bool hideWindows = false)
     {
         var firstTry = DateTime.UtcNow + within;
         var logged = false;
@@ -743,21 +743,36 @@ internal static class TrayHider
             var removed = 0;
             var windows = WindowsOf((uint)process.Id);
             foreach (var hwnd in windows)
-                foreach (var id in new[] { unchecked((uint)hwnd.ToInt64()), 0u, 1u, 100u, 128u })
+            {
+                // Windows of a program that should run unseen (HWiNFO's sensor window) are hidden as well.
+                if (hideWindows && IsWindowVisible(hwnd)) ShowWindow(hwnd, 0 /* SW_HIDE */);
+                foreach (var id in Ids(hwnd))
                 {
                     var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
                     if (Shell_NotifyIcon(NIM_DELETE, ref nid)) removed++;
                 }
-            if (removed > 0) { Log.Info("[fps-limit] RTSS tray icon removed"); logged = true; }
+            }
+            if (removed > 0) { Log.Info($"[{what}] tray icon removed"); logged = true; }
             else if (!logged && DateTime.UtcNow > firstTry)
             {
-                Log.Info($"[fps-limit] RTSS tray icon not found yet ({windows.Count} windows tried)");
+                Log.Info($"[{what}] tray icon not found yet ({windows.Count} windows tried)");
                 logged = true;
             }
             Thread.Sleep(removed > 0 || DateTime.UtcNow > firstTry ? 5000 : 500);
         }
     }
 
+    /// <summary>Icon ids to try: the window's own handle (RTSS uses it) and small numbers (most programs use 0-31 or 100).</summary>
+    private static IEnumerable<uint> Ids(IntPtr hwnd)
+    {
+        yield return unchecked((uint)hwnd.ToInt64());
+        for (uint i = 0; i < 32; i++) yield return i;
+        yield return 100u;
+        yield return 128u;
+    }
+
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
 
     /// <summary>All windows of the process, the message-only ones too (tray icons often belong to one of those).</summary>

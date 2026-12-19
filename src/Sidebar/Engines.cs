@@ -32,6 +32,7 @@ public sealed class EngineHost : IDisposable
     private readonly ShaderEngine _shader = new();
     private readonly SurroundEngine _surround = new();
     private readonly FrameGenEngine _frameGen = new();
+    private readonly HwInfoEngine _hwinfo = new();
     private readonly IReadOnlyList<IEngine> _engines;
 
     public EngineHost()
@@ -43,6 +44,7 @@ public sealed class EngineHost : IDisposable
             _frameGen,
             _surround,
             _shader,
+            _hwinfo,
         ];
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
@@ -147,5 +149,6 @@ public sealed class EngineHost : IDisposable
         _shader.Dispose();
         _surround.Dispose();
         _frameGen.Dispose();
+        _hwinfo.Dispose();
     }
 }
