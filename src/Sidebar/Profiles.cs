@@ -60,6 +60,7 @@ public sealed class PanelSettings
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
     public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down (Decky Glass)
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset
+    public string ShaderState { get; set; } = "";           // the save state loaded last (per game, as in Decky Glass)
 
     public PanelSettings Clone()
     {
@@ -177,7 +178,7 @@ public sealed class PanelSettings
                 SurroundRoom = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && IsPresetId(value.GetString()):
                 // Parameters belong to one preset: another preset starts with its own defaults (as in Decky Glass).
-                if (ShaderPreset != value.GetString()) ShaderParams = [];
+                if (ShaderPreset != value.GetString()) { ShaderParams = []; ShaderState = ""; }
                 ShaderPreset = value.GetString()!; return true;
             case "shaderSource" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "native", "240p", "480p", "144p", "160p", "192p", "manual"):
                 ShaderSource = value.GetString()!; return true;
@@ -360,6 +361,25 @@ public sealed class ProfileStore
         _model = new FileModel();
         Save();
         Log.Info($"[profiles] all settings reset ({games} per-game profiles deleted)");
+    }
+
+    /// <summary>Loads a shader save state into the current settings (the game's own if it has per-game settings).</summary>
+    public void LoadShaderState(string? exe, ShaderState state)
+    {
+        var s = Effective(exe);
+        s.ShaderPreset = state.Preset;
+        s.ShaderPixelSize = state.PixelSize;
+        s.ShaderSource = "manual";
+        s.ShaderBilinear = state.Bilinear;
+        s.ShaderParams = new Dictionary<string, double>(state.Params);
+        s.ShaderState = state.Name;
+        Save();
+    }
+
+    public void SetShaderState(string? exe, string name)
+    {
+        Effective(exe).ShaderState = name;
+        Save();
     }
 
     private void Save()

@@ -49,6 +49,12 @@ Newer versions work too: only the beginning of the file names matters (`RTSSSetu
 
 After installing, setup lists what is still missing and can open the download pages; it goes on either way. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Settings › Components and setup** shows everything with its buttons and ticks a program off as soon as it is there.
 
+## Shader save states
+
+As in Decky Glass: **Shader › Save states** stores the preset, pixel size, bilinear filtering and every parameter under a name (e.g. `retro-crisis-ps2-dirty-1.5x`), loads it again with one press and deletes it after a second press. A per-game profile remembers the save state it loaded.
+
+**Backup:** each save state is a file in `Documents\Sidebar\Save States` (*Open the save states folder* on the same page opens it). Copy the folder somewhere safe. **On a new PC with Sidebar**, put the folder back into `Documents\Sidebar\` – the save states appear on the page right away; presets that are part of Sidebar work on any PC.
+
 ## Desktop versions
 
 Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and its own frame generation and surround. As long as Sidebar runs, it closes the desktop versions of these programs, like [AppCloser](https://github.com/lumen-tools/AppCloser) (asked to close first, ended after 3 seconds). Programs are found by process name, wherever they are installed:

@@ -27,7 +27,11 @@ let focusIndex = 0;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
-const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "autoeq", "settings", "setup"];
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "autoeq", "settings", "setup"];
+let shaderStates = [];        // save states (Documents\Sidebar\Save States)
+let statesFolder = "";
+let stateName = "";           // the name typed for a new save state
+let deleteArmed = "";         // a save state whose delete waits for a second press
 let eqQuery = "";            // AutoEq search text
 let eqResults = [];          // [{ name, source, path }]
 let eqStatus = "";           // what the search or download says
@@ -280,6 +284,44 @@ function openShaderBrowser() {
 }
 
 // A folder browser over all WinGlass presets ("category/sub/name"): folders first, then the presets here.
+/// Save states, as in Decky Glass: preset, pixel size, bilinear and all parameters under a name; loaded with A or a
+/// click; deleted with the delete row (asks for a second press).
+function shaderStatesRows() {
+  const s = state.settings;
+  const short = (s.shaderPreset || "").slice((s.shaderPreset || "").lastIndexOf("/") + 1);
+  const saveState = (v) => { const name = (v || "").trim() || `${short}-${s.shaderPixelSize || 1}x`; send({ type: "shaderStateSave", name }); stateName = ""; };
+  const rows = [
+    { heading: "Save the current settings" },
+    { kind: "search", id: "stateName", label: "Name", value: stateName, placeholder: `e.g. ${short}-${s.shaderPixelSize || 1}x`,
+      onInput: (v) => { stateName = v; },
+      run: (v) => saveState(v) },
+    { kind: "action", id: "saveState", label: "Save", sub: "Saves the shader, pixel size, bilinear and all parameters (replaces one with the same name)",
+      run: () => saveState(stateName) },
+    { heading: "Save states" },
+  ];
+  if (!shaderStates.length) rows.push({ kind: "note", text: "No save states yet." });
+  for (const st of shaderStates) {
+    const loaded = s.shaderState && s.shaderState.toLowerCase() === st.name.toLowerCase();
+    rows.push({ kind: "action", id: "state-" + st.name, label: (loaded ? "\u2713 " : "") + st.name,
+      sub: `${st.preset.slice(st.preset.lastIndexOf("/") + 1)} \u00b7 pixel size ${st.pixelSize}`,
+      run: () => { send({ type: "shaderStateLoad", name: st.name }); openPage("shader"); } });
+  }
+  if (shaderStates.length) {
+    rows.push({ heading: "Delete" });
+    for (const st of shaderStates)
+      rows.push({ kind: "action", id: "del-" + st.name, danger: true,
+        label: deleteArmed === st.name ? `Press again to delete \u201c${st.name}\u201d` : `Delete \u201c${st.name}\u201d`,
+        run: () => {
+          if (deleteArmed !== st.name) { deleteArmed = st.name; render(); return; }
+          deleteArmed = ""; send({ type: "shaderStateDelete", name: st.name });
+        } });
+  }
+  rows.push({ heading: "Backup" });
+  rows.push({ kind: "action", id: "openStatesFolder", label: "Open the save states folder", run: () => send({ type: "openStatesFolder" }) });
+  rows.push({ kind: "note", text: `Each save state is a file in ${statesFolder || "Documents\\Sidebar\\Save States"}. Copy the folder to back them up; on another PC, put it in the same place and the save states appear here.` });
+  return rows;
+}
+
 function shaderBrowseRows() {
   if (browsePath === null) browsePath = [];
   const s = state.settings;
@@ -324,6 +366,7 @@ function rowsFor(p) {
     case "lossless": return losslessRows();
     case "shader": return shaderRows();
     case "shaderBrowse": return shaderBrowseRows();
+    case "shaderStates": return shaderStatesRows();
     case "sound": return soundRows();
     case "autoeq": return autoEqRows();
     case "setup": return setupRows();
@@ -385,6 +428,8 @@ function shaderRows() {
       sub: (s.shaderScope || "game") === "global" ? "The whole screen, Windows too \u00b7 never Sidebar" : "Only the game window",
       options: [["game", "Game"], ["global", "Global"]] },
     { kind: "action", id: "browseShaders", label: "Preset \u203a", sub: presetLabel(s.shaderPreset), run: () => openShaderBrowser() },
+    { kind: "action", id: "openStates", label: "Save states \u203a", sub: s.shaderState ? "Loaded: " + s.shaderState : "Save or load preset, pixel size and parameters",
+      run: () => { send({ type: "shaderStates" }); stateName = ""; deleteArmed = ""; openPage("shaderStates"); } },
     { heading: "Picture" },
     { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: (s.shaderScope || "game") === "global" ? "1 = the screen's own resolution" : "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
       value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
@@ -635,9 +680,9 @@ function render() {
     if (row.kind === "search") {
       const input = el("input", "slider-number search-input");
       input.type = "search";
-      input.value = eqQuery;
+      input.value = row.value !== undefined ? row.value : eqQuery;
       input.placeholder = row.placeholder || "";
-      input.addEventListener("input", () => { eqQuery = input.value; });
+      input.addEventListener("input", () => { if (row.onInput) row.onInput(input.value); else eqQuery = input.value; });
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); row.run(input.value); } });
       r.classList.add("stack");
       r.append(input);
@@ -894,7 +939,7 @@ function nav(key) {
     case "a": activate(row); break;
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
-      else if (page === "shaderBrowse") openPage("shader");
+      else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
       else if (page === "setup") openPage("settings");
       else if (page === "autoeq") openPage("sound");
       else if (page !== "home") openPage("home");
@@ -942,6 +987,10 @@ if (host) {
     } else if (msg.type === "shaderParams") {
       shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [] };
       if (page === "shader") render();
+    } else if (msg.type === "shaderStates") {
+      shaderStates = Array.isArray(msg.items) ? msg.items : [];
+      statesFolder = msg.folder || "";
+      if (page === "shaderStates") render();
     } else if (msg.type === "components") {
       const before = JSON.stringify(components);
       components = Array.isArray(msg.items) ? msg.items : [];

@@ -357,6 +357,40 @@ public sealed class App : Application
             case "openComponent" when msg.TryGetProperty("id", out var cid):
                 Components.Open(cid.GetString() ?? "");
                 break;
+            case "shaderStates":
+                PushShaderStates();
+                break;
+            case "shaderStateSave" when msg.TryGetProperty("name", out var ssn) && ssn.ValueKind == JsonValueKind.String:
+            {
+                var saved = ShaderStates.Save(ssn.GetString()!, _profiles.Effective(exe));
+                if (saved is not null) _profiles.SetShaderState(exe, saved);
+                PushShaderStates();
+                PushState();
+                break;
+            }
+            case "shaderStateLoad" when msg.TryGetProperty("name", out var sln) && sln.ValueKind == JsonValueKind.String:
+                if (ShaderStates.Get(sln.GetString()!) is { } st)
+                {
+                    _profiles.LoadShaderState(exe, st);
+                    ApplyCurrent();
+                    Log.Info($"[shader] save state \"{st.Name}\" loaded");
+                }
+                PushState();
+                break;
+            case "shaderStateDelete" when msg.TryGetProperty("name", out var sdn) && sdn.ValueKind == JsonValueKind.String:
+                ShaderStates.Delete(sdn.GetString()!);
+                if (_profiles.Effective(exe).ShaderState.Equals(sdn.GetString(), StringComparison.OrdinalIgnoreCase)) _profiles.SetShaderState(exe, "");
+                PushShaderStates();
+                PushState();
+                break;
+            case "openStatesFolder":
+                try
+                {
+                    System.IO.Directory.CreateDirectory(ShaderStates.Folder);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + ShaderStates.Folder + "\"") { UseShellExecute = true });
+                }
+                catch (Exception ex) { Log.Error("save states folder could not be opened", ex); }
+                break;
             case "resetAll":
                 // Everything back to how Sidebar comes: global settings, every per-game profile, the sound chain's choices.
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
@@ -463,6 +497,14 @@ public sealed class App : Application
             finally { Volatile.Write(ref _componentsRunning, 0); }
         });
     }
+
+    private void PushShaderStates() =>
+        _panel?.Send(new
+        {
+            type = "shaderStates",
+            folder = ShaderStates.Folder,
+            items = ShaderStates.All().Select(s => new { name = s.Name, preset = s.Preset, pixelSize = s.PixelSize }).ToArray(),
+        });
 
     private void Quit()
     {
