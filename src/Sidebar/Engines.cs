@@ -50,6 +50,7 @@ public sealed class EngineHost : IDisposable
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
     public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
     public void FixOutput() => _surround.FixOutput();
+    public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
 
     public Dictionary<string, string> Status() => new()
     {

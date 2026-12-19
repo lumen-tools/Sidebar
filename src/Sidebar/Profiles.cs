@@ -9,6 +9,9 @@ public sealed class PanelSettings
 {
     public string Overlay { get; set; } = "off";        // off, 1, 2, 3, 4
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
+    public string OverlayMode { get; set; } = "games";  // games (only in games), always
+    public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
+    public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string FpsLimit { get; set; } = "off";       // off, or 10 up to the monitor's refresh rate
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2, x3, x4, adaptive
@@ -60,6 +63,12 @@ public sealed class PanelSettings
         {
             case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
+            case "overlayMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "games", "always"):
+                OverlayMode = value.GetString()!; return true;
+            case "overlayOnePct" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                OverlayOnePct = value.GetBoolean(); return true;
+            case "overlaySmoothLs" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
                 OverlaySize = value.GetString()!; return true;
             case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "off" || InRange(value.GetString(), 10, 1000)):

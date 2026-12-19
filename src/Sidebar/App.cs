@@ -170,6 +170,9 @@ public sealed class App : Application
             case "close":
                 ClosePanel();
                 break;
+            case "overlayResetPct":
+                _engines.ResetOnePercentLow();
+                break;
             case "fixOutput":
                 _engines.FixOutput();
                 _lastOutputProblem = "?";

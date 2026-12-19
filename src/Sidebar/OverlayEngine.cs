@@ -15,19 +15,23 @@ internal sealed class OverlayEngine : IEngine, IDisposable
     private const uint WM_COMMAND = 0x0111, WM_APP_EXIT = 0x8000 + 2;
     private const int IdmLevel0 = 1000;
     private const int IdmScaleScreen = 1060, IdmScaleLinux = 1061; // LT MangoHud's overlay size
+    private const int IdmModeGames = 1050, IdmModeAlways = 1051;
+    private const int IdmOnePct = 1104, IdmSmoothLs = 1105, IdmResetPct = 1106; // toggles and the 1% low reset
+    private const string RegKey = @"Software\lumen-tools\Sidebar\Overlay"; // the embedded engine's own settings
 
     private readonly string _exe = Path.Combine(AppContext.BaseDirectory, "engines", "overlay", "LTMangoHudWindows.exe");
     private readonly string _dataDir = Path.Combine(AppPaths.DataDir, "overlay");
     private Process? _process;
     private int _level = -1;
-    private string? _size;
+    private string? _applied;
 
     public string Name => "overlay";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var level = settings.Overlay == "off" ? 0 : int.Parse(settings.Overlay);
-        if (level == _level && settings.OverlaySize == _size && IsRunning()) return;
+        var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}";
+        if (all == _applied && IsRunning()) return;
 
         if (level > 0 && !EnsureStarted()) return;
         var wnd = FindEngineWindow();
@@ -38,10 +42,31 @@ internal sealed class OverlayEngine : IEngine, IDisposable
         }
         // Overlay size: like Linux (MangoHud's 24 px on every screen) or the same share of every screen.
         PostMessage(wnd, WM_COMMAND, new IntPtr(settings.OverlaySize == "screen" ? IdmScaleScreen : IdmScaleLinux), IntPtr.Zero);
+        PostMessage(wnd, WM_COMMAND, new IntPtr(settings.OverlayMode == "always" ? IdmModeAlways : IdmModeGames), IntPtr.Zero);
+        // These two are toggles in LT MangoHud: send them only when its stored state differs.
+        if (ReadFlag("OnePercentLow", false) != settings.OverlayOnePct) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmOnePct), IntPtr.Zero);
+        if (ReadFlag("SmoothLosslessScaling", true) != settings.OverlaySmoothLs) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmSmoothLs), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(IdmLevel0 + level), IntPtr.Zero);
         _level = level;
-        _size = settings.OverlaySize;
-        Log.Info($"[overlay] level {level}, size {settings.OverlaySize}");
+        _applied = all;
+        Log.Info($"[overlay] {all}");
+    }
+
+    /// <summary>Starts the 1% low over.</summary>
+    public void ResetOnePercentLow()
+    {
+        var wnd = FindEngineWindow();
+        if (wnd != IntPtr.Zero) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmResetPct), IntPtr.Zero);
+    }
+
+    private static bool ReadFlag(string name, bool fallback)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RegKey);
+            return key?.GetValue(name) is int v ? v != 0 : fallback;
+        }
+        catch { return fallback; }
     }
 
     private bool IsRunning() => _process is { HasExited: false } || FindEngineWindow() != IntPtr.Zero;

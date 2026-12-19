@@ -10,7 +10,7 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass or Virtual Surround Host
 
 | Panel | How | Notes |
 | --- | --- | --- |
-| Overlay | Own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows), levels 0–4 | built with `engines/overlay/ltmh-embedded.patch` |
+| Overlay | Own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows) with its own tab: levels 0–4, size like Linux (24 px) or the same on every screen, in games or always, 1% low (and starting it over), smooth with frame generation | built with `engines/overlay/ltmh-embedded.patch` |
 | FPS limit | Own copy of RTSS, made from the RTSS installed on this PC. Slider from 10 fps up to the monitor's refresh rate, in steps of 1 | RTSS is never shipped with Sidebar |
 | Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): source resolution (240p, 480i/p, handhelds) or manual pixel size, bilinear filtering and every parameter of the preset as a slider, changed live | built with `engines/shader/winglass-embedded.patch` |
 | Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)) and your HeSuVi presets | games play into VB-Audio HiFi-Cable |

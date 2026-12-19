@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", overlaySize: "linux", fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+  settings: { overlay: "off", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -22,7 +22,7 @@ const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per 
 let page = "quick";
 let focusIndex = 0;
 
-const pages = ["quick", "lossless", "shader", "settings"];
+const pages = ["quick", "overlay", "lossless", "shader", "settings"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
@@ -41,11 +41,7 @@ function quickRows() {
     { heading: "Performance" },
     { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
-    ...(s.overlay !== "off"
-      ? [{ kind: "seg", id: "overlaySize", label: "Overlay size", value: s.overlaySize || "linux",
-          options: [["linux", "Like Linux"], ["screen", "Same size"]],
-          sub: (s.overlaySize || "linux") === "linux" ? "24 px on every screen, as MangoHud on Linux" : "Same share of every screen" }]
-      : []),
+    { kind: "action", id: "openOverlay", label: "Overlay settings \u203a", run: () => { page = "overlay"; focusIndex = 0; render(); } },
     fpsLimitRow(s),
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
       options: FRAME_GEN_OPTIONS },
@@ -171,7 +167,33 @@ function shaderRows() {
   return rows;
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : p === "lossless" ? losslessRows() : p === "shaderSettings" ? shaderSettingsRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+function rowsFor(p) { return p === "quick" ? quickRows() : p === "overlay" ? overlayRows() : p === "lossless" ? losslessRows() : p === "shaderSettings" ? shaderSettingsRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+
+// ---------- Overlay (LT MangoHud) ----------
+
+const OVERLAY_LEVELS = [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
+const OVERLAY_LEVEL_NOTES = { off: "Hidden", "1": "Frame rate", "2": "Horizontal bar", "3": "Extended", "4": "Detailed" };
+
+function overlayRows() {
+  const s = state.settings;
+  const on = s.overlay !== "off";
+  return [
+    { heading: "LT MangoHud" },
+    { kind: "seg", id: "overlay", label: "Level", value: s.overlay, options: OVERLAY_LEVELS, sub: OVERLAY_LEVEL_NOTES[s.overlay] || "" },
+    { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux", disabled: !on,
+      options: [["linux", "Like Linux"], ["screen", "Same size"]],
+      sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
+    { kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games", disabled: !on,
+      options: [["games", "In games"], ["always", "Always"]] },
+    { heading: "Frame times" },
+    { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, disabled: !on, sub: "Levels 2\u20134" },
+    { kind: "action", id: "resetPct", label: "Start 1% low over", disabled: !on || !s.overlayOnePct,
+      run: () => send({ type: "overlayResetPct" }) },
+    { heading: "Frame Gen" },
+    { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false, disabled: !on,
+      sub: "Draws the overlay on the CPU while frames are generated, so it does not stutter" },
+  ];
+}
 
 // ---------- Shader settings (as in Decky Glass: source resolution, pixel size, filter, parameters) ----------
 
@@ -322,7 +344,7 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of ["quick", "lossless", "shader", "shaderSettings", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
+  for (const p of ["quick", "overlay", "lossless", "shader", "shaderSettings", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
   for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup") || (p === "shader" && page === "shaderSettings"));
   clearInterval(componentsTimer);
   if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
