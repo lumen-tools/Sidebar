@@ -168,6 +168,8 @@ internal sealed class RtssEngine : IEngine, IDisposable
         if (!EnsureCopy()) return false;
         try
         {
+            // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
+            RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
                 UseShellExecute = false,
@@ -216,9 +218,24 @@ internal sealed class RtssEngine : IEngine, IDisposable
             {
                 _process.CloseMainWindow();
                 if (!_process.WaitForExit(2000)) _process.Kill();
+                _process.WaitForExit(2000);
             }
         }
         catch { }
+        // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
+        try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
+    }
+
+    /// <summary>At Sidebar's start: puts the desktop RTSS's entries back if Sidebar's RTSS did not end cleanly last time.</summary>
+    public static void RecoverAtStart(string copyDir)
+    {
+        if (!RtssIsolation.Saved) return;
+        var copyRunning = Process.GetProcessesByName("RTSS").Any(p =>
+        {
+            try { return (Native.GetProcessPath((uint)p.Id) ?? "").StartsWith(copyDir, StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        });
+        if (!copyRunning) RtssIsolation.Restore();
     }
 
     /// <summary>The profile interface RTSS exports from RTSSHooks64.dll (the same one rtss-cli and other tools use).</summary>

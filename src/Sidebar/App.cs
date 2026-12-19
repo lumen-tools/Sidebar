@@ -75,6 +75,9 @@ public sealed class App : Application
         Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started");
 
         _autostartOn = Autostart.IsEnabled();
+        RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
+        // Windows shuts down or signs out: stop the engines cleanly (RTSS entries, audio device).
+        SessionEnding += (_, _) => { Log.Info("Windows session ends"); Quit(); };
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
 
         _games = new GameTracker();

@@ -39,8 +39,9 @@ internal static class Uninstaller
                 catch { }
             }
 
-        // 2. Audio device, in case Sidebar was not running cleanly.
+        // 2. Audio device and the desktop RTSS's entries, in case Sidebar was not running cleanly.
         RestoreDefaultDevice();
+        try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("RTSS entries could not be restored", ex); }
 
         // 3. Autostart task.
         Autostart.Set(false);
