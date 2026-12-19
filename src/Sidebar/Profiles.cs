@@ -18,6 +18,7 @@ public sealed class PanelSettings
     public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
     public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
     public string FgQueue { get; set; } = "1";          // capture queue target 0–2
+    public bool LsEnabled { get; set; }                         // the Lossless Scaling switch: Frame Gen and scaling run only while on
     public bool CursorClip { get; set; } = true;               // keep the pointer inside the game
     public bool CursorSpeed { get; set; } = true;              // slower pointer by the scale factor
     public bool CursorHide { get; set; } = true;               // hide the pointer
@@ -71,8 +72,9 @@ public sealed class PanelSettings
     public bool TrySet(string key, JsonElement value)
     {
         if (!TrySetValue(key, value)) return false;
-        if (key == "shader" && Shader) { FrameGen = "off"; Scaling = "none"; }
-        if ((key == "frameGen" && FrameGen != "off") || (key == "scaling" && Scaling != "none")) Shader = false;
+        // Turning one on switches the other off; the Frame Gen and scaling settings themselves stay as they are.
+        if (key == "shader" && Shader) LsEnabled = false;
+        if (key == "lsEnabled" && LsEnabled) Shader = false;
         return true;
     }
 
@@ -95,6 +97,8 @@ public sealed class PanelSettings
             case "frameGen" when value.ValueKind == JsonValueKind.String &&
                 (Allowed(value.GetString(), "off", "fractional", "adaptive") || (value.GetString()!.StartsWith('x') && InRange(value.GetString()![1..], 2, 20))):
                 FrameGen = value.GetString()!; return true;
+            case "lsEnabled" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                LsEnabled = value.GetBoolean(); return true;
             case "fgFraction" when value.ValueKind == JsonValueKind.String && Decimal(value.GetString(), 1.1, 10):
                 FgFraction = Norm(value.GetString()!); return true;
             case "fgQueue" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "0", "1", "2"):
@@ -228,7 +232,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 2;
+        public int Version { get; set; } = 3;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -287,7 +291,16 @@ public sealed class ProfileStore
                     {
                         settings.CursorClip = settings.CursorSpeed = settings.CursorHide = settings.CursorScale = true;
                     }
-                loaded.Version = 2;
+            }
+            if (loaded.Version < 3)
+            {
+                // Version 3: the Lossless Scaling switch. Whoever had Frame Gen or scaling on keeps it on.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null) settings.LsEnabled = settings.FrameGen != "off" || settings.Scaling != "none";
+            }
+            if (loaded.Version < 3)
+            {
+                loaded.Version = 3;
                 _model = loaded;
                 Save();
                 return;

@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
+  settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: false, fgDrawFps: false, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "off", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
@@ -45,10 +45,10 @@ function quickRows() {
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
     { kind: "action", id: "openOverlay", label: "Overlay settings \u203a", run: () => { page = "overlay"; focusIndex = 0; render(); } },
     fpsLimitRow(s),
+    lsSwitchRow(s),
     { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
       options: quickFrameGenOptions(s) },
-    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS,
-      sub: s.scaling === "none" && s.shader ? "Turns off the shader" : "" },
+    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS },
     { kind: "action", id: "openLossless", label: "Frame Gen & scaling settings \u203a", run: () => { page = "lossless"; focusIndex = 0; render(); } },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
@@ -271,7 +271,6 @@ function quickFrameGenOptions(s) {
 /// Sets one value and tells the app (for rows whose id is not the setting itself).
 function setSetting(key, value) {
   state.settings[key] = value;
-  if (key === "frameGen" && value !== "off") state.settings.shader = false;
   send({ type: "set", key, value });
   render();
 }
@@ -282,17 +281,26 @@ function hz() { return Math.max(30, state.refreshRate || 60); }
 
 // The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
 function shaderSub(s) {
-  if (!s.shader && (s.frameGen !== "off" || s.scaling !== "none")) return "Turns off Frame Gen and scaling";
+  if (!s.shader && s.lsEnabled) return "Turns off Lossless Scaling";
   return presetLabel(s.shaderPreset);
 }
 
 function frameGenSub(s) {
   const status = (state.status || {}).frameGen;
   if (status) return status;
-  if (s.frameGen === "off" && s.shader) return "Turns off the shader";
   if (s.frameGen === "adaptive") return `Adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
   if (s.frameGen === "fractional") return `LSFG 3.1 \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
   return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
+}
+
+/// The Lossless Scaling switch: everything below can be set first; Frame Gen and scaling start when it is on.
+function lsSwitchRow(s) {
+  const parts = [];
+  if (s.frameGen && s.frameGen !== "off") parts.push(frameGenSub(s));
+  if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]);
+  const what = parts.length ? parts.join(" \u00b7 ") : "Set Frame Gen or scaling first";
+  return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
+    sub: !s.lsEnabled && s.shader ? "Turns off the shader" : ((state.status || {}).frameGen || what) };
 }
 
 function fpsLimitRow(s) {
@@ -316,6 +324,7 @@ function losslessRows() {
   const crop = (id, label) => ({ kind: "slider", id, label, min: 0, max: 1000, step: 1, editable: true, unit: "px", zeroIsValue: true,
     value: parseInt(s[id], 10) || 0, toValue: String, format: (n) => `${n} px` });
   return [
+    lsSwitchRow(s),
     { heading: "Frame generation" },
     { kind: "info", label: "Type", sub: "LSFG 3.1 \u00b7 from your Lossless Scaling" },
     { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, sub: frameGenSub(s),
@@ -334,9 +343,9 @@ function losslessRows() {
           min: 30, max: hz(), step: 1, value: s.fgTarget === "0" ? hz() : Math.min(hz(), parseInt(s.fgTarget, 10)),
           toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => `${n} fps` }]
       : []),
-    { kind: "slider", id: "flowScale", label: "Flow scale", sub: "Lower for 4K or weaker GPUs", disabled: !fgOn,
+    { kind: "slider", id: "flowScale", label: "Flow scale", sub: "Lower for 4K or weaker GPUs",
       min: 25, max: 100, step: 5, value: parseInt(s.flowScale, 10) || 100, toValue: String, format: (n) => `${n}%` },
-    { kind: "switch", id: "fgPerformance", label: "Performance", value: s.fgPerformance, disabled: !fgOn,
+    { kind: "switch", id: "fgPerformance", label: "Performance", value: s.fgPerformance,
       sub: "Lighter on the GPU, slightly less precise" },
 
     { heading: "Scaling" },
@@ -349,15 +358,15 @@ function losslessRows() {
     ...(s.scaling === "ls1"
       ? [{ kind: "switch", id: "ls1Performance", label: "Performance", value: s.ls1Performance, sub: "Lighter LS1 model" }]
       : []),
-    { kind: "seg", id: "scaleMode", label: "Mode", value: s.scaleMode || "auto", disabled: !scaled,
+    { kind: "seg", id: "scaleMode", label: "Mode", value: s.scaleMode || "auto",
       options: [["auto", "Auto"], ["custom", "Custom"]],
       sub: custom ? "Scales by the factor" : "Fills the screen from the game window" },
     ...(custom
-      ? [{ kind: "slider", id: "scaleFactor", label: "Factor", min: 1, max: 10, step: 0.05, disabled: !scaled,
+      ? [{ kind: "slider", id: "scaleFactor", label: "Factor", min: 1, max: 10, step: 0.05,
           value: parseFloat(s.scaleFactor) || 1.5, toValue: (n) => String(Math.round(n * 100) / 100), format: (n) => `\u00d7${n.toFixed(2)}` },
-         { kind: "switch", id: "scaleResize", label: "Resize before scaling", value: s.scaleResize, disabled: !scaled,
+         { kind: "switch", id: "scaleResize", label: "Resize before scaling", value: s.scaleResize,
           sub: "Makes the game window smaller by the factor first (for borderless games)" }]
-      : [{ kind: "seg", id: "scaleFit", label: "Fit", value: s.scaleFit, disabled: !scaled || s.scaling === "integer",
+      : [{ kind: "seg", id: "scaleFit", label: "Fit", value: s.scaleFit,
           options: [["stretch", "Fullscreen"], ["fit", "Aspect ratio"]] }]),
 
     { heading: "Rendering" },
@@ -552,8 +561,8 @@ function setValue(row, value) {
   if (row.disabled) return;
   if (row.set) { row.set(value); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
-  if (row.id === "shader" && value) { state.settings.frameGen = "off"; state.settings.scaling = "none"; }
-  if ((row.id === "frameGen" && value !== "off") || (row.id === "scaling" && value !== "none")) state.settings.shader = false;
+  if (row.id === "shader" && value) state.settings.lsEnabled = false;
+  if (row.id === "lsEnabled" && value) state.settings.shader = false;
   send({ type: "set", key: row.id, value });
   render();
 }

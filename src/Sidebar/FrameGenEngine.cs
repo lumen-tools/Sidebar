@@ -27,7 +27,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             _ => "off",
         };
         var scaling = settings.Scaling;
-        var active = (fg != "off" || scaling != "none") && game is not null && Native.IsWindow(game.Window);
+        var active = settings.LsEnabled && (fg != "off" || scaling != "none") && game is not null && Native.IsWindow(game.Window);
         var needsDll = fg != "off" || scaling == "ls1";
         var inv = System.Globalization.CultureInfo.InvariantCulture;
 
