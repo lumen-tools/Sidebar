@@ -107,7 +107,11 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 - **On**: Sidebar sets *Hi-Fi Cable Input* to 7.1 (headphones, 7.1 speakers) or 5.1 (5.1 speakers) and takes its sound by loopback. A running game may need a restart to pick up a new layout; the panel says so.
 - **Headphones**: chosen on the Sound page (by default a device Windows knows as headphones).
 - **Speakers**: the chosen ASIO driver. Channel routing (Windows order FL FR FC LFE BL BR SL SR → ASIO outputs) is in `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
-- **Off**: Sidebar stops; the Windows output stays as it is.
+- **Off**: Windows plays to the headphones chosen for surround, so switching surround on and off is a direct A/B comparison.
+- **The chain** works like Virtual Surround Host's "VSH Direct": Hi-Fi Cable Input is recorded by WASAPI loopback, with a silent stream played into it so it keeps delivering audio between songs; the headphones play through a drift-corrected buffer (PI control on the fill level, at most ±0.2 % speed change, more reserve after a dropout, cubic interpolation).
+- **Volume keys control headphones** (on by default): the volume of Hi-Fi Cable Input is copied to the headphones ten times a second; headphones without a volume control get it as a gain in Sidebar. Switching on starts from the headphones' volume, so nothing gets louder.
+- **Headphone correction**: AutoEq profiles (github.com/jaakkopasanen/AutoEq), searched in the database on the Sound page or imported as ParametricEQ.txt; run as RBJ biquads after the surround.
+- **Auto-reconnect** (on by default): a device that stops is opened again after a moment; one that is missing is opened when it comes back.
 
 ## Uninstall
 

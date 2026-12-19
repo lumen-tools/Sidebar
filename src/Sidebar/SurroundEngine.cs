@@ -25,7 +25,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         // The chain's format (as in Virtual Surround Host): 0 = keep what Windows has set for Hi-Fi Cable.
         public int SampleRate { get; set; }
         public int BitDepth { get; set; }
-        public int BufferSamples { get; set; } = 512;    // capture period in samples; the output and the drift buffer hold two of them
+        public int BufferSamples { get; set; } = 512;
+        public bool VolumeKeys { get; set; } = true;     // volume keys (Hi-Fi Cable's volume) control the headphones
+        public bool AutoReconnect { get; set; } = true;  // reopen the chain when a device stops or comes back
+        public bool EqEnabled { get; set; }              // AutoEq headphone correction
+        public string? EqName { get; set; }
+        public string? EqText { get; set; }              // the profile's ParametricEQ.txt    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
@@ -40,7 +45,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private string? _cableOutId;
     private string? _phonesId;          // the headphones the running headphone surround plays on
     private readonly Dictionary<string, List<(int Rate, int Bits)>> _supported = new(); // formats each device can take
-    private WasapiCapture? _capture;
+    private LoopbackSource? _capture;
+    private VolumeFollower? _volume;
+    private volatile bool _stopping;   // streams are being stopped on purpose: their "stopped" events are no failures
+    private DateTime _lastReconnect;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
     private readonly object _meterLock = new();
@@ -182,6 +190,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         LoadConfig();
         _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(), null, 0, 3000);
+        _reconnectTimer = new System.Threading.Timer(_ => Watchdog(), null, 5000, 3000);
         Dispatcher? d = null;
         using var ready = new ManualResetEventSlim();
         var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); })
@@ -256,7 +265,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private List<(string Id, string Name)> _devices = [];
     private string? _autoHeadphones;
     private (int Rate, int Bits)? _cableFormat; // Hi-Fi Cable Input's format in Windows (from the background cache) // what Sidebar picks when none is chosen (a device Windows knows as headphones)
-    private System.Threading.Timer? _devicesTimer;
+    private System.Threading.Timer? _devicesTimer, _reconnectTimer;
 
     private void RefreshDevices()
     {
@@ -304,6 +313,81 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var running = _running;
             if (running is not null && running.StartsWith("headphones")) { _running = null; Switch(running, false); }
         });
+    }
+
+    // ---------- auto-reconnect (as in Virtual Surround Host) ----------
+
+    /// <summary>A stream stopped by itself (device removed, format changed, driver reset): reopened after a moment.</summary>
+    private void StreamFailed(string what, Exception ex)
+    {
+        if (_stopping) return;
+        Log.Error($"[surround] {what} stopped", ex);
+        if (!_config.AutoReconnect) { Status = $"Audio device stopped ({what})"; return; }
+        Status = "Reconnecting audio device\u2026";
+        ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(2000); _audio.BeginInvoke(Reconnect); });
+    }
+
+    /// <summary>
+    /// Every 3 s: surround is wanted but not playing (a device was missing or stopped): reopen it, at most every 5 s.
+    /// A device that is not there simply gets opened when it appears.
+    /// </summary>
+    private void Watchdog()
+    {
+        if (!_config.AutoReconnect || _running is null || _stopping) return;
+        if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
+        _audio.BeginInvoke(Reconnect);
+    }
+
+    private void Reconnect()
+    {
+        var running = _running;
+        if (running is null || DateTime.UtcNow - _lastReconnect < TimeSpan.FromSeconds(5)) return;
+        if (_output is not null && _output.PlaybackState == PlaybackState.Playing && Status == "") return;
+        _lastReconnect = DateTime.UtcNow;
+        Log.Info("[surround] reconnecting");
+        _running = null;
+        Switch(running, false);
+    }
+
+    // ---------- settings of the chain (volume keys, auto-reconnect, headphone correction) ----------
+
+    public (bool VolumeKeys, bool AutoReconnect, bool EqEnabled, string? EqName) Options =>
+        (_config.VolumeKeys, _config.AutoReconnect, _config.EqEnabled, _config.EqName);
+
+    public void SetOption(string name, bool on) => _audio.BeginInvoke(() =>
+    {
+        switch (name)
+        {
+            case "volumeKeys": _config.VolumeKeys = on; break;
+            case "autoReconnect": _config.AutoReconnect = on; break;
+            case "eq": _config.EqEnabled = on && _config.EqText is not null; break;
+            default: return;
+        }
+        SaveConfig();
+        Log.Info($"[surround] {name}: {(on ? "on" : "off")}");
+        if (name != "autoReconnect") RestartRunning();
+    });
+
+    /// <summary>Uses an AutoEq profile (ParametricEQ.txt) for the headphones and turns the correction on.</summary>
+    public bool SetEqProfile(string name, string text)
+    {
+        if (EqProfile.Parse(text).IsEmpty) return false;
+        _audio.BeginInvoke(() =>
+        {
+            _config.EqName = name;
+            _config.EqText = text;
+            _config.EqEnabled = true;
+            SaveConfig();
+            Log.Info($"[surround] headphone correction: {name}");
+            RestartRunning();
+        });
+        return true;
+    }
+
+    private void RestartRunning()
+    {
+        var running = _running;
+        if (running is not null) { _running = null; Switch(running, false); }
     }
 
     // ---------- the chain's format ----------
@@ -512,8 +596,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         StopStreams();
         if (want is null)
         {
-            // The Windows output is the user's choice: Sidebar does not change it back (the panel warns if Windows
-            // still plays to Hi-Fi Cable and offers to switch).
+            // Surround off: Windows plays to the headphones chosen for surround, so on/off is a direct A/B comparison.
+            // (Turning it on does not change the Windows output: the panel warns and offers the switch.)
+            if (_running is not null && HeadphonesDevice is { } phones)
+                try { if (PolicyConfig.SetDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
+                catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
             Status = Detail = "";
             return;
@@ -642,11 +729,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         if (phones is null) throw new InvalidOperationException("no headphones device");
 
-        var capture = new CableLoopback(cable, BufferMs(cable.AudioClient.MixFormat.SampleRate));
-        var inRate = capture.WaveFormat.SampleRate;
-        var inChannels = capture.WaveFormat.Channels;
-        if (capture.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat && capture.WaveFormat is not WaveFormatExtensible)
-            throw new InvalidOperationException($"unexpected cable format {capture.WaveFormat}");
+        var capture = new LoopbackSource(cable);
+        var inRate = capture.SampleRate;
+        var inChannels = capture.Channels;
 
         var path = RoomPath(room) ?? RoomPath("Studio Small - WDR Control Room 1") ?? throw new FileNotFoundException("no room preset");
         var key = path + "@" + inRate + "@" + File.GetLastWriteTimeUtc(path).Ticks;
@@ -665,8 +750,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _phonesId = phones.ID;
         var outRate = phones.AudioClient.MixFormat.SampleRate;
         if (outRate != inRate) Log.Error($"[surround] headphones run at {outRate} Hz, the cable at {inRate} Hz: resampling");
-        var buffer = new DriftBuffer(2, inRate, outRate, 2 * Math.Clamp(_config.BufferSamples, 64, 1024)); // two buffers of headroom
+        var outLatencyMs = Math.Max(10, 2 * BufferMs(outRate));
+        var buffer = new DriftBuffer(2, inRate, outRate, Math.Clamp(_config.BufferSamples, 64, 1024), outRate * outLatencyMs / 1000);
         var lfe = new LowPass(LfeCutoff, inRate);
+        // AutoEq headphone correction (after the surround mix, before the limiter).
+        HeadphoneEq? eq = null;
+        if (_config.EqEnabled && _config.EqText is { } eqText && EqProfile.Parse(eqText) is { IsEmpty: false } profile)
+            eq = new HeadphoneEq(profile, inRate);
         var limiter = new Limiter(inRate);
         var B = convolver.Block;
 
@@ -682,10 +772,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var stereo = new float[B * 2];
         var fill = 0;
 
-        capture.DataAvailable += (_, e) =>
+        capture.Data += (samples, frames) =>
         {
-            var frames = e.BytesRecorded / (4 * inChannels);
-            var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
             NotePeaks(samples, frames, inChannels);
             for (var f = 0; f < frames; f++)
             {
@@ -705,17 +793,22 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     left[i] = (left[i] + bass) * MixGain;
                     right[i] = (right[i] + bass) * MixGain;
                 }
+                eq?.Process(left, right, B);
                 limiter.Process(left, right, B);
                 for (var i = 0; i < B; i++) { stereo[i * 2] = left[i]; stereo[i * 2 + 1] = right[i]; }
                 buffer.Write(stereo, B);
             }
         };
 
-        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, 2 * BufferMs(outRate));
-        output.Init(new BufferProvider(buffer, outRate));
+        var volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones.ID) : null;
+        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, outLatencyMs);
+        output.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+        output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("headphones", e.Exception); };
+        capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
         StartMeter(inChannels);
-        capture.StartRecording();
+        capture.Start();
         output.Play();
+        _volume = volume;
         _capture = capture;
         _output = output;
         _buffer = buffer;
@@ -733,9 +826,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
 
-        var capture = new CableLoopback(cable, BufferMs(cable.AudioClient.MixFormat.SampleRate));
-        var inRate = capture.WaveFormat.SampleRate;
-        var inChannels = capture.WaveFormat.Channels;
+        var capture = new LoopbackSource(cable);
+        var inRate = capture.SampleRate;
+        var inChannels = capture.Channels;
         // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6;
         // some games need the plain order 1 to 8 (the panel's "Channel order", per game).
         int[] map = channels == 6 ? _config.Map51 : straight ? [0, 1, 2, 3, 4, 5, 6, 7] : _config.Map71;
@@ -749,16 +842,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
-        var buffer = new DriftBuffer(outChannels, inRate, inRate, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
+        var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
         // Side/Rear swap: cable channels 5/6 (rear) and 7/8 (side) trade places before the channel order is applied.
         var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
         if (swap && inChannels >= 8) (source[4], source[5], source[6], source[7]) = (6, 7, 4, 5);
 
-        capture.DataAvailable += (_, e) =>
+        capture.Data += (samples, frames) =>
         {
-            var frames = e.BytesRecorded / (4 * inChannels);
-            var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
             NotePeaks(samples, frames, inChannels);
             var block = new float[frames * outChannels];
             for (var f = 0; f < frames; f++)
@@ -780,8 +871,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz, the rate of Hi-Fi Cable. Set both to the same rate.";
             return;
         }
+        capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
         StartMeter(inChannels);
-        capture.StartRecording();
+        capture.Start();
         asio.Play();
         _capture = capture;
         _output = asio;
@@ -792,10 +884,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Plays what the drift buffer holds, as 32-bit float at the output's rate.</summary>
-    private sealed class BufferProvider(DriftBuffer buffer, int rate) : IWaveProvider
+    private sealed class BufferProvider(DriftBuffer buffer, int rate, Func<float>? gain = null) : IWaveProvider
     {
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
         private float[] _scratch = [];
+        private float _gain = 1f;
 
         public int Read(byte[] dest, int offset, int count)
         {
@@ -803,6 +896,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var needed = frames * buffer.Channels;
             if (_scratch.Length < needed) _scratch = new float[needed];
             buffer.Read(_scratch, 0, frames);
+            // Volume keys on headphones without their own volume control: Sidebar turns the signal down (smoothly).
+            var target = gain?.Invoke() ?? 1f;
+            if (target != 1f || _gain != 1f)
+                for (var i = 0; i < needed; i++)
+                {
+                    if ((i % buffer.Channels) == 0) _gain += (target - _gain) * 0.002f;
+                    _scratch[i] *= _gain;
+                }
             Buffer.BlockCopy(_scratch, 0, dest, offset, needed * 4);
             return needed * 4;
         }
@@ -812,10 +913,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         _phonesId = null;
         StartMeter(0);
-        try { _capture?.StopRecording(); } catch { }
-        try { _output?.Stop(); } catch { }
+        _stopping = true;
+        try { _volume?.Dispose(); } catch { }
+        _volume = null;
         try { _capture?.Dispose(); } catch { }
+        try { _output?.Stop(); } catch { }
         try { _output?.Dispose(); } catch { }
+        _stopping = false;
         _capture = null;
         _output = null;
         _buffer = null;
@@ -837,6 +941,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public void Dispose()
     {
         _devicesTimer?.Dispose();
+        _reconnectTimer?.Dispose();
         try
         {
             _audio.Invoke(() =>
@@ -848,15 +953,4 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch { }
     }
-}
-
-/// <summary>
-/// WASAPI loopback of Hi-Fi Cable Input: what Windows plays into the cable, without its recording side (as Virtual
-/// Surround Host does with JUCE). Polled, because loopback streams do not signal events on every Windows version.
-/// </summary>
-internal sealed class CableLoopback : WasapiCapture
-{
-    public CableLoopback(MMDevice playbackDevice, int bufferMs) : base(playbackDevice, false, Math.Max(bufferMs, 3)) { }
-
-    protected override AudioClientStreamFlags GetAudioClientStreamFlags() => AudioClientStreamFlags.Loopback;
 }

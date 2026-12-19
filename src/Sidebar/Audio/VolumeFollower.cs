@@ -1,0 +1,85 @@
+using NAudio.CoreAudioApi;
+
+namespace Sidebar.Audio;
+
+/// <summary>
+/// Volume keys → headphones, as in Virtual Surround Host. The keys change the volume of Hi-Fi Cable Input (the device
+/// Windows plays into); recording it by loopback catches the audio before that volume, so it is copied to the
+/// headphones ten times a second. Headphones without a volume control of their own get it as a gain in Sidebar.
+/// When it starts, the cable takes the headphones' current volume, so switching on never makes anything louder.
+/// </summary>
+internal sealed class VolumeFollower : IDisposable
+{
+    private readonly string _cableId, _phonesId;
+    private readonly System.Threading.Timer _timer;
+    private AudioEndpointVolume? _cable, _phones;
+    private DateTime _lastLookup;
+    private int _holdTicks;
+    private bool _first = true;
+    private readonly object _gate = new();
+
+    /// <summary>The gain Sidebar applies itself (1 while the headphones take the volume).</summary>
+    public float SoftwareGain { get; private set; } = 1f;
+
+    public VolumeFollower(string cableId, string phonesId)
+    {
+        _cableId = cableId;
+        _phonesId = phonesId;
+        _timer = new System.Threading.Timer(_ => Tick(), null, 0, 100);
+    }
+
+    private void Tick()
+    {
+        if (!Monitor.TryEnter(_gate)) return;
+        try
+        {
+            if ((_cable is null || _phones is null) && DateTime.UtcNow - _lastLookup > TimeSpan.FromSeconds(2))
+            {
+                _lastLookup = DateTime.UtcNow;
+                using var e = new MMDeviceEnumerator();
+                try { _cable ??= e.GetDevice(_cableId).AudioEndpointVolume; } catch { _cable = null; }
+                try { _phones ??= e.GetDevice(_phonesId).AudioEndpointVolume; } catch { _phones = null; }
+            }
+            if (_cable is null) { SoftwareGain = 1f; return; }
+
+            float scalar; bool muted; float db;
+            try { scalar = _cable.MasterVolumeLevelScalar; muted = _cable.Mute; db = _cable.MasterVolumeLevel; }
+            catch { _cable = null; SoftwareGain = 1f; return; }
+
+            if (_first)
+            {
+                _first = false;
+                // Start from the headphones' current volume: switching on never makes anything louder.
+                if (_phones is not null)
+                    try
+                    {
+                        _cable.MasterVolumeLevelScalar = _phones.MasterVolumeLevelScalar;
+                        _cable.Mute = _phones.Mute;
+                        _holdTicks = 5; // Windows may report the new volume a moment later
+                        return;
+                    }
+                    catch { }
+            }
+            if (_holdTicks > 0) { _holdTicks--; return; }
+
+            // Every tick the headphones are set to the cable's volume (writing only when it differs).
+            var written = false;
+            if (_phones is not null)
+                try
+                {
+                    if (Math.Abs(_phones.MasterVolumeLevelScalar - scalar) > 0.0005f) _phones.MasterVolumeLevelScalar = scalar;
+                    if (_phones.Mute != muted) _phones.Mute = muted;
+                    written = true;
+                }
+                catch { _phones = null; }
+            SoftwareGain = written ? 1f : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    public void Dispose()
+    {
+        _timer.Dispose();
+        lock (_gate) { _cable = null; _phones = null; }
+    }
+}

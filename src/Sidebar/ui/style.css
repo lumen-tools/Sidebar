@@ -101,3 +101,5 @@ button { font: inherit; color: inherit; }
 .plugin-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .chevron { font-size: 22px; color: var(--quiet); line-height: 1; }
 .row.plugin:hover .chevron { color: var(--text); }
+
+.search-input { width: 100%; text-align: left; padding: 0 10px; height: 36px; margin-top: 6px; font-weight: 500; }

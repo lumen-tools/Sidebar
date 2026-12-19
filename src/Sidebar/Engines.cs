@@ -60,6 +60,9 @@ public sealed class EngineHost : IDisposable
     public List<(string Id, string Name)> HeadphoneDevices() => _surround.HeadphoneDevices();
     public (int Rate, int Bits, int BufferSamples) SurroundFormat => _surround.ChainFormat;
     public (int Rate, int Bits)? CableFormat => _surround.CableFormat;
+    public (bool VolumeKeys, bool AutoReconnect, bool EqEnabled, string? EqName) SurroundOptions => _surround.Options;
+    public void SetSurroundOption(string name, bool on) => _surround.SetOption(name, on);
+    public bool SetEqProfile(string name, string text) => _surround.SetEqProfile(name, text);
     public void SetSurroundFormat(int rate, int bits, int bufferSamples) => _surround.SetChainFormat(rate, bits, bufferSamples);
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();

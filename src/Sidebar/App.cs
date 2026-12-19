@@ -241,6 +241,65 @@ public sealed class App : Application
                 _engines.SetSurroundFormat(fr.GetInt32(), fb.GetInt32(), fm.GetInt32());
                 Dispatcher.BeginInvoke(PushState);
                 break;
+            case "surroundOption" when msg.TryGetProperty("name", out var on) && msg.TryGetProperty("value", out var ov):
+                _engines.SetSurroundOption(on.GetString() ?? "", ov.ValueKind == JsonValueKind.True);
+                Dispatcher.BeginInvoke(PushState);
+                break;
+            case "eqSearch" when msg.TryGetProperty("query", out var eqq):
+            {
+                var query = eqq.GetString() ?? "";
+                _ = Task.Run(async () =>
+                {
+                    object reply;
+                    try
+                    {
+                        var found = await Audio.AutoEqDatabase.SearchAsync(query);
+                        reply = new { type = "eqResults", items = found.Select(f => new { name = f.Name, source = f.Source, path = f.Path }).ToArray() };
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("[surround] AutoEq list could not be downloaded", ex);
+                        reply = new { type = "eqResults", items = Array.Empty<object>(), error = "Could not download the AutoEq list - check the internet connection." };
+                    }
+                    await Dispatcher.InvokeAsync(() => _panel?.Send(reply));
+                });
+                break;
+            }
+            case "eqUse" when msg.TryGetProperty("path", out var eqp) && msg.TryGetProperty("name", out var eqn):
+            {
+                var path = eqp.GetString() ?? "";
+                var name = eqn.GetString() ?? "";
+                _ = Task.Run(async () =>
+                {
+                    object reply;
+                    try
+                    {
+                        var text = await Audio.AutoEqDatabase.ProfileAsync(path);
+                        reply = _engines.SetEqProfile(name, text)
+                            ? new { type = "eqDone", ok = true, name, error = (string?)null }
+                            : new { type = "eqDone", ok = false, name, error = (string?)"This profile has no filters Sidebar can use." };
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("[surround] AutoEq profile could not be downloaded", ex);
+                        reply = new { type = "eqDone", ok = false, name, error = (string?)"Could not download this profile." };
+                    }
+                    await Dispatcher.InvokeAsync(() => { _panel?.Send(reply); PushState(); });
+                });
+                break;
+            }
+            case "eqImport":
+            {
+                var files = _panel?.PickFiles("Import headphone correction (AutoEq ParametricEQ.txt)", "AutoEq profile (*.txt)|*.txt");
+                if (files is null || files.Length == 0) break;
+                string text;
+                try { text = System.IO.File.ReadAllText(files[0]); } catch { text = ""; }
+                var name = System.IO.Path.GetFileNameWithoutExtension(files[0]).Replace(" ParametricEQ", "");
+                var ok = _engines.SetEqProfile(name, text);
+                _panel?.Send(new { type = "eqDone", ok, name, error = ok ? null : "Not an AutoEq ParametricEQ.txt" });
+                PushState();
+                break;
+            }
             case "headphonesDevice" when msg.TryGetProperty("value", out var hd) && hd.ValueKind == JsonValueKind.String:
                 _engines.SetHeadphonesDevice(hd.GetString()!);
                 Dispatcher.BeginInvoke(PushState);
@@ -344,6 +403,8 @@ public sealed class App : Application
             asioDriver = _engines.AsioDriver,
             headphoneDevices = _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
             headphonesDevice = _engines.HeadphonesDevice,
+            surroundOptions = new { volumeKeys = _engines.SurroundOptions.VolumeKeys, autoReconnect = _engines.SurroundOptions.AutoReconnect,
+                                    eq = _engines.SurroundOptions.EqEnabled, eqName = _engines.SurroundOptions.EqName },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
             autostart = _autostartOn,

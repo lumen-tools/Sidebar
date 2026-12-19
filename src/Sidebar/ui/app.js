@@ -26,7 +26,10 @@ let focusIndex = 0;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
-const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "settings", "setup"];
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "autoeq", "settings", "setup"];
+let eqQuery = "";            // AutoEq search text
+let eqResults = [];          // [{ name, source, path }]
+let eqStatus = "";           // what the search or download says
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
@@ -116,6 +119,9 @@ function soundRows() {
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, disabled: off, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
+    // As in Virtual Surround Host: volume keys, headphone correction (AutoEq), auto-reconnect.
+    { heading: "Output" },
+    ...outputRows(off),
     // The chain's format (as in Virtual Surround Host): Hi-Fi Cable, Sidebar's surround and the headphones run with it.
     { heading: "Format of the chain" },
     ...formatRows(off),
@@ -129,6 +135,42 @@ function soundRows() {
               run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
           : [])]
       : []),
+  ];
+}
+
+function outputRows(off) {
+  const s = state.settings;
+  const o = state.surroundOptions || { volumeKeys: true, autoReconnect: true, eq: false, eqName: null };
+  const opt = (name, value) => { state.surroundOptions = { ...o, [name === "eq" ? "eq" : name]: value }; send({ type: "surroundOption", name, value }); render(); };
+  return [
+    ...(s.surroundMode === "headphones" ? [
+      { kind: "switch", id: "volumeKeys", label: "Volume keys control headphones", disabled: off, value: o.volumeKeys !== false,
+        sub: "The volume of Hi-Fi Cable goes to the headphones", set: (v) => opt("volumeKeys", v) },
+      { kind: "switch", id: "eqOn", label: "Headphone correction", disabled: off || !o.eqName, value: !!o.eq && !!o.eqName,
+        sub: o.eqName ? "AutoEq \u00b7 " + o.eqName : "No profile chosen yet", set: (v) => opt("eq", v) },
+      { kind: "action", id: "eqChoose", label: "Choose headphone correction \u203a", disabled: off,
+        run: () => openPage("autoeq") },
+    ] : []),
+    { kind: "switch", id: "autoReconnect", label: "Auto-reconnect", disabled: off, value: o.autoReconnect !== false,
+      sub: "Opens the devices again when one stops or comes back", set: (v) => opt("autoReconnect", v) },
+  ];
+}
+
+// AutoEq (github.com/jaakkopasanen/AutoEq): search the database or import a ParametricEQ.txt, as in Virtual Surround Host.
+function autoEqRows() {
+  const o = state.surroundOptions || {};
+  return [
+    { heading: "Headphone correction (AutoEq)" },
+    { kind: "info", label: "Profile", sub: o.eqName || "None" },
+    { kind: "search", id: "eqSearch", label: "Search headphones", placeholder: "e.g. Bose QC Earbuds",
+      run: (q) => { eqQuery = q; eqStatus = "Searching\u2026"; eqResults = []; send({ type: "eqSearch", query: q }); render(); } },
+    ...(eqStatus ? [{ kind: "note", text: eqStatus }] : []),
+    ...eqResults.map((r, i) => ({ kind: "action", id: "eq-" + i, label: r.name, sub: r.source,
+      run: () => { eqStatus = "Downloading " + r.name + "\u2026"; send({ type: "eqUse", path: r.path, name: r.name + " (" + r.source + ")" }); render(); } })),
+    { heading: "From a file" },
+    { kind: "action", id: "eqImport", label: "Import ParametricEQ.txt \u203a", sub: "From autoeq.app or the AutoEq results",
+      run: () => send({ type: "eqImport" }) },
+    { kind: "note", text: "The correction runs after the surround, before the limiter. Don't combine it with a correction in the room preset." },
   ];
 }
 
@@ -264,6 +306,7 @@ function rowsFor(p) {
     case "shader": return shaderRows();
     case "shaderBrowse": return shaderBrowseRows();
     case "sound": return soundRows();
+    case "autoeq": return autoEqRows();
     case "setup": return setupRows();
     default: return settingsRows();
   }
@@ -546,7 +589,17 @@ function render() {
     if (row.sub) left.append(el("div", "row-sub", row.sub));
     r.append(left);
 
-    if (row.kind === "seg") {
+    if (row.kind === "search") {
+      const input = el("input", "slider-number search-input");
+      input.type = "search";
+      input.value = eqQuery;
+      input.placeholder = row.placeholder || "";
+      input.addEventListener("input", () => { eqQuery = input.value; });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); row.run(input.value); } });
+      r.classList.add("stack");
+      r.append(input);
+      row.input = input;
+    } else if (row.kind === "seg") {
       const seg = el("div", "seg");
       for (const [value, label] of row.options) {
         const b = el("button", value === row.value ? "on" : "", label);
@@ -675,6 +728,7 @@ function activate(row) {
   else if (row.kind === "cycle") cycle(row, +1);
   else if (row.kind === "action") row.run();
   else if (row.kind === "plugin") openPage(row.page);
+  else if (row.kind === "search" && row.input) { row.input.focus(); if (row.input.value) row.run(row.input.value); }
 }
 
 function cycle(row, dir) {
@@ -734,6 +788,7 @@ function nav(key) {
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse") openPage("shader");
       else if (page === "setup") openPage("settings");
+      else if (page === "autoeq") openPage("sound");
       else if (page !== "home") openPage("home");
       else send({ type: "close" });
       break;
@@ -782,6 +837,14 @@ if (host) {
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
+    } else if (msg.type === "eqResults") {
+      eqResults = Array.isArray(msg.items) ? msg.items : [];
+      eqStatus = msg.error || (eqResults.length ? `${eqResults.length} headphones` : "Nothing found");
+      if (page === "autoeq") render();
+    } else if (msg.type === "eqDone") {
+      eqStatus = msg.ok ? "Using " + msg.name : (msg.error || "This profile could not be used");
+      if (msg.ok) { state.surroundOptions = { ...(state.surroundOptions || {}), eq: true, eqName: msg.name }; page = "sound"; focusIndex = 0; }
+      render();
     } else if (msg.type === "chainCheck") {
       chainProblem = msg.problem || null;
       if (page === "sound") render();
