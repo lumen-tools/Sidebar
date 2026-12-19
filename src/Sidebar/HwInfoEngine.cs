@@ -50,7 +50,12 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
             Copy(source);
             var exe = Path.Combine(_copyDir, Environment.Is64BitOperatingSystem ? "HWiNFO64.exe" : "HWiNFO32.exe");
             if (!File.Exists(exe)) exe = Directory.GetFiles(_copyDir, "HWiNFO*.exe").FirstOrDefault() ?? exe;
-            WriteSettings(Path.ChangeExtension(exe, ".INI"));
+            var ini = Path.ChangeExtension(exe, ".INI");
+            // Your HWiNFO's settings are the starting point (sensors chosen for the OSD, units, license entries ...):
+            // copied, never changed. Then the copy gets what it needs to run unseen for the overlay.
+            var desktopIni = Path.Combine(source, Path.GetFileName(ini));
+            if (File.Exists(desktopIni)) File.Copy(desktopIni, ini, overwrite: true);
+            WriteSettings(ini);
 
             DesktopCloser.Close(Path.GetFileNameWithoutExtension(exe));
             _process = Process.Start(new ProcessStartInfo(exe)
@@ -99,7 +104,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(source, file);
-            // The desktop HWiNFO's settings stay with it: the copy has its own.
+            // Settings are copied separately (and adjusted); the uninstaller is not needed.
             if (rel.EndsWith(".INI", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("unins", StringComparison.OrdinalIgnoreCase)) continue;
             var dest = Path.Combine(_copyDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
@@ -111,7 +116,12 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
         }
     }
 
-    /// <summary>The copy's own settings: sensors only, shared memory on, no welcome screen, started minimized.</summary>
+    /// <summary>
+    /// What the copy always needs (the list that keeps HWiNFO running for an RTSS overlay): shared memory on, sensors
+    /// only and shown at start, main window and sensors minimized at start, sensors minimized instead of closed, no
+    /// automatic updates, no welcome or registration screens. Autostart is not needed: Sidebar starts it.
+    /// Which sensors go to the OSD comes with your own settings.
+    /// </summary>
     private static void WriteSettings(string ini)
     {
         Ini.Write(ini, "Settings", "SensorsOnly", "1");
@@ -121,6 +131,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
         Ini.Write(ini, "Settings", "MinimalizeMainWnd", "1");
         Ini.Write(ini, "Settings", "ShowRegDialog", "0");
         Ini.Write(ini, "Settings", "AutoUpdate", "0");
+        Ini.Write(ini, "Settings", "MinimalizeSensorsClose", "1");
     }
 
     private void Stop()
