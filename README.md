@@ -32,7 +32,11 @@ Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows 
 
 | Program | Needed for | With the setup? | Where to get it | Offline: file in `Programs\` next to the setup |
 |---|---|---|---|---|
-| Sidebar's engines (LT MangoHud, WinGlass, scalers, surround rooms) | Overlay, Shader, Lossless Scaling, Sound | ✅ included | – | – |
+| LT MangoHud (Sidebar's own copy) | Overlay (LT MangoHud engine) | ✅ included | – | – |
+| WinGlass (Sidebar's own copy, with all its shaders) | Shader | ✅ included | – | – |
+| Frame generation engine and open scalers (FSR 1, NIS, SGSR …) | Lossless Scaling | ✅ included (LSFG and LS1 need Lossless Scaling, see below) | – | – |
+| MangoHud RTSS overlays and their font | Overlay (RTSS engine) | ✅ included | – | – |
+| Surround engine and rooms (HeSuVi) | Sound | ✅ included | – | – |
 | .NET, Microsoft Edge WebView2 Runtime | the panel | ✅ included | – | – |
 | RivaTuner Statistics Server (RTSS) | FPS limit, RTSS overlay | ❌ install yourself | [guru3d.com](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/) | `[Guru3D]-RTSSSetup737Build28314.zip` or `RTSSSetup737.exe` (installed silently) |
 | VB-Audio HiFi-Cable | Sound (surround) | ❌ install yourself | [vb-audio.com/Cable](https://vb-audio.com/Cable/), "HiFi-Cable & ASIO Bridge" | `HiFiCableAsioBridgeSetup_v1007.zip` (VB-Audio's own setup window opens; restart afterwards) |
