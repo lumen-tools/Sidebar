@@ -59,6 +59,7 @@ public sealed class EngineHost : IDisposable
     public string? HeadphonesDevice => _surround.HeadphonesDevice;
     public List<(string Id, string Name)> HeadphoneDevices() => _surround.HeadphoneDevices();
     public (int Rate, int Bits, int BufferSamples) SurroundFormat => _surround.ChainFormat;
+    public (int Rate, int Bits)? CableFormat => _surround.CableFormat;
     public void SetSurroundFormat(int rate, int bits, int bufferSamples) => _surround.SetChainFormat(rate, bits, bufferSamples);
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();

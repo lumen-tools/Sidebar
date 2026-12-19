@@ -254,7 +254,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // and must never hold up the panel. The panel only reads this cache.
     private readonly object _devicesGate = new();
     private List<(string Id, string Name)> _devices = [];
-    private string? _autoHeadphones; // what Sidebar picks when none is chosen (a device Windows knows as headphones)
+    private string? _autoHeadphones;
+    private (int Rate, int Bits)? _cableFormat; // Hi-Fi Cable Input's format in Windows (from the background cache) // what Sidebar picks when none is chosen (a device Windows knows as headphones)
     private System.Threading.Timer? _devicesTimer;
 
     private void RefreshDevices()
@@ -265,7 +266,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
             var devices = list.Select(d => (d.ID, d.FriendlyName)).ToList();
             var auto = (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
-            lock (_devicesGate) { _devices = devices; _autoHeadphones = auto; }
+            // The format Hi-Fi Cable Input runs at in Windows now: the panel shows these numbers.
+            var cable = Find(e, DataFlow.Render, "Hi-Fi Cable");
+            var cableFormat = cable is null ? null : PolicyConfig.GetDeviceFormat(cable.ID);
+            lock (_devicesGate) { _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; }
         }
         catch (Exception ex) { Log.Error("[surround] playback devices could not be listed", ex); }
     }
@@ -385,13 +389,16 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public (int Rate, int Bits, int BufferSamples) ChainFormat => (_config.SampleRate, _config.BitDepth, _config.BufferSamples);
 
+    /// <summary>The format Hi-Fi Cable Input has in Windows now (null if not known yet or no cable).</summary>
+    public (int Rate, int Bits)? CableFormat { get { lock (_devicesGate) return _cableFormat; } }
+
     /// <summary>The buffer as a time at the chain's rate, for WASAPI (which takes milliseconds), at least 1 ms.</summary>
     private int BufferMs(int rate) => Math.Max(1, (int)Math.Ceiling(Math.Clamp(_config.BufferSamples, 64, 1024) * 1000.0 / Math.Max(rate, 8000)));
 
     /// <summary>Sample rate and bit depth of the cable (0 = keep Windows' setting) and the buffer; running surround restarts with them.</summary>
     public void SetChainFormat(int rate, int bits, int bufferSamples)
     {
-        if (rate is not (0 or 44100 or 48000 or 96000 or 192000) || bits is not (0 or 16 or 24 or 32) || bufferSamples is not (64 or 128 or 256 or 512 or 1024)) return;
+        if (rate is not (0 or (>= 8000 and <= 384000)) || bits is not (0 or 16 or 24 or 32) || bufferSamples is not (64 or 128 or 256 or 512 or 1024)) return;
         _audio.BeginInvoke(() =>
         {
             if (_config.SampleRate == rate && _config.BitDepth == bits && _config.BufferSamples == bufferSamples) return;
@@ -399,6 +406,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             _config.BitDepth = bits;
             _config.BufferSamples = bufferSamples;
             SaveConfig();
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(500); RefreshDevices(); });
             Log.Info($"[surround] chain: {(rate == 0 ? "Windows' rate" : rate + " Hz")}, {(bits == 0 ? "Windows' bit depth" : bits + " bit")}, buffer {bufferSamples} samples");
             var running = _running;
             if (running is not null) { _running = null; Switch(running, false); }

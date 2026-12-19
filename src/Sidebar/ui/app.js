@@ -133,18 +133,29 @@ function soundRows() {
 }
 
 function formatRows(off) {
-  const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 512 };
-  const set = (k, v) => { state.surroundFormat = { ...f, [k]: v }; send({ type: "surroundFormat", ...state.surroundFormat }); render(); };
+  const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 512, windowsRate: 0, windowsBits: 0 };
+  // Shown is the number Hi-Fi Cable runs at in Windows (or the one chosen here); choosing one sets the whole chain.
+  const rate = f.rate || f.windowsRate || 48000;
+  const bits = f.bits || f.windowsBits || 24;
+  const rates = [44100, 48000, 96000, 192000];
+  const depths = [16, 24, 32];
+  if (!rates.includes(rate)) rates.push(rate);
+  if (!depths.includes(bits)) depths.push(bits);
+  const set = (k, v) => {
+    state.surroundFormat = { ...f, rate, bits, [k]: v };
+    send({ type: "surroundFormat", rate: state.surroundFormat.rate, bits: state.surroundFormat.bits, buffer: state.surroundFormat.buffer });
+    render();
+  };
   return [
     ...(chainProblem && !off
-      ? [{ kind: "action", id: "fixChain", warn: true, label: "Make the chain the same \u203a", sub: chainProblem,
-          run: () => { chainProblem = null; send({ type: "fixChain" }); render(); } }]
+      ? [{ kind: "action", id: "fixChain", warn: true, label: "Make the chain the same \u203a", sub: "\u26a0 " + chainProblem,
+          run: () => { send({ type: "fixChain" }); } }]
       : []),
-    { kind: "cycle", id: "surroundRate", label: "Sample rate", disabled: off, value: f.rate,
-      options: [[0, "As in Windows"], [44100, "44.1 kHz"], [48000, "48 kHz"], [96000, "96 kHz"], [192000, "192 kHz"]],
+    { kind: "cycle", id: "surroundRate", label: "Sample rate", disabled: off, value: rate,
+      options: rates.sort((a, b) => a - b).map((r) => [r, (r / 1000).toFixed(1).replace(/\.0$/, "") + " kHz"]),
       set: (v) => set("rate", v) },
-    { kind: "cycle", id: "surroundBits", label: "Bit depth", disabled: off, value: f.bits,
-      options: [[0, "As in Windows"], [16, "16 bit"], [24, "24 bit"], [32, "32 bit"]],
+    { kind: "cycle", id: "surroundBits", label: "Bit depth", disabled: off, value: bits,
+      options: depths.sort((a, b) => a - b).map((b) => [b, b + " bit"]),
       set: (v) => set("bits", v) },
     { kind: "cycle", id: "surroundBuffer", label: "Buffer size", disabled: off, value: f.buffer,
       options: [[64, "64"], [128, "128"], [256, "256"], [512, "512"], [1024, "1024"]],
