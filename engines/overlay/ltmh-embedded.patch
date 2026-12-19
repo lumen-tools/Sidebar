@@ -1,5 +1,5 @@
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..188800b 100644
+index febd50e..e3904fa 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
 @@ -99,6 +99,13 @@ static const wchar_t* kScaleNames[2] = {
@@ -55,7 +55,7 @@ index febd50e..188800b 100644
                      (DWORD)(data.size() * sizeof(wchar_t)));
  }
  
-@@ -598,7 +605,9 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
+@@ -598,11 +605,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
      if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
      DWORD pid = 0;
      GetWindowThreadProcessId(w, &pid);
@@ -66,7 +66,38 @@ index febd50e..188800b 100644
      f->found = w;
      return FALSE;
  }
-@@ -853,7 +862,7 @@ struct overlay_gfx {
+ 
++// Embedded in Sidebar: the window Sidebar's shader engine (WinGlass) shows the shaded game in, a visible window
++// of WinGlass.exe that covers the game's monitor. The numbers sit on it (not on the game window underneath, which
++// WinGlass stretches) and stay out of its capture, so they are never shaded.
++static BOOL CALLBACK shader_enum(HWND w, LPARAM lp)
++{
++    ls_find* f = (ls_find*)lp;
++    if (!IsWindowVisible(w)) return TRUE;
++    RECT r;
++    if (!GetWindowRect(w, &r)) return TRUE;
++    if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
++    DWORD pid = 0;
++    GetWindowThreadProcessId(w, &pid);
++    if (process_name(pid) != L"winglass.exe") return TRUE;
++    f->found = w;
++    return FALSE;
++}
++
++static HWND find_shader_window(const RECT& game)
++{
++    if (!g_embedded) return nullptr;
++    MONITORINFO mi = { sizeof(mi) };
++    if (!GetMonitorInfoW(MonitorFromRect(&game, MONITOR_DEFAULTTONEAREST), &mi)) return nullptr;
++    ls_find f = { mi.rcMonitor, nullptr };
++    EnumWindows(shader_enum, (LPARAM)&f);
++    return f.found;
++}
++
+ static HWND find_ls_window(const RECT& game)
+ {
+     MONITORINFO mi = { sizeof(mi) };
+@@ -853,7 +889,7 @@ struct overlay_gfx {
          cpu = cpu_mode;
          hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
                                 WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
@@ -75,15 +106,52 @@ index febd50e..188800b 100644
                                 0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
          if (!hwnd) return false;
          if (cpu) {
-@@ -1122,10 +1131,14 @@ static void overlay_main()
+@@ -1012,6 +1048,7 @@ static void overlay_main()
+ 
+     bool visible = false;
+     HWND ls_wnd = nullptr;   // Lossless Scaling's window while it scales the game
++    HWND sg_wnd = nullptr;   // embedded: Sidebar's shader window while it shades the game
+     bool cpu_failed = false; // WARP could not be used: stay on the GPU
+     int ow = 0, oh = 0;   // overlay window size: only the HUD's area, not the whole game
+     RECT cur = {};
+@@ -1074,11 +1111,14 @@ static void overlay_main()
+             // a new game frame: wrong base frame rate and uneven pacing.
+             // Only then, so screenshots and recordings still show it.
+             HWND ls = (tgt.show && !tgt.desktop) ? find_ls_window(tgt.rect) : nullptr;
+-            if (ls != ls_wnd) {
++            // The shader window counts on the desktop too: Sidebar can shade the whole screen.
++            HWND sg = tgt.show ? find_shader_window(tgt.rect) : nullptr;
++            if (ls != ls_wnd || sg != sg_wnd) {
+                 ls_wnd = ls;
+-                BOOL ok = SetWindowDisplayAffinity(gfx.hwnd, (ls && !gfx.cpu) ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : WDA_NONE);
+-                log_line(L"Lossless Scaling %ls (capture exclusion %ls)", ls ? L"scaling" : L"not scaling",
+-                         ok ? L"ok" : L"failed");
++                sg_wnd = sg;
++                BOOL ok = SetWindowDisplayAffinity(gfx.hwnd, ((ls && !gfx.cpu) || sg) ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : WDA_NONE);
++                log_line(L"Lossless Scaling %ls, shader %ls (capture exclusion %ls)", ls ? L"scaling" : L"not scaling",
++                         sg ? L"on" : L"off", ok ? L"ok" : L"failed");
+                 last_topmost = 0;
+             }
+         }
+@@ -1105,7 +1145,7 @@ static void overlay_main()
+                 log_line(L"overlay drawn on the %ls", gfx.cpu ? L"CPU" : L"GPU");
+             }
+             ImGui_ImplDX11_Init(gfx.dev, gfx.ctx);
+-            SetWindowDisplayAffinity(gfx.hwnd, (ls_wnd && !gfx.cpu) ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : WDA_NONE);
++            SetWindowDisplayAffinity(gfx.hwnd, ((ls_wnd && !gfx.cpu) || sg_wnd) ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : WDA_NONE);
+             visible = false;   // show and place the new window below
+         }
+ 
+@@ -1122,10 +1162,15 @@ static void overlay_main()
              continue;
          }
  
 -        int w = tgt.rect.right - tgt.rect.left, h = tgt.rect.bottom - tgt.rect.top;
-+        // Embedded in Sidebar: while Sidebar scales the game, the numbers sit on the scaled picture (its
-+        // full-screen window), not on the small game window underneath.
++        // Embedded in Sidebar: while Sidebar scales or shades the game, the numbers sit on the scaled or shaded
++        // picture (its full-screen window), not on the small game window underneath.
 +        RECT place = tgt.rect;
 +        if (g_embedded && ls_wnd && IsWindow(ls_wnd)) GetWindowRect(ls_wnd, &place);
++        else if (sg_wnd && IsWindow(sg_wnd)) GetWindowRect(sg_wnd, &place);
 +        int w = place.right - place.left, h = place.bottom - place.top;
          if (w < 1 || h < 1) { Sleep(100); continue; }
 -        if (memcmp(&cur, &tgt.rect, sizeof(RECT)) != 0 || !visible) {
@@ -93,7 +161,7 @@ index febd50e..188800b 100644
              if (ow < 1 || oh < 1) { ow = w; oh = h; }
              ow = std::min(ow, w); oh = std::min(oh, h);
              gfx.resize(ow, oh);
-@@ -1443,7 +1456,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1443,7 +1488,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -102,7 +170,7 @@ index febd50e..188800b 100644
      return 0;
  }
  
-@@ -1473,6 +1486,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1518,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -110,7 +178,7 @@ index febd50e..188800b 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1502,7 @@ static void tray_add()
+@@ -1488,6 +1534,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -118,7 +186,7 @@ index febd50e..188800b 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1513,7 @@ static void tray_update()
+@@ -1498,6 +1545,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -126,7 +194,7 @@ index febd50e..188800b 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1526,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1558,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -134,7 +202,7 @@ index febd50e..188800b 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +1906,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +1938,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -142,7 +210,7 @@ index febd50e..188800b 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2095,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2127,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -150,7 +218,7 @@ index febd50e..188800b 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2185,10 +2204,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2236,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -182,7 +250,7 @@ index febd50e..188800b 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2242,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2274,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -191,7 +259,7 @@ index febd50e..188800b 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2258,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2290,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -200,7 +268,7 @@ index febd50e..188800b 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2287,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2319,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -209,7 +277,7 @@ index febd50e..188800b 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2314,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2346,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;

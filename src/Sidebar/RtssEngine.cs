@@ -278,7 +278,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (DesktopCloser.Close(DesktopCloser.Rtss) > 0) Thread.Sleep(2000);
 
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
-        if (ours is not null) { _process = ours; StartTrayHider(ours); return true; }
+        if (ours is not null) { _process = ours; StartTrayHider(ours); ResetGlobalProfile(); return true; }
 
         try { if (!EnsureCopy()) return false; }
         catch (Exception ex)
@@ -360,13 +360,27 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         catch { return false; }
     }
 
-    /// <summary>Sidebar's RTSS only limits frames: its own on-screen display stays off (the overlay engine shows the numbers).</summary>
+    /// <summary>
+    /// Sidebar's RTSS only limits frames: its own on-screen display stays off (the overlay engine shows the numbers).
+    /// Application detection must not be off ("None"): then RTSS only hooks games with a profile of their own, and
+    /// Sidebar keeps the limit in the global profile so it changes live. "Low" is RTSS's own default. The values found
+    /// are logged, to tell apart a game RTSS missed at its start from a profile that keeps RTSS out.
+    /// </summary>
     private void ResetGlobalProfile()
     {
         try
         {
             _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            var detection = _hooks.GetGlobal("AppDetectionLevel");
+            var osd = _hooks.GetGlobal("EnableOSD");
+            var limit = _hooks.GetGlobal("FramerateLimit");
+            Log.Info($"[fps-limit] RTSS global profile: detection level {detection?.ToString() ?? "?"}, OSD {osd?.ToString() ?? "?"}, limit {limit?.ToString() ?? "?"}");
             _hooks.SetGlobal("EnableOSD", 0);
+            if (detection is null or < 1)
+            {
+                _hooks.SetGlobal("AppDetectionLevel", 1);
+                Log.Info("[fps-limit] RTSS application detection turned on (Low): games without their own profile are hooked");
+            }
         }
         catch (Exception ex) { Log.Error("RTSS global profile could not be set", ex); }
     }
@@ -396,7 +410,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void UpdateFn();
 
         private readonly ProfileFn _load, _save;
-        private readonly PropertyFn _set;
+        private readonly PropertyFn _set, _get;
         private readonly UpdateFn _update;
 
         public Hooks(string dllPath)
@@ -405,11 +419,20 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _load = Marshal.GetDelegateForFunctionPointer<ProfileFn>(NativeLibrary.GetExport(lib, "LoadProfile"));
             _save = Marshal.GetDelegateForFunctionPointer<ProfileFn>(NativeLibrary.GetExport(lib, "SaveProfile"));
             _set = Marshal.GetDelegateForFunctionPointer<PropertyFn>(NativeLibrary.GetExport(lib, "SetProfileProperty"));
+            _get = Marshal.GetDelegateForFunctionPointer<PropertyFn>(NativeLibrary.GetExport(lib, "GetProfileProperty"));
             _update = Marshal.GetDelegateForFunctionPointer<UpdateFn>(NativeLibrary.GetExport(lib, "UpdateProfiles"));
         }
 
         public void SetFramerateLimit(string exe, int limit) => Set(exe, "FramerateLimit", limit);
         public void SetGlobal(string property, int value) => Set("", property, value);
+
+        /// <summary>A value of the global profile, or null if RTSS does not know the property.</summary>
+        public int? GetGlobal(string property)
+        {
+            _load("");
+            var value = 0;
+            return _get(property, ref value, sizeof(int)) ? value : null;
+        }
 
         private void Set(string profile, string property, int value)
         {
