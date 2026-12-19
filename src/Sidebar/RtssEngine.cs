@@ -278,7 +278,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (DesktopCloser.Close(DesktopCloser.Rtss) > 0) Thread.Sleep(2000);
 
         var ours = Process.GetProcessesByName("RTSS").FirstOrDefault(IsOurs);
-        if (ours is not null) { _process = ours; return true; }
+        if (ours is not null) { _process = ours; StartTrayHider(ours); return true; }
 
         try { if (!EnsureCopy()) return false; }
         catch (Exception ex)
@@ -300,7 +300,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
             Log.Info("[fps-limit] RTSS copy started");
-            ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(30)));
+            StartTrayHider(_process!);
             var started = _process!;
             ThreadPool.QueueUserWorkItem(_ => DialogDismisser.Watch(started, TimeSpan.FromSeconds(30)));
             ResetGlobalProfile();
@@ -346,6 +346,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch (Exception ex) { Log.Error("[fps-limit] game profiles could not be removed", ex); }
     }
+
+    private static void StartTrayHider(Process process) =>
+        new Thread(() => TrayHider.HideIconsOf(process, TimeSpan.FromSeconds(30))) { IsBackground = true, Name = "RTSS tray" }.Start();
 
     private bool IsOurs(Process p)
     {
@@ -450,21 +453,33 @@ internal static class TrayHider
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
 
+    /// <summary>
+    /// Removes the tray icon of Sidebar's RTSS. RTSS uses its main window's handle as the icon's id, so every window
+    /// of the process is tried with its own handle (and a few small ids). Runs as long as RTSS does: Explorer asks
+    /// programs to add their icons again when it restarts.
+    /// </summary>
     public static void HideIconsOf(Process process, TimeSpan within)
     {
-        var until = DateTime.UtcNow + within;
-        var removed = 0;
-        while (DateTime.UtcNow < until && removed == 0 && !process.HasExited)
+        var firstTry = DateTime.UtcNow + within;
+        var logged = false;
+        while (!process.HasExited)
         {
-            Thread.Sleep(500);
-            foreach (var hwnd in WindowsOf((uint)process.Id))
-                for (uint id = 0; id < 1024; id++)
+            var removed = 0;
+            var windows = WindowsOf((uint)process.Id);
+            foreach (var hwnd in windows)
+                foreach (var id in new[] { unchecked((uint)hwnd.ToInt64()), 0u, 1u, 100u, 128u })
                 {
                     var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
                     if (Shell_NotifyIcon(NIM_DELETE, ref nid)) removed++;
                 }
+            if (removed > 0) Log.Info("[fps-limit] RTSS tray icon removed");
+            else if (!logged && DateTime.UtcNow > firstTry)
+            {
+                Log.Info($"[fps-limit] RTSS tray icon not found yet ({windows.Count} windows tried)");
+                logged = true;
+            }
+            Thread.Sleep(removed > 0 || DateTime.UtcNow > firstTry ? 5000 : 500);
         }
-        Log.Info(removed > 0 ? "[fps-limit] RTSS tray icon removed" : $"[fps-limit] RTSS tray icon could not be removed ({WindowsOf((uint)process.Id).Count} windows tried)");
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
