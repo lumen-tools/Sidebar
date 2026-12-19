@@ -189,6 +189,10 @@ public sealed class App : Application
             case "overlayResetPct":
                 _engines.ResetOnePercentLow();
                 break;
+            case "headphonesDevice" when msg.TryGetProperty("value", out var hd) && hd.ValueKind == JsonValueKind.String:
+                _engines.SetHeadphonesDevice(hd.GetString()!);
+                Dispatcher.BeginInvoke(PushState);
+                break;
             case "asioDriver" when msg.TryGetProperty("value", out var ad) && ad.ValueKind == JsonValueKind.String:
                 _engines.SetAsioDriver(ad.GetString()!);
                 Dispatcher.BeginInvoke(PushState);
@@ -275,6 +279,8 @@ public sealed class App : Application
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             asioDrivers = SurroundEngine.AsioDrivers(),
             asioDriver = _engines.AsioDriver,
+            headphoneDevices = SurroundEngine.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
+            headphonesDevice = _engines.HeadphonesDevice,
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),

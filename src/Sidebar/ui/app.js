@@ -84,6 +84,15 @@ function soundRows() {
     // The output device itself is chosen in Windows; here it is only the format surround turns the sound into.
     { kind: "seg", id: "surroundMode", label: "Format", value: s.surroundMode, disabled: off,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
+    // Headphones: the device the headphone mix plays on (as in Virtual Surround Host). Windows itself plays to Hi-Fi Cable.
+    ...(s.surroundMode === "headphones"
+      ? [(state.headphoneDevices || []).length
+          ? { kind: "cycle", stack: true, id: "headphonesDevice", label: "Headphones", disabled: off,
+              value: state.headphonesDevice || state.headphoneDevices[0].id,
+              options: state.headphoneDevices.map((d) => [d.id, d.name]), sub: "The device surround plays on",
+              set: (v) => { state.headphonesDevice = v; send({ type: "headphonesDevice", value: v }); render(); } }
+          : { kind: "info", label: "Headphones", sub: "No playback device found besides Hi-Fi Cable", disabled: off }]
+      : []),
     ...(s.surroundMode !== "speakers51"
       ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear, disabled: off,
           sub: s.swapSideRear ? "Side/Rear swapped · for games that mix up the surround pairs" : "Standard channel routing" }]

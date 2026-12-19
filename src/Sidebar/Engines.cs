@@ -54,6 +54,8 @@ public sealed class EngineHost : IDisposable
     public void FixOutput() => _surround.FixOutput();
     public string? AsioDriver => _surround.AsioDriver;
     public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
+    public string? HeadphonesDevice => _surround.HeadphonesDevice;
+    public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
 
     public Dictionary<string, string> Status() => new()

@@ -21,6 +21,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private sealed class Config
     {
         public string? HeadphonesDeviceId { get; set; }
+        public bool HeadphonesChosen { get; set; }      // chosen in the panel: Windows' earlier default no longer replaces it
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
@@ -236,6 +237,52 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         });
     }
 
+    // ---------- headphones (as in Virtual Surround Host: the device the headphone mix plays on) ----------
+
+    /// <summary>Every active playback device except Hi-Fi Cable itself.</summary>
+    public static List<(string Id, string Name)> HeadphoneDevices()
+    {
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            return e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                .Where(d => !IsCable(d)).Select(d => (d.ID, d.FriendlyName)).ToList();
+        }
+        catch { return []; }
+    }
+
+    /// <summary>The device headphone surround plays on: the chosen one, else the one Sidebar would pick.</summary>
+    public string? HeadphonesDevice
+    {
+        get
+        {
+            var devices = HeadphoneDevices();
+            if (_config.HeadphonesDeviceId is { } id && devices.Any(d => d.Id == id)) return id;
+            try
+            {
+                using var e = new MMDeviceEnumerator();
+                var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
+                return (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
+            }
+            catch { return devices.FirstOrDefault().Id; }
+        }
+    }
+
+    /// <summary>Chooses the headphones; running headphone surround switches to them at once.</summary>
+    public void SetHeadphonesDevice(string id)
+    {
+        if (!HeadphoneDevices().Any(d => d.Id == id)) return;
+        _audio.Invoke(() =>
+        {
+            _config.HeadphonesDeviceId = id;
+            _config.HeadphonesChosen = true;
+            SaveConfig();
+            Log.Info($"[surround] headphones: {HeadphoneDevices().FirstOrDefault(d => d.Id == id).Name}");
+            var running = _running;
+            if (running is not null && running.StartsWith("headphones")) { _running = null; Switch(running, false); }
+        });
+    }
+
     public static List<(string Id, string Name)> Rooms()
     {
         var list = new List<(string, string)>();
@@ -362,7 +409,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 // The device in use until now: surround gives it back when it goes off, and plays the
                 // headphone mix on it.
                 _config.PreviousDefaultId = current.ID;
-                _config.HeadphonesDeviceId = current.ID;
+                if (!_config.HeadphonesChosen) _config.HeadphonesDeviceId = current.ID;
             }
 
             // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.
