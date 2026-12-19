@@ -14,8 +14,8 @@ internal sealed class CursorControl : IDisposable
     private static string StateFile => Path.Combine(AppPaths.DataDir, "cursor-restore.txt");
 
     private readonly bool _clip, _speed, _hide;
-    private int _originalSpeed = -1;
-    private bool _hidden, _clipped;
+    private int _originalSpeed = -1, _slowerSpeed = -1;
+    private bool _hidden, _clipped, _slowed;
 
     public CursorControl(bool clip, bool adjustSpeed, bool hide, float scale)
     {
@@ -26,19 +26,18 @@ internal sealed class CursorControl : IDisposable
         if (_speed && SystemParametersInfoW(0x0070 /* SPI_GETMOUSESPEED */, 0, out int current, 0))
         {
             _originalSpeed = current;
-            Remember();
-            var slower = Math.Clamp((int)Math.Round(current / scale), 1, 20);
-            SystemParametersInfoW(0x0071 /* SPI_SETMOUSESPEED */, 0, new IntPtr(slower), 0);
-            Log.Info($"[frame-gen] cursor speed {current} -> {slower}");
+            _slowerSpeed = Math.Clamp((int)Math.Round(current / scale), 1, 20);
+            Log.Info($"[frame-gen] cursor speed {current} -> {_slowerSpeed} while the game is in front");
         }
-        if (_hide) Hide();
     }
 
-    /// <summary>Called a few times a second: the clip follows the game, and is released while it is not in front.</summary>
+    /// <summary>
+    /// Called a few times a second. All three options only act while the game is in front: in another window the
+    /// pointer is free, at its normal speed and visible.
+    /// </summary>
     public void Update(bool gameInFront, WindowGeometry.Rect content)
     {
-        if (!_clip) return;
-        if (gameInFront)
+        if (_clip && gameInFront)
         {
             var r = new RECT { Left = content.Left, Top = content.Top, Right = content.Right, Bottom = content.Bottom };
             ClipCursor(ref r);
@@ -49,6 +48,22 @@ internal sealed class CursorControl : IDisposable
             ClipCursor(IntPtr.Zero);
             _clipped = false;
         }
+
+        if (_slowerSpeed > 0 && gameInFront != _slowed)
+        {
+            if (gameInFront) Remember();
+            SystemParametersInfoW(0x0071 /* SPI_SETMOUSESPEED */, 0, new IntPtr(gameInFront ? _slowerSpeed : _originalSpeed), 0);
+            _slowed = gameInFront;
+        }
+
+        if (_hide && gameInFront && !_hidden) Hide();
+        else if (_hidden && !gameInFront) ShowAgain();
+    }
+
+    private void ShowAgain()
+    {
+        SystemParametersInfoW(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0);
+        _hidden = false;
     }
 
     private void Hide()
@@ -66,13 +81,13 @@ internal sealed class CursorControl : IDisposable
     }
 
     private void Remember() =>
-        File.WriteAllText(StateFile, $"{_originalSpeed}\n{(_hide ? 1 : 0)}");
+        File.WriteAllText(StateFile, $"{(_speed ? _originalSpeed : -1)}\n{(_hide ? 1 : 0)}");
 
     public void Dispose()
     {
         if (_clipped) ClipCursor(IntPtr.Zero);
-        if (_originalSpeed > 0) SystemParametersInfoW(0x0071, 0, new IntPtr(_originalSpeed), 0);
-        if (_hidden) SystemParametersInfoW(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0);
+        if (_slowed) SystemParametersInfoW(0x0071, 0, new IntPtr(_originalSpeed), 0);
+        if (_hidden) ShowAgain();
         try { File.Delete(StateFile); } catch { }
     }
 

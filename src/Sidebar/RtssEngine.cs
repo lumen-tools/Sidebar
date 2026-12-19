@@ -300,7 +300,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
             Log.Info("[fps-limit] RTSS copy started");
-            ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(10)));
+            ThreadPool.QueueUserWorkItem(_ => TrayHider.HideIconsOf(_process!, TimeSpan.FromSeconds(30)));
             var started = _process!;
             ThreadPool.QueueUserWorkItem(_ => DialogDismisser.Watch(started, TimeSpan.FromSeconds(30)));
             ResetGlobalProfile();
@@ -458,15 +458,18 @@ internal static class TrayHider
         {
             Thread.Sleep(500);
             foreach (var hwnd in WindowsOf((uint)process.Id))
-                for (uint id = 0; id < 16; id++)
+                for (uint id = 0; id < 1024; id++)
                 {
                     var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
                     if (Shell_NotifyIcon(NIM_DELETE, ref nid)) removed++;
                 }
         }
-        Log.Info(removed > 0 ? "[fps-limit] RTSS tray icon removed" : "[fps-limit] RTSS tray icon could not be removed");
+        Log.Info(removed > 0 ? "[fps-limit] RTSS tray icon removed" : $"[fps-limit] RTSS tray icon could not be removed ({WindowsOf((uint)process.Id).Count} windows tried)");
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
+
+    /// <summary>All windows of the process, the message-only ones too (tray icons often belong to one of those).</summary>
     private static List<IntPtr> WindowsOf(uint pid)
     {
         var list = new List<IntPtr>();
@@ -476,6 +479,13 @@ internal static class TrayHider
             if (p == pid) list.Add(h);
             return true;
         }, IntPtr.Zero);
+        var messageOnly = new IntPtr(-3); // HWND_MESSAGE
+        var w = IntPtr.Zero;
+        while ((w = FindWindowExW(messageOnly, w, null, null)) != IntPtr.Zero)
+        {
+            Native.GetWindowThreadProcessId(w, out var p);
+            if (p == pid) list.Add(w);
+        }
         return list;
     }
 }

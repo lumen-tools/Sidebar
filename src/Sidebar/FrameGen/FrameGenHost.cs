@@ -128,7 +128,8 @@ internal static class FrameGenHost
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
                     presenter.SetVisible(gameInFront || multiDisplay);
                     if (!presenter.Hidden) presenter.KeepBelowOverlay();
-                    cursor.Update(gameInFront, WindowGeometry.Content(window, capture));
+                    // The pointer options only while the game itself is in front (not over Sidebar's panel).
+                    cursor.Update(frontPid == gamePid, WindowGeometry.Content(window, capture));
                 }
 
                 using var frame = source.Next(50);

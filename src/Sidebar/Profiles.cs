@@ -18,10 +18,10 @@ public sealed class PanelSettings
     public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
     public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
     public string FgQueue { get; set; } = "1";          // capture queue target 0–2
-    public bool CursorClip { get; set; }                // keep the pointer inside the game
-    public bool CursorSpeed { get; set; }               // slower pointer by the scale factor
-    public bool CursorHide { get; set; }                // hide the pointer
-    public bool CursorScale { get; set; }               // the pointer is part of the scaled picture
+    public bool CursorClip { get; set; } = true;               // keep the pointer inside the game
+    public bool CursorSpeed { get; set; } = true;              // slower pointer by the scale factor
+    public bool CursorHide { get; set; } = true;               // hide the pointer
+    public bool CursorScale { get; set; } = true;              // the pointer is part of the scaled picture
     public string CropLeft { get; set; } = "0";         // crop input, pixels from each edge
     public string CropTop { get; set; } = "0";
     public string CropRight { get; set; } = "0";
@@ -228,7 +228,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; } = 2;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -278,6 +278,20 @@ public sealed class ProfileStore
             var loaded = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(_path), JsonOptions);
             if (loaded is null) return;
             loaded.Games = new Dictionary<string, GameProfile>(loaded.Games, StringComparer.OrdinalIgnoreCase);
+            if (loaded.Version < 2)
+            {
+                // Version 2: Lossless Scaling's cursor options are on by default (clip, speed, hide, scale), so a click
+                // on the scaled picture never lands on the small game window's border or on the desktop.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null)
+                    {
+                        settings.CursorClip = settings.CursorSpeed = settings.CursorHide = settings.CursorScale = true;
+                    }
+                loaded.Version = 2;
+                _model = loaded;
+                Save();
+                return;
+            }
             _model = loaded;
         }
         catch (Exception ex)
