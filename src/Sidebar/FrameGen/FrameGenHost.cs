@@ -44,7 +44,10 @@ internal static class FrameGenHost
             var captureApi = Get("capture", "wgc");
             var target = Math.Max(30f, F("target", Presenter.RefreshRate(window)));
             var hdr = B("hdr");
-            var capture = new CaptureOptions(B("scalecursor"), Math.Clamp(I("queue", 1), 0, 2), hdr,
+            // Scale cursor: with the real pointer hidden, Sidebar draws it itself (Windows would capture the empty one);
+            // otherwise the capture includes the pointer.
+            var drawPointer = B("scalecursor") && B("hidecursor");
+            var capture = new CaptureOptions(B("scalecursor") && !drawPointer, Math.Clamp(I("queue", 1), 0, 2), hdr,
                 I("cropl", 0), I("cropt", 0), I("cropr", 0), I("cropb", 0));
             var options = new PresentOptions(
                 Sync: Get("sync", "default"),
@@ -98,6 +101,9 @@ internal static class FrameGenHost
 
             var scale = scaled ? (options.ScaleMode == "custom" ? options.Factor : AutoScale(presenter, source.Size)) : 1f;
             using var cursor = new CursorControl(B("clip"), B("cursorspeed"), B("hidecursor"), scale);
+            using var pointerPainter = new CursorPainter(device, cursor.Original);
+            var content = WindowGeometry.Content(window, capture);
+            var pointerOn = false;
 
             // Sidebar keeps our standard input open; when Sidebar ends, it closes and the engine stops.
             var parentGone = false;
@@ -129,7 +135,9 @@ internal static class FrameGenHost
                     presenter.SetVisible(gameInFront || multiDisplay);
                     if (!presenter.Hidden) presenter.KeepBelowOverlay();
                     // The pointer options only while the game itself is in front (not over Sidebar's panel).
-                    cursor.Update(frontPid == gamePid, WindowGeometry.Content(window, capture));
+                    content = WindowGeometry.Content(window, capture);
+                    cursor.Update(frontPid == gamePid, content);
+                    pointerOn = drawPointer && frontPid == gamePid;
                 }
 
                 using var frame = source.Next(50);
@@ -144,6 +152,7 @@ internal static class FrameGenHost
                 lastTime = frame.Time;
 
                 var box = new Vortice.Mathematics.Box(frame.X, frame.Y, 0, frame.X + w, frame.Y + h, 1);
+                var ownPointer = pointerOn ? pointerPainter.Current(content.Left, content.Top, w, h) : null;
                 if (!frameGen)
                 {
                     if (plain is null || plain.Width != w || plain.Height != h)
@@ -153,6 +162,7 @@ internal static class FrameGenHost
                     }
                     context.CopySubresourceRegion(plain.Texture, 0, 0, 0, 0, frame.Texture, 0, box);
                     if (frame.Pointer is { } p0) presenter.Painter.Pointer(plain.Rtv!, p0);
+                    if (ownPointer is not null) presenter.Painter.Pointer(plain.Rtv!, ownPointer);
                     presenter.Show(plain.Srv, w, h, window, capture, (1 / interval, 1 / interval));
                     continue;
                 }
@@ -183,6 +193,7 @@ internal static class FrameGenHost
                 context.CopySubresourceRegion(pipeline.NextSource.Texture, 0, 0, 0, 0, frame.Texture, 0, box);
                 var newest = pipeline.NextSource;
                 if (frame.Pointer is { } p1) presenter.Painter.Pointer(newest.Rtv!, p1);
+                if (ownPointer is not null) presenter.Painter.Pointer(newest.Rtv!, ownPointer);
                 var ready = pipeline.Process();
                 var fps = (1 / interval, (1 / interval) * (pipeline.Generated + 1));
 

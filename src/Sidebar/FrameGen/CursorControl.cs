@@ -15,6 +15,11 @@ internal sealed class CursorControl : IDisposable
 
     private readonly bool _clip, _speed, _hide;
     private int _originalSpeed = -1, _slowerSpeed = -1;
+    // Copies of the standard pointers, taken before they are replaced by empty ones (for drawing them ourselves).
+    private readonly Dictionary<IntPtr, IntPtr> _originals = new();
+
+    /// <summary>The pointer to draw for a pointer handle: the original look if Sidebar has hidden it, else itself.</summary>
+    public IntPtr Original(IntPtr cursor) => _originals.TryGetValue(cursor, out var copy) ? copy : cursor;
     private bool _hidden, _clipped, _slowed;
 
     public CursorControl(bool clip, bool adjustSpeed, bool hide, float scale)
@@ -70,15 +75,23 @@ internal sealed class CursorControl : IDisposable
     {
         // Every standard pointer becomes an empty one; SPI_SETCURSORS puts the user's pointers back.
         Remember();
+        if (_originals.Count == 0)
+            foreach (var id in StandardIds)
+            {
+                var system = LoadCursorW(IntPtr.Zero, new IntPtr(id));
+                if (system != IntPtr.Zero && !_originals.ContainsKey(system)) _originals[system] = CopyIcon(system);
+            }
         var andMask = Enumerable.Repeat((byte)0xFF, 32 * 4).ToArray();
         var xorMask = new byte[32 * 4];
-        foreach (var id in new uint[] { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 })
+        foreach (var id in StandardIds)
         {
             var blank = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, andMask, xorMask);
             if (blank != IntPtr.Zero) SetSystemCursor(blank, id);
         }
         _hidden = true;
     }
+
+    private static readonly uint[] StandardIds = [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651];
 
     private void Remember() =>
         File.WriteAllText(StateFile, $"{(_speed ? _originalSpeed : -1)}\n{(_hide ? 1 : 0)}");
@@ -88,6 +101,8 @@ internal sealed class CursorControl : IDisposable
         if (_clipped) ClipCursor(IntPtr.Zero);
         if (_slowed) SystemParametersInfoW(0x0071, 0, new IntPtr(_originalSpeed), 0);
         if (_hidden) ShowAgain();
+        foreach (var copy in _originals.Values) if (copy != IntPtr.Zero) DestroyIcon(copy);
+        _originals.Clear();
         try { File.Delete(StateFile); } catch { }
     }
 
@@ -106,6 +121,9 @@ internal sealed class CursorControl : IDisposable
         catch (Exception ex) { Log.Error("[frame-gen] pointer settings could not be restored", ex); }
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr instance, IntPtr name);
+    [DllImport("user32.dll")] private static extern IntPtr CopyIcon(IntPtr icon);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool ClipCursor(ref RECT r);
     [DllImport("user32.dll")] private static extern bool ClipCursor(IntPtr r);
