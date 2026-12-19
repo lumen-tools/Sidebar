@@ -286,7 +286,6 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command, List: String;
   Drivers: TArrayOfString;
-  I: Integer;
 begin
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
 
@@ -304,9 +303,8 @@ begin
   if RegKeyExists(HKLM64, UninstallKey + '\PawnIO') or RegKeyExists(HKLM32, UninstallKey + '\PawnIO') then
     List := List + '  - PawnIO' + #13#10;
   { ASIO drivers (for surround on speakers): the sound card's own or one installed for it, e.g. ASIO4ALL. }
-  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\ASIO', Drivers) then
-    for I := 0 to GetArrayLength(Drivers) - 1 do
-      List := List + '  - ASIO driver: ' + Drivers[I] + #13#10;
+  if RegGetSubkeyNames(HKLM64, 'SOFTWARE\ASIO', Drivers) and (GetArrayLength(Drivers) > 0) then
+    List := List + '  - Your ASIO driver' + #13#10;
   if List <> '' then
     MsgBox('Sidebar is removed.' + #13#10#13#10 +
            'Sidebar used these programs, which are still installed:' + #13#10#13#10 + List + #13#10 +
