@@ -45,6 +45,7 @@ internal sealed class CursorControl : IDisposable
         if (_clip && gameInFront)
         {
             var r = new RECT { Left = content.Left, Top = content.Top, Right = content.Right, Bottom = content.Bottom };
+            if (!_clipped) Remember(); // so Sidebar frees the pointer if this engine is ended from outside
             ClipCursor(ref r);
             _clipped = true;
         }
@@ -105,6 +106,19 @@ internal sealed class CursorControl : IDisposable
         _originals.Clear();
         try { File.Delete(StateFile); } catch { }
     }
+
+    /// <summary>After the engine process ended (Sidebar's side): the same as at start, and the pointer's area is freed.</summary>
+    public static void RecoverAfterEngine()
+    {
+        lock (RecoverGate)
+        {
+            if (!File.Exists(StateFile)) return;
+            ClipCursor(IntPtr.Zero);
+            RecoverAtStart();
+        }
+    }
+
+    private static readonly object RecoverGate = new();
 
     /// <summary>At Sidebar's start: puts pointer speed and pointers back if the engine did not end cleanly.</summary>
     public static void RecoverAtStart()

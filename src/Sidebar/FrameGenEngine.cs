@@ -98,9 +98,13 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             if (_process is not null)
             {
                 _process.EnableRaisingEvents = true;
+                var started = _process;
                 _process.Exited += (_, _) =>
                 {
-                    if (_process?.ExitCode == 1) Status = "Frame Gen / scaling could not start (see log.txt)";
+                    try { if (started.ExitCode == 1) Status = "Frame Gen / scaling could not start (see log.txt)"; } catch { }
+                    // However the engine ended (closed, killed, crashed): pointers, pointer speed and the pointer's
+                    // area are put back at once, not only at Sidebar's next start.
+                    FrameGen.CursorControl.RecoverAfterEngine();
                 };
             }
             _running = want;
@@ -125,11 +129,14 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             if (!_process.HasExited)
             {
                 _process.StandardInput.Close();
-                if (!_process.WaitForExit(1500)) _process.Kill();
+                if (!_process.WaitForExit(1500)) { _process.Kill(); _process.WaitForExit(1000); }
             }
         }
         catch { }
         _process = null;
+        // Before another engine starts: a killed engine leaves hidden pointers behind, and the next one would take
+        // the empty pointers for the real ones.
+        FrameGen.CursorControl.RecoverAfterEngine();
     }
 
     public void Dispose() => Stop();

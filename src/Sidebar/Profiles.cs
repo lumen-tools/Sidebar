@@ -23,7 +23,7 @@ public sealed class PanelSettings
     public bool LsEnabled { get; set; }                         // the Lossless Scaling switch: Frame Gen and scaling run only while on
     public bool CursorClip { get; set; } = true;               // keep the pointer inside the game
     public bool CursorSpeed { get; set; } = true;              // slower pointer by the scale factor
-    public bool CursorHide { get; set; } = true;               // hide the pointer
+    public bool CursorHide { get; set; }                       // hide the pointer (off: the pointer stays visible)
     public bool CursorScale { get; set; } = true;              // the pointer is part of the scaled picture
     public string CropLeft { get; set; } = "0";         // crop input, pixels from each edge
     public string CropTop { get; set; } = "0";
@@ -241,7 +241,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 4;
+        public int Version { get; set; } = 5;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -319,9 +319,16 @@ public sealed class ProfileStore
                     if (settings.FpsLimit == "off") settings.FpsLimit = "60";
                 }
             }
-            if (loaded.Version < 4)
+            if (loaded.Version < 5)
             {
-                loaded.Version = 4;
+                // Version 5: "Hide cursor" is off by default: a hidden pointer that Windows did not give back was
+                // gone until a restart, and the pointer drawn into the scaled picture is enough.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null) settings.CursorHide = false;
+            }
+            if (loaded.Version < 5)
+            {
+                loaded.Version = 5;
                 _model = loaded;
                 Save();
                 return;
