@@ -27,7 +27,10 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             _ => "off",
         };
         var scaling = settings.Scaling;
-        var active = settings.LsEnabled && (fg != "off" || scaling != "none") && game is not null && Native.IsWindow(game.Window);
+        // Borderless, as in Lossless Scaling: scaling "Off", mode "Custom", "Resize before scaling" on: the game window is
+        // stretched to the screen and shown in Sidebar's full-screen window, without upscaling. Needs no Lossless Scaling.
+        var borderless = scaling == "none" && settings.ScaleMode == "custom" && settings.ScaleResize;
+        var active = settings.LsEnabled && (fg != "off" || scaling != "none" || borderless) && game is not null && Native.IsWindow(game.Window);
         var needsDll = fg != "off" || scaling == "ls1";
         var inv = System.Globalization.CultureInfo.InvariantCulture;
 

@@ -444,7 +444,8 @@ function lsSwitchRow(s) {
   const parts = [];
   if (s.frameGen && s.frameGen !== "off") parts.push(frameGenSub(s));
   if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]);
-  const what = parts.length ? parts.join(" \u00b7 ") : "Set Frame Gen or scaling first";
+  else if ((s.scaleMode || "auto") === "custom" && s.scaleResize) parts.push("Borderless");
+  const what = parts.length ? parts.join(" \u00b7 ") : "Set Frame Gen, scaling or borderless first";
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
     sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).frameGen || what) };
 }
@@ -489,6 +490,14 @@ function losslessRows() {
       sub: "Lighter on the GPU, slightly less precise" },
 
     { heading: "Scaling" },
+    // One click for Lossless Scaling's "borderless" profile: a normal window stretched to the screen, no upscaling,
+    // so Sidebar can always open over it.
+    { kind: "action", id: "borderlessPreset", label: "Borderless window \u203a",
+      sub: "Window to full screen without upscaling: Frame Gen off, type Off, custom \u00d71, resize",
+      run: () => {
+        for (const [k, v] of [["frameGen", "off"], ["scaling", "none"], ["scaleMode", "custom"], ["scaleFactor", "1"], ["scaleResize", true]])
+          setSetting(k, v);
+      } },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
       sub: s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
     ...(sharpened
@@ -505,7 +514,8 @@ function losslessRows() {
       ? [{ kind: "slider", id: "scaleFactor", label: "Factor", min: 1, max: 10, step: 0.05,
           value: parseFloat(s.scaleFactor) || 1.5, toValue: (n) => String(Math.round(n * 100) / 100), format: (n) => `\u00d7${n.toFixed(2)}` },
          { kind: "switch", id: "scaleResize", label: "Resize before scaling", value: s.scaleResize,
-          sub: "Makes the game window smaller by the factor first (for borderless games)" }]
+          sub: scaled ? "Makes the game window smaller by the factor first (for borderless games)"
+            : "Type Off: stretches the game window to the screen, borderless, without upscaling" }]
       : [{ kind: "seg", id: "scaleFit", label: "Fit", value: s.scaleFit,
           options: [["stretch", "Fullscreen"], ["fit", "Aspect ratio"]] }]),
 

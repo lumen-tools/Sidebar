@@ -79,13 +79,15 @@ internal static class FrameGenHost
             Log.Info($"[frame-gen] output: {presenter.Description}");
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
+            // Without scaling ("Off") the window is made as large as the screen: borderless, as in Lossless Scaling.
             var scaled = options.Scaling != "none";
-            if (scaled && options.ScaleMode == "custom" && B("resize"))
+            if (options.ScaleMode == "custom" && B("resize"))
             {
                 var mon = presenter.Monitor;
-                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top,
-                    (int)Math.Round(mon.Width / options.Factor), (int)Math.Round(mon.Height / options.Factor));
-                Log.Info($"[frame-gen] game window resized to {(int)Math.Round(mon.Width / options.Factor)}x{(int)Math.Round(mon.Height / options.Factor)}");
+                var factor = scaled ? options.Factor : 1f;
+                var (rw, rh) = ((int)Math.Round(mon.Width / factor), (int)Math.Round(mon.Height / factor));
+                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh);
+                Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (borderless, no scaling)")}");
             }
 
             IFrameSource source;
