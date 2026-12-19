@@ -28,7 +28,7 @@ internal static class FrameGenHost
         bool B(string key) => Get(key, "0") == "1";
 
         IntPtr window = IntPtr.Zero;
-        WindowGeometry.Rect? resized = null;
+        WindowGeometry.Saved? resized = null;
         try
         {
             window = new IntPtr(long.Parse(Get("window", "0")));
@@ -86,7 +86,7 @@ internal static class FrameGenHost
                 var mon = presenter.Monitor;
                 var factor = scaled ? options.Factor : 1f;
                 var (rw, rh) = ((int)Math.Round(mon.Width / factor), (int)Math.Round(mon.Height / factor));
-                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh);
+                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh, borderless: !scaled);
                 Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (borderless, no scaling)")}");
             }
 

@@ -55,19 +55,49 @@ internal static class WindowGeometry
     }
 
     /// <summary>Resizes the window so that its client area is <paramref name="w"/> × <paramref name="h"/>, at the top left of its monitor.</summary>
-    public static Rect ResizeClient(IntPtr window, int monitorLeft, int monitorTop, int w, int h)
+    /// <summary>The game window as it was before "Resize before scaling", to put it back.</summary>
+    public sealed record Saved(Rect Bounds, long Style, long ExStyle);
+
+    /// <summary>
+    /// Resize before scaling: the game's picture (client area) gets exactly <paramref name="w"/> x <paramref name="h"/>
+    /// at the monitor's top left corner. Borderless (no scaling, as in Lossless Scaling): the title bar and frame are
+    /// taken off, so the picture fills the screen; before, the whole window went to the corner and the picture sat a
+    /// title bar lower and ran off the bottom.
+    /// </summary>
+    public static Saved ResizeClient(IntPtr window, int monitorLeft, int monitorTop, int w, int h, bool borderless)
     {
         GetWindowRect(window, out var before);
-        var style = (uint)GetWindowLongPtrW(window, -16 /* GWL_STYLE */).ToInt64();
-        var exStyle = (uint)GetWindowLongPtrW(window, -20 /* GWL_EXSTYLE */).ToInt64();
+        var style = GetWindowLongPtrW(window, -16 /* GWL_STYLE */).ToInt64();
+        var exStyle = GetWindowLongPtrW(window, -20 /* GWL_EXSTYLE */).ToInt64();
+        var saved = new Saved(new Rect(before.Left, before.Top, before.Right, before.Bottom), style, exStyle);
+
+        var newStyle = style;
+        var newEx = exStyle;
+        if (borderless)
+        {
+            newStyle &= ~(0x00C00000L /* CAPTION */ | 0x00040000L /* THICKFRAME */ | 0x00080000L /* SYSMENU */ |
+                          0x00020000L /* MINIMIZEBOX */ | 0x00010000L /* MAXIMIZEBOX */ | 0x00800000L /* BORDER */);
+            newEx &= ~(0x00000001L /* DLGMODALFRAME */ | 0x00000200L /* CLIENTEDGE */ | 0x00020000L /* STATICEDGE */ | 0x00000100L /* WINDOWEDGE */);
+            SetWindowLongPtrW(window, -16, new IntPtr(newStyle));
+            SetWindowLongPtrW(window, -20, new IntPtr(newEx));
+        }
         var r = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
-        AdjustWindowRectExForDpi(ref r, style, false, exStyle, GetDpiForWindow(window));
-        SetWindowPos(window, IntPtr.Zero, monitorLeft, monitorTop, r.Right - r.Left, r.Bottom - r.Top, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
-        return new Rect(before.Left, before.Top, before.Right, before.Bottom);
+        AdjustWindowRectExForDpi(ref r, (uint)newStyle, false, (uint)newEx, GetDpiForWindow(window));
+        // r.Left / r.Top are the frame's size (negative): the window starts that far before the corner.
+        SetWindowPos(window, IntPtr.Zero, monitorLeft + r.Left, monitorTop + r.Top, r.Right - r.Left, r.Bottom - r.Top,
+            0x0004 | 0x0010 | 0x0020 /* NOZORDER | NOACTIVATE | FRAMECHANGED */);
+        return saved;
     }
 
-    public static void Restore(IntPtr window, Rect r) =>
-        SetWindowPos(window, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, 0x0004 | 0x0010);
+    public static void Restore(IntPtr window, Saved saved)
+    {
+        SetWindowLongPtrW(window, -16, new IntPtr(saved.Style));
+        SetWindowLongPtrW(window, -20, new IntPtr(saved.ExStyle));
+        var r = saved.Bounds;
+        SetWindowPos(window, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, 0x0004 | 0x0010 | 0x0020);
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr value);
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
