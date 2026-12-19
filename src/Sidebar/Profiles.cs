@@ -12,6 +12,7 @@ public sealed class PanelSettings
     public string FrameGen { get; set; } = "off";       // off, x2, x3
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
+    public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
     public string ShaderPreset { get; set; } = "any";       // any, 3d, 2d, pixel
@@ -31,6 +32,8 @@ public sealed class PanelSettings
                 FrameGen = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
+            case "speakerOrder" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "standard", "straight"):
+                SpeakerOrder = value.GetString()!; return true;
             case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
                 SurroundRoom = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "any", "3d", "2d", "pixel"):

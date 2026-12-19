@@ -65,9 +65,58 @@ internal static class PolicyConfig
         return ok;
     }
 
-    /// <summary>Sets the speaker layout and format of a playback device: 24-bit PCM, which virtual cables accept.</summary>
+    /// <summary>The device (endpoint) format: sample rate and bit depth as set in the Windows sound settings.</summary>
+    public static (int Rate, int Bits)? GetDeviceFormat(string deviceId)
+    {
+        var pc = Create();
+        if (pc.GetDeviceFormat(deviceId, false, out var ptr) != 0 || ptr == IntPtr.Zero) return null;
+        try
+        {
+            var rate = Marshal.ReadInt32(ptr, 4);
+            int bits = Marshal.ReadInt16(ptr, 14);
+            if ((ushort)Marshal.ReadInt16(ptr, 0) == 0xFFFE && Marshal.ReadInt16(ptr, 16) >= 22)
+            {
+                var valid = Marshal.ReadInt16(ptr, 18);
+                if (valid > 0) bits = valid;
+            }
+            return (rate, bits);
+        }
+        finally { Marshal.FreeCoTaskMem(ptr); }
+    }
+
+    /// <summary>Sets a playback device's format (PCM, or 32-bit float when bits is 32 and isFloat).</summary>
+    public static bool SetFormat(string deviceId, int channels, uint mask, int sampleRate, int bits)
+    {
+        var pc = Create();
+        var container = bits == 24 ? 24 : bits;
+        var fmt = new WaveFormatExtensible
+        {
+            wFormatTag = 0xFFFE,
+            nChannels = (ushort)channels,
+            nSamplesPerSec = (uint)sampleRate,
+            wBitsPerSample = (ushort)container,
+            nBlockAlign = (ushort)(channels * container / 8),
+            nAvgBytesPerSec = (uint)(sampleRate * channels * container / 8),
+            cbSize = 22,
+            wValidBitsPerSample = (ushort)bits,
+            dwChannelMask = mask,
+            SubFormat = PcmSubFormat,
+        };
+        var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<WaveFormatExtensible>());
+        try
+        {
+            Marshal.StructureToPtr(fmt, ptr, false);
+            var hr = pc.SetDeviceFormat(deviceId, ptr, ptr);
+            Log.Info($"[surround] format {channels} ch, {sampleRate} Hz, {bits} bit: 0x{hr:X}");
+            return hr == 0;
+        }
+        finally { Marshal.FreeHGlobal(ptr); }
+    }
+
+    /// <summary>Sets the speaker layout of a playback device, keeping its sample rate and bit depth.</summary>
     public static bool SetSpeakerLayout(string deviceId, int channels, uint mask, int sampleRate)
     {
+        var bitsNow = GetDeviceFormat(deviceId)?.Bits ?? 24;
         var pc = Create();
         var key = new PropertyKey { fmtid = PhysicalSpeakersFmtid, pid = 3 };
         var prop = new PropVariantUInt { vt = 19 /* VT_UI4 */, value = mask };
@@ -78,11 +127,11 @@ internal static class PolicyConfig
             wFormatTag = 0xFFFE,
             nChannels = (ushort)channels,
             nSamplesPerSec = (uint)sampleRate,
-            wBitsPerSample = 24,
-            nBlockAlign = (ushort)(channels * 3),
-            nAvgBytesPerSec = (uint)(sampleRate * channels * 3),
+            wBitsPerSample = (ushort)bitsNow,
+            nBlockAlign = (ushort)(channels * bitsNow / 8),
+            nAvgBytesPerSec = (uint)(sampleRate * channels * bitsNow / 8),
             cbSize = 22,
-            wValidBitsPerSample = 24,
+            wValidBitsPerSample = (ushort)bitsNow,
             dwChannelMask = mask,
             SubFormat = PcmSubFormat,
         };

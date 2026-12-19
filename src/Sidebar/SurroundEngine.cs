@@ -32,6 +32,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     private Config _config = new();
     private readonly Dispatcher _audio; // ASIO drivers want one STA thread with a message loop
     private string? _running;           // "headphones|room" or "speakers71" etc.
+    private string? _cableOutId;
     private WasapiCapture? _capture;
     private IWavePlayer? _output;
     private DriftBuffer? _buffer;
@@ -110,6 +111,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
     {
         var want = !settings.Surround ? null
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
+            : settings.SurroundMode == "speakers71" ? "speakers71|" + settings.SpeakerOrder
             : settings.SurroundMode;
         if (want == _running) return;
         _audio.Invoke(() => Switch(want, game is not null));
@@ -150,6 +152,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
 
             // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.
             var channels = want == "speakers51" ? 6 : 8;
+            var straight = want.EndsWith("|straight");
             var mix = cableOut.AudioClient.MixFormat;
             var notice = "";
             if (mix.Channels != channels)
@@ -159,11 +162,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable
                     : gameRunning ? "Restart the game so it uses the new speaker layout" : "";
             }
             if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the default device");
+            _cableOutId = cableOut.ID;
             SaveConfig();
 
             Status = "";
             if (want.StartsWith("headphones|")) StartHeadphones(enumerator, cableIn, want["headphones|".Length..]);
-            else StartSpeakers(cableIn, channels);
+            else StartSpeakers(cableIn, channels, straight);
 
             _running = want;
             if (Status == "") Status = notice;
@@ -218,7 +222,17 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         if (!_hrirCache.TryGetValue(key, out var hrir)) _hrirCache[key] = hrir = Hrir.Load(path, inRate);
         var convolver = new BinauralConvolver(hrir.Impulses);
 
+        // Every element of the chain runs at the cable's sample rate and bit depth: the headphones follow it.
+        var cableFormat = PolicyConfig.GetDeviceFormat(_cableOutId!) ?? (inRate, 24);
+        var phonesFormat = PolicyConfig.GetDeviceFormat(phones.ID);
+        if (phonesFormat != cableFormat)
+        {
+            if (!PolicyConfig.SetFormat(phones.ID, 2, 0x3, cableFormat.Rate, cableFormat.Bits))
+                Status = $"{phones.FriendlyName} does not support {cableFormat.Rate / 1000.0:0.#} kHz / {cableFormat.Bits} bit. Set Hi-Fi Cable to a format both support.";
+            phones = enumerator.GetDevice(phones.ID); // reopen: the shared format changed
+        }
         var outRate = phones.AudioClient.MixFormat.SampleRate;
+        if (outRate != inRate) Log.Error($"[surround] headphones run at {outRate} Hz, the cable at {inRate} Hz: resampling");
         var buffer = new DriftBuffer(2, inRate, outRate, inRate / 50); // 20 ms of headroom
         var lfe = new LowPass(LfeCutoff, inRate);
         var limiter = new Limiter(inRate);
@@ -273,7 +287,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         Detail = phones.FriendlyName;
     }
 
-    private void StartSpeakers(MMDevice cableIn, int channels)
+    private void StartSpeakers(MMDevice cableIn, int channels, bool straight)
     {
         var drivers = AsioOut.GetDriverNames();
         var driver = _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
@@ -286,7 +300,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable
         var capture = new WasapiCapture(cableIn, true, 10);
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
-        var map = channels == 6 ? _config.Map51 : _config.Map71;
+        // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6;
+        // some games need the plain order 1 to 8 (the panel's "Channel order", per game).
+        int[] map = channels == 6 ? _config.Map51 : straight ? [0, 1, 2, 3, 4, 5, 6, 7] : _config.Map71;
         AsioOut asio;
         try { asio = new AsioOut(driver); }
         catch (Exception ex)
@@ -321,7 +337,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable
             Log.Error($"[surround] ASIO driver {driver} refused {inRate} Hz / {outChannels} channels", ex);
             asio.Dispose();
             capture.Dispose();
-            Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz. Set it to the same rate as Hi-Fi Cable.";
+            Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz, the rate of Hi-Fi Cable. Set both to the same rate.";
             return;
         }
         capture.StartRecording();

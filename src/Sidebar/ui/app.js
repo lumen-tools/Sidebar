@@ -8,7 +8,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", surround: false, surroundMode: "headphones", shader: false, shaderPreset: "any", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -42,6 +42,10 @@ function quickRows() {
         ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "") },
     { kind: "seg", id: "surroundMode", label: "Output", value: s.surroundMode,
       options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
+    ...(s.surroundMode === "speakers71"
+      ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder,
+          options: [["standard", "1 2 3 4 7 8 5 6"], ["straight", "1 2 3 4 5 6 7 8"]] }]
+      : []),
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
