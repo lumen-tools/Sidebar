@@ -49,6 +49,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private VolumeFollower? _volume;
     private volatile bool _stopping;   // streams are being stopped on purpose: their "stopped" events are no failures
     private DateTime _lastReconnect;
+    private string? _lastStartError;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
     private readonly object _meterLock = new();
@@ -667,12 +668,16 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             else StartSpeakers(cableOut, channels, straight, swap);
 
             _running = want;
+            _lastStartError = null;
             if (Status == "") Status = notice;
             Log.Info($"[surround] {want}");
         }
         catch (Exception ex)
         {
-            Log.Error("[surround] could not start", ex);
+            // The same failure again (auto-reconnect retries): one short line instead of the whole trace.
+            if (ex.Message == _lastStartError) Log.Info($"[surround] still cannot start: {ex.Message}");
+            else Log.Error("[surround] could not start", ex);
+            _lastStartError = ex.Message;
             StopStreams();
             Status = "Surround could not start";
             _running = want;

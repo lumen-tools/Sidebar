@@ -12,7 +12,7 @@ namespace Sidebar.Audio;
 /// </summary>
 internal sealed class LoopbackSource : IDisposable
 {
-    private readonly MMDevice _device;
+    private readonly string _deviceId;
     private Thread? _thread;
     private volatile bool _stop;
 
@@ -25,9 +25,11 @@ internal sealed class LoopbackSource : IDisposable
     /// <summary>The stream broke off (device removed, format changed, ...). Not raised for <see cref="Dispose"/>.</summary>
     public event Action<Exception>? Failed;
 
+    /// <param name="device">Only its id and format are taken here: COM objects cannot cross from the caller's thread
+    /// (STA) to the capture thread (MTA), so that thread opens the device itself.</param>
     public LoopbackSource(MMDevice device)
     {
-        _device = device;
+        _deviceId = device.ID;
         var mix = device.AudioClient.MixFormat;
         SampleRate = mix.SampleRate;
         Channels = mix.Channels;
@@ -49,10 +51,13 @@ internal sealed class LoopbackSource : IDisposable
     {
         AudioClient? capture = null, render = null;
         using var ready = new AutoResetEvent(false);
+        MMDeviceEnumerator? enumerator = null;
         try
         {
-            capture = _device.AudioClient;
-            render = _device.AudioClient;
+            enumerator = new MMDeviceEnumerator();
+            var device = enumerator.GetDevice(_deviceId);
+            capture = device.AudioClient;
+            render = device.AudioClient;
             var mix = capture.MixFormat;
             render.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.EventCallback, 0, 0, mix, Guid.Empty);
             render.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
@@ -102,6 +107,7 @@ internal sealed class LoopbackSource : IDisposable
             try { render?.Stop(); } catch { }
             try { capture?.Dispose(); } catch { }
             try { render?.Dispose(); } catch { }
+            try { enumerator?.Dispose(); } catch { }
         }
     }
 
