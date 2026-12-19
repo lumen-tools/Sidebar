@@ -128,37 +128,8 @@ public sealed class App : Application
             }
             _panel?.Send(new { type = "meter", names = meter?.Names, levels = meter?.Levels, source });
 
-            // Once a second (as in Virtual Surround Host): the current Windows output and any problem, and whether the
-            // chain's format is the same everywhere (cable input, cable output, headphones). Both talk to the audio
-            // devices, which can take a while, so they run in the background: the panel never waits for them.
-            if (++_meterTicks % 20 == 1 && !_deviceChecking)
-            {
-                _deviceChecking = true;
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    (string Device, string? Problem, string? Fix) output = ("", null, null);
-                    string? chain = null;
-                    try { output = _engines.OutputStatus(); } catch { }
-                    try { chain = _engines.SurroundChainProblem(); } catch { }
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        _deviceChecking = false;
-                        var key = output.Device + "|" + output.Problem;
-                        if (key != _lastOutputProblem)
-                        {
-                            _lastOutputProblem = key;
-                            _panel?.Send(new { type = "outputCheck", device = output.Device, problem = output.Problem, fix = output.Fix });
-                            if (output.Problem is not null) Log.Info($"[surround] output check: {output.Problem}");
-                        }
-                        if (chain != _lastChainProblem)
-                        {
-                            _lastChainProblem = chain;
-                            _panel?.Send(new { type = "chainCheck", problem = chain });
-                            if (chain is not null) Log.Info($"[surround] chain check: {chain}");
-                        }
-                    });
-                });
-            }
+            // Once a second while the panel is open (as in Virtual Surround Host).
+            if (++_meterTicks % 20 == 1) CheckDevices();
         };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
@@ -168,6 +139,53 @@ public sealed class App : Application
         // First start (or right after installing): show the setup page.
         if (!SetupDone || args.Contains("--install")) { _showSetup = true; OpenPanel(); }
         else if (args.Contains("--open")) OpenPanel(); // started from the Start menu
+    }
+
+    private bool _fixFailed; // the last "fix" did not help: the warning says so
+
+    /// <summary>
+    /// The current Windows output and any problem, and whether the chain's format is the same everywhere. Both talk to
+    /// the audio devices, which can take a while, so they run in the background: the panel never waits for them.
+    /// A warning stays until a check finds the problem gone; it cannot be clicked away.
+    /// </summary>
+    private void CheckDevices(bool afterFix = false)
+    {
+        if (_deviceChecking) return;
+        _deviceChecking = true;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            (string Device, string? Problem, string? Fix) output = ("", null, null);
+            string? chain = null;
+            try { output = _engines.OutputStatus(); } catch { }
+            try { chain = _engines.SurroundChainProblem(); } catch { }
+            Dispatcher.BeginInvoke(() =>
+            {
+                _deviceChecking = false;
+                if (afterFix) _fixFailed = output.Problem is not null;
+                else if (output.Problem is null) _fixFailed = false;
+                var problem = output.Problem is null ? null
+                    : _fixFailed ? output.Problem + ". Sidebar could not change it: set the output in the Windows sound settings." : output.Problem;
+                var key = output.Device + "|" + problem;
+                if (key != _lastOutputProblem)
+                {
+                    _lastOutputProblem = key;
+                    _panel?.Send(new { type = "outputCheck", device = output.Device, problem, fix = output.Fix });
+                    if (problem is not null) Log.Info($"[surround] output check: {problem}");
+                }
+                if (chain != _lastChainProblem)
+                {
+                    _lastChainProblem = chain;
+                    _panel?.Send(new { type = "chainCheck", problem = chain });
+                    if (chain is not null) Log.Info($"[surround] chain check: {chain}");
+                }
+            });
+        });
+    }
+
+    private void CheckAfterFix()
+    {
+        if (_deviceChecking) { ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(300); Dispatcher.BeginInvoke(CheckAfterFix); }); return; }
+        CheckDevices(afterFix: true);
     }
 
     private bool _showSetup;
@@ -194,6 +212,7 @@ public sealed class App : Application
         _games?.ForgetIfClosed();
         PushState();
         _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
+        CheckDevices(); // a wrong output is shown as soon as the panel is there
     }
 
     private void ClosePanel()
@@ -250,8 +269,8 @@ public sealed class App : Application
                 _lastChainProblem = "?";
                 break;
             case "fixOutput":
-                _engines.FixOutput();
-                _lastOutputProblem = "?";
+                // Checked again right after the fix: the warning goes only if the output is really right now.
+                _engines.FixOutput(() => Dispatcher.BeginInvoke(CheckAfterFix));
                 break;
             case "shaderParams":
             {
@@ -279,6 +298,9 @@ public sealed class App : Application
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v)) ApplyCurrent();
                 PushState();
+                // Surround switched: check the Windows output once it has been set (the engines switch in the background).
+                if (k.GetString() is "surround" or "surroundMode")
+                    ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1500); Dispatcher.BeginInvoke(() => CheckDevices()); });
                 break;
             case "perGame" when exe is not null && msg.TryGetProperty("value", out var on):
                 _profiles.SetPerGame(exe, on.ValueKind == JsonValueKind.True);

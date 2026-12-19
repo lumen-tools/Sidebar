@@ -53,7 +53,7 @@ public sealed class EngineHost : IDisposable
     public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
     public string? SurroundChainProblem() => _surround.ChainProblem();
     public void FixSurroundChain() => _surround.FixChain();
-    public void FixOutput() => _surround.FixOutput();
+    public void FixOutput(Action? done = null) => _surround.FixOutput(done);
     public string? AsioDriver => _surround.AsioDriver;
     public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
     public string? HeadphonesDevice => _surround.HeadphonesDevice;

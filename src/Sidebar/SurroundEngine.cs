@@ -135,12 +135,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
-    /// <summary>Fixes what <see cref="OutputStatus"/> found.</summary>
-    public void FixOutput()
+    /// <summary>Fixes what <see cref="OutputStatus"/> found (on the audio thread); done is called afterwards, fixed or not.</summary>
+    public void FixOutput(Action? done = null)
     {
         var running = _running;
-        _audio.Invoke(() =>
+        _audio.BeginInvoke(() =>
         {
+          try
+          {
             try
             {
                 using var e = new MMDeviceEnumerator();
@@ -168,6 +170,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (mix.Channels != wanted) { _running = null; Switch(running, false); }
             }
             catch (Exception ex) { Log.Error("[surround] output could not be fixed", ex); }
+          }
+          finally { done?.Invoke(); }
         });
     }
 

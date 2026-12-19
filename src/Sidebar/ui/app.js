@@ -63,7 +63,9 @@ function homeRows() {
       sub: (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
     { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: s.lsEnabled ? ls.sub : "Off" },
     { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
-    { kind: "plugin", page: "sound", label: "Sound", sub: s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
+    { kind: "plugin", page: "sound", label: "Sound",
+      sub: output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
+        : s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
   ];
@@ -74,13 +76,15 @@ function soundRows() {
   const off = !s.surround;
   return [
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: surroundSub(s) },
-    { kind: "meter" },
-    { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
+      sub: s.surround ? surroundSub(s) : "Turning it on makes Hi-Fi Cable Input the Windows output" },
+    // A wrong Windows output is shown right under the switch, as long as it lasts (checked when the panel opens,
+    // when surround is switched and once a second while the panel is open).
     ...(output.problem
-      ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: output.problem,
+      ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: "\u26a0 " + output.problem,
           run: () => send({ type: "fixOutput" }) }]
       : []),
+    { kind: "meter" },
+    { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
     // Without surround Windows plays its own sound unchanged: the surround settings stay visible but greyed out.
     // The output device itself is chosen in Windows; here it is only the format surround turns the sound into.
     { kind: "seg", id: "surroundMode", label: "Format", value: s.surroundMode, disabled: off,
