@@ -23,7 +23,7 @@ public sealed class PanelSettings
     public bool LsEnabled { get; set; }                         // the Lossless Scaling switch: Frame Gen and scaling run only while on
     public bool CursorClip { get; set; } = true;               // keep the pointer inside the game
     public bool CursorSpeed { get; set; } = true;              // slower pointer by the scale factor
-    public bool CursorHide { get; set; }                       // hide the pointer (off: the pointer stays visible)
+    public bool CursorHide { get; set; } = true;               // hide the pointer (on, as in Lossless Scaling)
     public bool CursorScale { get; set; } = true;              // the pointer is part of the scaled picture
     public string CropLeft { get; set; } = "0";         // crop input, pixels from each edge
     public string CropTop { get; set; } = "0";
@@ -241,7 +241,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 5;
+        public int Version { get; set; } = 6;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -326,9 +326,16 @@ public sealed class ProfileStore
                 foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
                     if (settings is not null) settings.CursorHide = false;
             }
-            if (loaded.Version < 5)
+            if (loaded.Version < 6)
             {
-                loaded.Version = 5;
+                // Version 6: "Hide cursor" is on again by default, as in Lossless Scaling (1.0.8 turned it off;
+                // the real fix was giving the pointers back whenever the engine ends).
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null) settings.CursorHide = true;
+            }
+            if (loaded.Version < 6)
+            {
+                loaded.Version = 6;
                 _model = loaded;
                 Save();
                 return;
