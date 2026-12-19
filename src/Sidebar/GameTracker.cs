@@ -19,7 +19,22 @@ public sealed class GameTracker : IDisposable
         // Sidebar's own engines
         "WinGlass.exe", "LTMangoHudWindows.exe", "RTSS.exe", "EncoderServer.exe", "EncoderServer64.exe",
         "RTSSHooksLoader.exe", "RTSSHooksLoader64.exe",
+        // Browsers, launchers and tools: a window of theirs in front keeps the game (like Lossless Scaling,
+        // frame generation and scaling stay on the game instead of jumping to them)
+        "firefox.exe", "chrome.exe", "msedge.exe", "opera.exe", "brave.exe", "vivaldi.exe", "librewolf.exe", "waterfox.exe",
+        "steam.exe", "steamwebhelper.exe", "EpicGamesLauncher.exe", "EpicWebHelper.exe", "GalaxyClient.exe",
+        "GalaxyClient Helper.exe", "Battle.net.exe", "EADesktop.exe", "EABackgroundService.exe", "UbisoftConnect.exe",
+        "upc.exe", "Playnite.DesktopApp.exe", "heroic.exe", "LosslessScaling.exe",
+        "Discord.exe", "Spotify.exe", "Teams.exe", "ms-teams.exe", "WhatsApp.exe", "Telegram.exe", "Signal.exe",
+        "HWiNFO64.exe", "HWiNFO32.exe", "MSIAfterburner.exe", "SnippingTool.exe", "ScreenClippingHost.exe",
+        "ScreenSketch.exe", "Taskmgr.exe", "obs64.exe", "obs32.exe", "Code.exe", "notepad.exe", "Notepad++.exe",
+        "mmc.exe", "SystemSettings.exe", "control.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe",
+        "OpenConsole.exe", "conhost.exe", "regedit.exe", "dllhost.exe", "rundll32.exe", "consent.exe",
+        "Nextcloud.exe", "OneDrive.exe", "AppCloser.exe", "Live.Meter.exe", "VirtualSurroundHost.exe", "VBCABLE_AsioBridge.exe",
     };
+
+    // Small windows (tooltips, sensor pop-ups, dialogs) are no game either.
+    private const int MinGameWidth = 640, MinGameHeight = 360;
 
     private readonly Native.WinEventDelegate _callback; // kept in a field so the GC never collects it
     private readonly IntPtr _hook;
@@ -66,7 +81,10 @@ public sealed class GameTracker : IDisposable
         var path = Native.GetProcessPath(pid);
         if (path is null) return null;
         var exe = System.IO.Path.GetFileName(path);
-        if (NotGames.Contains(exe)) return null;
+        if (NotGames.Contains(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return null;
+        if (Native.GetClientRect(hwnd, out var client) && (client.Right - client.Left < MinGameWidth || client.Bottom - client.Top < MinGameHeight))
+            return null;
+        if ((Native.GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return null;
 
         return new GameInfo(exe, FriendlyName(path, exe), path, hwnd);
     }
