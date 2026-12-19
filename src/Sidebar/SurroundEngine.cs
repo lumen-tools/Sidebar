@@ -597,7 +597,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (want is null)
         {
             // Surround off: Windows plays to the headphones chosen for surround, so on/off is a direct A/B comparison.
-            // (Turning it on does not change the Windows output: the panel warns and offers the switch.)
             if (_running is not null && HeadphonesDevice is { } phones)
                 try { if (PolicyConfig.SetDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
@@ -657,8 +656,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     cableOut = enumerator.GetDevice(cableOut.ID); // reopen: the shared format changed
                 }
             }
-            // The Windows output is not changed here (as in Virtual Surround Host): it is chosen in Windows, and the panel
-            // warns and offers "Use Hi-Fi Cable Input" while it is another device.
+            // Surround on: Windows plays to Hi-Fi Cable Input; off: to the chosen headphones. So switching surround is a
+            // direct A/B comparison. If the output is changed in Windows afterwards, the panel warns and offers the switch.
+            if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
             _cableOutId = cableOut.ID;
             SaveConfig();
 

@@ -79,7 +79,7 @@ function soundRows() {
   const off = !s.surround;
   return [
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
-      sub: s.surround ? surroundSub(s) : "Games play to Hi-Fi Cable Input: choose it as the Windows output" },
+      sub: s.surround ? surroundSub(s) : "On: Windows plays to Hi-Fi Cable Input. Off: to the headphones" },
     // A wrong Windows output is shown right under the switch, as long as it lasts (checked when the panel opens,
     // when surround is switched and once a second while the panel is open).
     ...(output.problem
