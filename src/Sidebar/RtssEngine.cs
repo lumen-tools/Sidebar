@@ -41,7 +41,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
         if ((Status.StartsWith("Restart the game to see") || Status.StartsWith("RTSS overlay:") || Status.StartsWith("The new RTSS overlay")) &&
-            (game is null || game.Window != _noteWindow || Status.StartsWith("The new RTSS overlay")))
+            (game is null || game.Window != _noteWindow || (Status == RestartNote && _wantLayout == _loadedLayout)))
         { Status = ""; StatusChanged?.Invoke(); }
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
@@ -126,16 +126,22 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!IsOurRtssRunning() && !_wantOsd) return;
 
         // Another layout needs a restart of Sidebar's RTSS (the Overlay editor loads a layout only when RTSS starts).
-        // That also works in a running game; afterwards the game window is nudged by one pixel and back, so RTSS takes
-        // the picture's real size again (without it, the overlay was drawn in the middle of the picture).
+        // Under a running game that leaves the overlay in the wrong place (a bar in the middle of the picture), so it
+        // waits until the game has ended - or happens at once for a game that has only just started. Meanwhile the game
+        // keeps the overlay it has and the panel says to restart the game.
         if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
         {
-            Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}{(game is null ? "" : " in " + game.Exe)}");
-            StopCopy();
-            if (game is not null && _wantOsd)
+            if (game is null || JustStarted(game))
             {
-                var window = game.Window;
-                ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(2500); NudgeWindow(window); });
+                Log.Info($"[overlay] RTSS restarts with the layout {Path.GetFileName(_wantLayout)}");
+                StopCopy();
+            }
+            else if (_wantOsd && !Status.StartsWith(RestartNote))
+            {
+                Log.Info($"[overlay] new layout {Path.GetFileName(_wantLayout)} waits until {game.Exe} has ended");
+                Status = RestartNote;
+                _noteWindow = game.Window;
+                StatusChanged?.Invoke();
             }
         }
         if (!EnsureRunning()) return;
@@ -246,19 +252,18 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         return false;
     }
 
-    /// <summary>One pixel taller and back: the game and RTSS see a new picture size and RTSS places its overlay again.</summary>
-    private static void NudgeWindow(IntPtr window)
+    private const string RestartNote = "Restart the game to see the new RTSS overlay";
+
+    /// <summary>The game's process started less than 10 seconds ago (before it draws, RTSS can still be swapped).</summary>
+    private static bool JustStarted(GameInfo game)
     {
         try
         {
-            if (!Native.IsWindow(window) || !Native.GetWindowRect(window, out var r)) return;
-            const uint flags = 0x0002 | 0x0004 | 0x0010; // NOMOVE | NOZORDER | NOACTIVATE
-            Native.SetWindowPos(window, IntPtr.Zero, 0, 0, r.Right - r.Left, r.Bottom - r.Top + 1, flags);
-            Thread.Sleep(150);
-            Native.SetWindowPos(window, IntPtr.Zero, 0, 0, r.Right - r.Left, r.Bottom - r.Top, flags);
-            Log.Info("[overlay] game window nudged so RTSS places the new overlay");
+            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            using var p = Process.GetProcessById((int)pid);
+            return DateTime.Now - p.StartTime < TimeSpan.FromSeconds(10);
         }
-        catch (Exception ex) { Log.Error("[overlay] game window could not be nudged", ex); }
+        catch { return false; }
     }
 
     private void SetOsd(bool on)
