@@ -21,11 +21,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private sealed class Config
     {
         public string? HeadphonesDeviceId { get; set; }
-        public bool HeadphonesChosen { get; set; }
+        public bool HeadphonesChosen { get; set; }      // chosen in the panel: Windows' earlier default no longer replaces it
         // The chain's format (as in Virtual Surround Host): 0 = keep what Windows has set for Hi-Fi Cable.
         public int SampleRate { get; set; }
         public int BitDepth { get; set; }
-        public int BufferMs { get; set; } = 10;          // capture period; the output and the drift buffer hold two of them      // chosen in the panel: Windows' earlier default no longer replaces it
+        public int BufferSamples { get; set; } = 512;    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
@@ -370,20 +370,23 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (running is not null) { _running = null; Switch(running, false); }
     });
 
-    public (int Rate, int Bits, int BufferMs) ChainFormat => (_config.SampleRate, _config.BitDepth, _config.BufferMs);
+    public (int Rate, int Bits, int BufferSamples) ChainFormat => (_config.SampleRate, _config.BitDepth, _config.BufferSamples);
+
+    /// <summary>The buffer as a time at the chain's rate, for WASAPI (which takes milliseconds), at least 1 ms.</summary>
+    private int BufferMs(int rate) => Math.Max(1, (int)Math.Ceiling(Math.Clamp(_config.BufferSamples, 64, 1024) * 1000.0 / Math.Max(rate, 8000)));
 
     /// <summary>Sample rate and bit depth of the cable (0 = keep Windows' setting) and the buffer; running surround restarts with them.</summary>
-    public void SetChainFormat(int rate, int bits, int bufferMs)
+    public void SetChainFormat(int rate, int bits, int bufferSamples)
     {
-        if (rate is not (0 or 44100 or 48000 or 96000 or 192000) || bits is not (0 or 16 or 24 or 32) || bufferMs is not (5 or 10 or 20 or 40)) return;
+        if (rate is not (0 or 44100 or 48000 or 96000 or 192000) || bits is not (0 or 16 or 24 or 32) || bufferSamples is not (64 or 128 or 256 or 512 or 1024)) return;
         _audio.Invoke(() =>
         {
-            if (_config.SampleRate == rate && _config.BitDepth == bits && _config.BufferMs == bufferMs) return;
+            if (_config.SampleRate == rate && _config.BitDepth == bits && _config.BufferSamples == bufferSamples) return;
             _config.SampleRate = rate;
             _config.BitDepth = bits;
-            _config.BufferMs = bufferMs;
+            _config.BufferSamples = bufferSamples;
             SaveConfig();
-            Log.Info($"[surround] chain: {(rate == 0 ? "Windows' rate" : rate + " Hz")}, {(bits == 0 ? "Windows' bit depth" : bits + " bit")}, buffer {bufferMs} ms");
+            Log.Info($"[surround] chain: {(rate == 0 ? "Windows' rate" : rate + " Hz")}, {(bits == 0 ? "Windows' bit depth" : bits + " bit")}, buffer {bufferSamples} samples");
             var running = _running;
             if (running is not null) { _running = null; Switch(running, false); }
         });
@@ -620,7 +623,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         if (phones is null) throw new InvalidOperationException("no headphones device");
 
-        var capture = new WasapiCapture(cableIn, true, Math.Clamp(_config.BufferMs, 3, 100));
+        var capture = new WasapiCapture(cableIn, true, BufferMs(cableIn.AudioClient.MixFormat.SampleRate));
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
         if (capture.WaveFormat.Encoding != WaveFormatEncoding.IeeeFloat && capture.WaveFormat is not WaveFormatExtensible)
@@ -643,7 +646,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _phonesId = phones.ID;
         var outRate = phones.AudioClient.MixFormat.SampleRate;
         if (outRate != inRate) Log.Error($"[surround] headphones run at {outRate} Hz, the cable at {inRate} Hz: resampling");
-        var buffer = new DriftBuffer(2, inRate, outRate, inRate * 2 * Math.Clamp(_config.BufferMs, 3, 100) / 1000); // two buffers of headroom
+        var buffer = new DriftBuffer(2, inRate, outRate, 2 * Math.Clamp(_config.BufferSamples, 64, 1024)); // two buffers of headroom
         var lfe = new LowPass(LfeCutoff, inRate);
         var limiter = new Limiter(inRate);
         var B = BinauralConvolver.Block;
@@ -689,7 +692,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             }
         };
 
-        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, 2 * Math.Clamp(_config.BufferMs, 3, 100));
+        var output = new WasapiOut(phones, AudioClientShareMode.Shared, true, 2 * BufferMs(outRate));
         output.Init(new BufferProvider(buffer, outRate));
         StartMeter(inChannels);
         capture.StartRecording();
@@ -711,7 +714,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
 
-        var capture = new WasapiCapture(cableIn, true, Math.Clamp(_config.BufferMs, 3, 100));
+        var capture = new WasapiCapture(cableIn, true, BufferMs(cableIn.AudioClient.MixFormat.SampleRate));
         var inRate = capture.WaveFormat.SampleRate;
         var inChannels = capture.WaveFormat.Channels;
         // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6;
@@ -727,7 +730,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
-        var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate * Math.Clamp(_config.BufferMs, 3, 100) / 1000); // ASIO runs at the cable's rate
+        var buffer = new DriftBuffer(outChannels, inRate, inRate, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
         // Side/Rear swap: cable channels 5/6 (rear) and 7/8 (side) trade places before the channel order is applied.
         var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();

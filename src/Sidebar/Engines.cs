@@ -57,8 +57,8 @@ public sealed class EngineHost : IDisposable
     public string? AsioDriver => _surround.AsioDriver;
     public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
     public string? HeadphonesDevice => _surround.HeadphonesDevice;
-    public (int Rate, int Bits, int BufferMs) SurroundFormat => _surround.ChainFormat;
-    public void SetSurroundFormat(int rate, int bits, int bufferMs) => _surround.SetChainFormat(rate, bits, bufferMs);
+    public (int Rate, int Bits, int BufferSamples) SurroundFormat => _surround.ChainFormat;
+    public void SetSurroundFormat(int rate, int bits, int bufferSamples) => _surround.SetChainFormat(rate, bits, bufferSamples);
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
 

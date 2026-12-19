@@ -299,7 +299,7 @@ public sealed class App : Application
             asioDriver = _engines.AsioDriver,
             headphoneDevices = SurroundEngine.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
             headphonesDevice = _engines.HeadphonesDevice,
-            surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferMs },
+            surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples },
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),

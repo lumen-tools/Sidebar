@@ -129,7 +129,7 @@ function soundRows() {
 }
 
 function formatRows(off) {
-  const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 10 };
+  const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 512 };
   const set = (k, v) => { state.surroundFormat = { ...f, [k]: v }; send({ type: "surroundFormat", ...state.surroundFormat }); render(); };
   return [
     ...(chainProblem && !off
@@ -142,9 +142,9 @@ function formatRows(off) {
     { kind: "cycle", id: "surroundBits", label: "Bit depth", disabled: off, value: f.bits,
       options: [[0, "As in Windows"], [16, "16 bit"], [24, "24 bit"], [32, "32 bit"]],
       set: (v) => set("bits", v) },
-    { kind: "cycle", id: "surroundBuffer", label: "Buffer", disabled: off, value: f.buffer,
-      options: [[5, "5 ms"], [10, "10 ms"], [20, "20 ms"], [40, "40 ms"]],
-      sub: "Smaller: less delay. Larger: no crackling on a busy PC",
+    { kind: "cycle", id: "surroundBuffer", label: "Buffer size", disabled: off, value: f.buffer,
+      options: [[64, "64"], [128, "128"], [256, "256"], [512, "512"], [1024, "1024"]],
+      sub: "Samples. Smaller: less delay. Larger: no crackling on a busy PC",
       set: (v) => set("buffer", v) },
   ];
 }
