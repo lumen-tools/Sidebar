@@ -18,52 +18,73 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var multiplier = settings.FrameGen switch { "x2" => 2, "x3" => 3, "x4" => 4, _ => 0 };
-        var want = multiplier > 0 && game is not null && Native.IsWindow(game.Window)
-            ? $"{game.Window}|{multiplier}|{settings.FlowScale}|{settings.FgPerformance}" : null;
+        var fg = settings.FrameGen switch { "x2" => "2", "x3" => "3", "x4" => "4", "adaptive" => "adaptive", _ => "off" };
+        var scaling = settings.Scaling;
+        var active = (fg != "off" || scaling != "none") && game is not null && Native.IsWindow(game.Window);
+        var needsDll = fg != "off" || scaling == "ls1";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
 
+        string[]? args = null;
+        if (active)
+        {
+            var dir = Components.LosslessScalingDir();
+            if (needsDll && dir is null)
+            {
+                Stop();
+                Status = "Lossless Scaling is not installed (Steam)";
+                return;
+            }
+            args =
+            [
+                "--framegen",
+                $"window={game!.Window.ToInt64()}",
+                $"dll={(dir is null ? "" : Path.Combine(dir, "Lossless.dll"))}",
+                $"fg={fg}",
+                $"target={settings.FgTarget}",
+                $"flow={(int.Parse(settings.FlowScale) / 100.0).ToString(inv)}",
+                $"model={(settings.FgPerformance ? "performance" : "quality")}",
+                $"capture={settings.FgCapture}",
+                $"sync={settings.FgSync}",
+                $"latency={settings.FgLatency}",
+                $"scaling={scaling}",
+                $"sharpness={(int.Parse(settings.ScaleSharpness) / 10.0).ToString(inv)}",
+                $"fit={settings.ScaleFit}",
+                $"ls1={(settings.Ls1Performance ? "performance" : "quality")}",
+            ];
+        }
+        var want = args is null ? null : string.Join(" ", args);
         if (want is not null && want == _running && _process is { HasExited: false }) return;
         if (want is null && _running is null) return;
 
         Stop();
         if (want is null) { Status = ""; return; }
 
-        var dir = Components.LosslessScalingDir();
-        if (dir is null)
-        {
-            Status = "Lossless Scaling is not installed (Steam)";
-            _running = want;
-            return;
-        }
-
         try
         {
             var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Sidebar.exe");
-            var flow = (int.Parse(settings.FlowScale) / 100.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var psi = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardInput = true, // closing it tells the frame generation process that Sidebar ended
-                ArgumentList = { "--framegen", game!.Window.ToInt64().ToString(), multiplier.ToString(), Path.Combine(dir, "Lossless.dll"), flow,
-                    settings.FgPerformance ? "performance" : "quality" },
+                RedirectStandardInput = true, // closing it tells the engine process that Sidebar ended
             };
+            foreach (var arg in args!) psi.ArgumentList.Add(arg);
             _process = Process.Start(psi);
             if (_process is not null)
             {
                 _process.EnableRaisingEvents = true;
                 _process.Exited += (_, _) =>
                 {
-                    if (_process?.ExitCode == 1) Status = "Frame Gen could not start (see log.txt)";
+                    if (_process?.ExitCode == 1) Status = "Frame Gen / scaling could not start (see log.txt)";
                 };
             }
             _running = want;
             Status = "";
-            Log.Info($"[frame-gen] {game.Exe}: x{multiplier}{(settings.FgPerformance ? ", performance" : "")}");
+            Log.Info($"[frame-gen] {game!.Exe}: {want}");
         }
         catch (Exception ex)
         {
-            Status = "Frame Gen could not start";
+            Status = "Frame Gen / scaling could not start";
             Log.Error("frame generation could not start", ex);
         }
     }

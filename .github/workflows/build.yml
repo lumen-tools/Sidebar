@@ -126,6 +126,30 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      # The open scaling shaders (FSR 1, NIS, SGSR and Sidebar's own) are compiled here with Microsoft's fxc.
+      - name: Scaling shaders
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fxc) { throw "fxc.exe not found" }
+          $dir = "src/Sidebar/engines/scaling"
+          $jobs = @(
+            @("blit.hlsl", "vs_5_0", "vs_main", "blit_vs", @()),
+            @("blit.hlsl", "ps_5_0", "ps_point", "blit_point", @()),
+            @("blit.hlsl", "ps_5_0", "ps_linear", "blit_linear", @()),
+            @("blit.hlsl", "ps_5_0", "ps_bicubic", "blit_bicubic", @()),
+            @("blit.hlsl", "ps_5_0", "ps_sharp_bilinear", "blit_sharp_bilinear", @()),
+            @("sgsr.hlsl", "ps_5_0", "ps_sgsr", "sgsr", @()),
+            @("fsr.hlsl", "cs_5_0", "main", "fsr_easu", @("/DSIDEBAR_EASU=1")),
+            @("fsr.hlsl", "cs_5_0", "main", "fsr_rcas", @("/DSIDEBAR_RCAS=1")),
+            @("nis.hlsl", "cs_5_0", "main", "nis", @("/DNIS_BLOCK_WIDTH=32", "/DNIS_BLOCK_HEIGHT=24", "/DNIS_THREAD_GROUP_SIZE=256"))
+          )
+          foreach ($j in $jobs) {
+            & $fxc.FullName /nologo /O3 /T $j[1] /E $j[2] @($j[4]) /Fo "$dir/$($j[3]).cso" "$dir/$($j[0])"
+            if ($LASTEXITCODE -ne 0) { throw "fxc failed for $($j[3])" }
+          }
+          Get-ChildItem "$dir/*.cso" | ForEach-Object { "{0,8}  {1}" -f $_.Length, $_.Name }
+
       - name: Publish
         run: dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained true -o out/Sidebar
 

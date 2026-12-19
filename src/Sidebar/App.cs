@@ -196,6 +196,8 @@ public sealed class App : Application
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = typeof(App).Assembly.GetName().Version?.ToString(3),
             showSetup = _showSetup,
+            // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
+            refreshRate = FrameGen.Presenter.RefreshRate(game?.Window ?? Native.GetDesktopWindow()),
         });
     }
 

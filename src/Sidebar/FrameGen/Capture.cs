@@ -8,12 +8,31 @@ using WinRT;
 
 namespace Sidebar.FrameGen;
 
+/// <summary>One captured picture of the game: the texture, the part of it that shows the game, and when it was made.</summary>
+internal sealed class CapturedFrame(ID3D11Texture2D texture, int x, int y, TimeSpan time, Action release) : IDisposable
+{
+    public ID3D11Texture2D Texture { get; } = texture;
+    public int X { get; } = x;
+    public int Y { get; } = y;
+    public TimeSpan Time { get; } = time;
+    public void Dispose() { Texture.Dispose(); release(); }
+}
+
+/// <summary>Where the game's frames come from: Windows Graphics Capture or DXGI Desktop Duplication.</summary>
+internal interface IFrameSource : IDisposable
+{
+    /// <summary>The size of the game picture (what the pipeline works on).</summary>
+    (int Width, int Height) Size { get; }
+    event Action? Closed;
+    CapturedFrame? Next(int timeoutMs);
+}
+
 /// <summary>
 /// Windows Graphics Capture of one window: works for every graphics API (DirectX 9–12, Vulkan, OpenGL) because it
 /// takes the finished picture from the compositor, never touches the game process and does not include other windows
 /// (so an overlay above the game stays out of the generated frames).
 /// </summary>
-internal sealed class WindowCapture : IDisposable
+internal sealed class WindowCapture : IFrameSource
 {
     [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IGraphicsCaptureItemInterop
@@ -73,11 +92,8 @@ internal sealed class WindowCapture : IDisposable
         try { GraphicsCaptureAccess.RequestAccessAsync(GraphicsCaptureAccessKind.Borderless).AsTask().Wait(2000); } catch { }
     }
 
-    /// <summary>
-    /// Waits for the next frame of the window. Returns its texture (valid until the frame is disposed), the time
-    /// Windows composed it, and the frame itself. Null after the timeout.
-    /// </summary>
-    public (ID3D11Texture2D Texture, TimeSpan Time, Direct3D11CaptureFrame Frame)? Next(int timeoutMs)
+    /// <summary>Waits for the next frame of the window; null after the timeout.</summary>
+    public CapturedFrame? Next(int timeoutMs)
     {
         if (!_arrived.WaitOne(timeoutMs)) return null;
         var frame = _pool.TryGetNextFrame();
@@ -95,7 +111,7 @@ internal sealed class WindowCapture : IDisposable
         var access = frame.Surface.As<IDirect3DDxgiInterfaceAccess>();
         var iid = Texture2DIid;
         var texture = new ID3D11Texture2D(access.GetInterface(ref iid));
-        return (texture, frame.SystemRelativeTime, frame);
+        return new CapturedFrame(texture, 0, 0, frame.SystemRelativeTime, frame.Dispose);
     }
 
     public (int Width, int Height) Size => (_poolSize.Width, _poolSize.Height);

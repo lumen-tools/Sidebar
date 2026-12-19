@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Runtime.InteropServices;
-using Vortice.D3DCompiler;
-using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DirectComposition;
 using Vortice.DXGI;
@@ -9,35 +7,48 @@ using Vortice.Mathematics;
 
 namespace Sidebar.FrameGen;
 
+/// <summary>How frames are shown: the settings of Lossless Scaling's output.</summary>
+internal sealed record PresentOptions(
+    string Sync,          // "vsync" or "off" (allow tearing: also for G-Sync / FreeSync)
+    int MaxLatency,       // 1–3 frames queued at most
+    string Scaling,       // a Scaler method
+    float Sharpness,      // 0..1
+    string Fit,           // "fit" (keep aspect ratio), "stretch"
+    bool ExcludeFromCapture,
+    string? LosslessDll,
+    bool Ls1Performance);
+
 /// <summary>
 /// The window the frames are shown in: borderless, topmost, click-through (mouse, keyboard and controller go to the
-/// game), never in the taskbar or Alt+Tab, covering the game's monitor like Lossless Scaling's window. It sits below
-/// the LT MangoHud overlay. Drawing goes through DirectComposition, which is what allows a click-through window.
+/// game), never in the taskbar or Alt+Tab, covering the game's monitor like Lossless Scaling's window and below the
+/// LT MangoHud overlay. It shows through its own flip-model swapchain (V-Sync, or tearing for VRR and lowest latency);
+/// where Windows refuses that, through DirectComposition (always V-Sync).
 /// </summary>
 internal sealed class Presenter : IDisposable
 {
     private const string ClassName = "SidebarFrameGen";
     private readonly ID3D11Device _d;
     private readonly ID3D11DeviceContext _c;
-    private readonly IntPtr _hwnd;
+    private readonly PresentOptions _o;
     private readonly WndProc _proc; // kept alive for the window's lifetime
-    private readonly IDCompositionDevice _dcomp;
-    private readonly IDCompositionTarget _target;
-    private readonly IDCompositionVisual _visual;
-    private IDXGISwapChain1 _swap;
-    private ID3D11RenderTargetView _rtv;
-    private readonly ID3D11VertexShader _vs;
-    private readonly ID3D11PixelShader _ps;
-    private readonly ID3D11SamplerState _sampler;
+    private IntPtr _hwnd;
+    private IDXGISwapChain1 _swap = null!;
+    private ID3D11RenderTargetView _rtv = null!;
+    private IDCompositionDevice? _dcomp;
+    private IDCompositionTarget? _target;
+    private IDCompositionVisual? _visual;
+    private bool _tearing;
+    private readonly Scaler _scaler;
     private RECT _monitor;
 
-    public Presenter(ID3D11Device device, IntPtr gameWindow)
+    public string Description { get; private set; } = "";
+
+    public Presenter(ID3D11Device device, IntPtr gameWindow, PresentOptions options)
     {
         _d = device;
         _c = device.ImmediateContext;
+        _o = options;
         _monitor = MonitorRect(gameWindow);
-        int w = _monitor.Right - _monitor.Left, h = _monitor.Bottom - _monitor.Top;
-
         _proc = (hwnd, msg, wp, lp) => msg == 0x0084 /* WM_NCHITTEST */ ? new IntPtr(-1) /* HTTRANSPARENT */ : DefWindowProcW(hwnd, msg, wp, lp);
         var wc = new WNDCLASSEX
         {
@@ -47,48 +58,77 @@ internal sealed class Presenter : IDisposable
             lpszClassName = ClassName,
         };
         RegisterClassExW(ref wc);
-        const uint exStyle = 0x00200000 /* NOREDIRECTIONBITMAP */ | 0x8 /* TOPMOST */ | 0x80000 /* LAYERED */ |
-                             0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */;
-        _hwnd = CreateWindowExW(exStyle, ClassName, "Sidebar Frame Generation", 0x80000000 /* POPUP */,
-            _monitor.Left, _monitor.Top, w, h, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
-        if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("frame generation window could not be created");
-        SetLayeredWindowAttributes(_hwnd, 0, 255, 2 /* LWA_ALPHA */);
 
-        using var dxgiDevice = device.QueryInterface<IDXGIDevice>();
+        using var dxgiDevice = device.QueryInterface<IDXGIDevice1>();
+        dxgiDevice.MaximumFrameLatency = (uint)Math.Clamp(options.MaxLatency, 1, 3);
         using var adapter = dxgiDevice.GetAdapter();
         using var factory = adapter.GetParent<IDXGIFactory2>();
-        _swap = factory.CreateSwapChainForComposition(device, new SwapChainDescription1
+        var tearingSupported = false;
+        try
         {
-            Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm,
-            SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
-            BufferCount = 2, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = AlphaMode.Ignore,
-        });
+            using var f5 = factory.QueryInterfaceOrNull<IDXGIFactory5>();
+            tearingSupported = f5 is not null && f5.PresentAllowTearing;
+        }
+        catch { }
+
+        int w = Width, h = Height;
+        try
+        {
+            // Own swapchain on the window: what allows tearing and VRR.
+            _hwnd = CreateOutputWindow(false);
+            _tearing = options.Sync == "off" && tearingSupported;
+            _swap = factory.CreateSwapChainForHwnd(device, _hwnd, new SwapChainDescription1
+            {
+                Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
+                BufferCount = 3, Scaling = Scaling.None, SwapEffect = SwapEffect.FlipDiscard, AlphaMode = AlphaMode.Ignore,
+                Flags = _tearing ? SwapChainFlags.AllowTearing : SwapChainFlags.None,
+            });
+            factory.MakeWindowAssociation(_hwnd, WindowAssociationFlags.IgnoreAll);
+            Description = $"window swapchain, {(_tearing ? "tearing allowed (VRR)" : "V-Sync")}, max latency {options.MaxLatency}";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[frame-gen] own swapchain refused, using the compositor", ex);
+            if (_hwnd != IntPtr.Zero) DestroyWindow(_hwnd);
+            _tearing = false;
+            _hwnd = CreateOutputWindow(true);
+            _swap = factory.CreateSwapChainForComposition(device, new SwapChainDescription1
+            {
+                Width = (uint)w, Height = (uint)h, Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
+                BufferCount = 2, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = AlphaMode.Ignore,
+            });
+            _dcomp = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
+            _dcomp.CreateTargetForHwnd(_hwnd, true, out _target).CheckError();
+            _visual = _dcomp.CreateVisual();
+            _visual.SetContent(_swap);
+            _target!.SetRoot(_visual);
+            _dcomp.Commit();
+            Description = $"compositor overlay, V-Sync, max latency {options.MaxLatency}";
+        }
         _rtv = CreateRtv();
+        _scaler = new Scaler(device, options.Scaling, options.Sharpness, options.LosslessDll, options.Ls1Performance);
+        Description += $", scaling {_scaler.Method}";
 
-        _dcomp = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
-        _dcomp.CreateTargetForHwnd(_hwnd, true, out _target).CheckError();
-        _visual = _dcomp.CreateVisual();
-        _visual.SetContent(_swap);
-        _target.SetRoot(_visual);
-        _dcomp.Commit();
-
-        // A full-screen triangle that copies a texture into a rectangle of the window.
-        const string hlsl = @"
-Texture2D tex : register(t0); SamplerState smp : register(s0);
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-V vs(uint id : SV_VertexID) { V o; o.uv = float2((id << 1) & 2, id & 2); o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }
-float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
-        _vs = device.CreateVertexShader(Compiler.Compile(hlsl, "vs", "blit", "vs_5_0").Span);
-        _ps = device.CreatePixelShader(Compiler.Compile(hlsl, "ps", "blit", "ps_5_0").Span);
-        _sampler = device.CreateSamplerState(new SamplerDescription
-        {
-            Filter = Filter.MinMagMipPoint,
-            AddressU = TextureAddressMode.Clamp, AddressV = TextureAddressMode.Clamp, AddressW = TextureAddressMode.Clamp,
-            ComparisonFunc = ComparisonFunction.Never, MaxAnisotropy = 1, MaxLOD = float.MaxValue,
-        });
-
+        // Hidden from screen capture (and from DXGI capture, so Sidebar never captures its own frames), as Lossless Scaling does.
+        if (options.ExcludeFromCapture) SetWindowDisplayAffinity(_hwnd, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);
         KeepBelowOverlay();
+    }
+
+    private int Width => _monitor.Right - _monitor.Left;
+    private int Height => _monitor.Bottom - _monitor.Top;
+
+    private IntPtr CreateOutputWindow(bool composition)
+    {
+        uint exStyle = 0x8 /* TOPMOST */ | 0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */;
+        if (composition) exStyle |= 0x00200000; // NOREDIRECTIONBITMAP
+        var hwnd = CreateWindowExW(exStyle, ClassName, "Sidebar Frame Generation", 0x80000000 /* POPUP */,
+            _monitor.Left, _monitor.Top, Width, Height, IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+        if (hwnd == IntPtr.Zero) throw new InvalidOperationException("frame generation window could not be created");
+        SetLayeredWindowAttributes(hwnd, 0, 255, 2 /* LWA_ALPHA */);
+        return hwnd;
     }
 
     private ID3D11RenderTargetView CreateRtv()
@@ -111,29 +151,48 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
         var m = MonitorRect(gameWindow);
         if (m.Left == _monitor.Left && m.Top == _monitor.Top && m.Right == _monitor.Right && m.Bottom == _monitor.Bottom) return;
         _monitor = m;
-        int w = m.Right - m.Left, h = m.Bottom - m.Top;
-        SetWindowPos(_hwnd, IntPtr.Zero, m.Left, m.Top, w, h, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
+        SetWindowPos(_hwnd, IntPtr.Zero, m.Left, m.Top, Width, Height, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
         _rtv.Dispose();
-        _swap.ResizeBuffers(2, (uint)w, (uint)h, Format.B8G8R8A8_UNorm, SwapChainFlags.None);
+        _swap.ResizeBuffers(0, (uint)Width, (uint)Height, Format.Unknown, _tearing ? SwapChainFlags.AllowTearing : SwapChainFlags.None);
         _rtv = CreateRtv();
     }
 
-    /// <summary>Draws a frame where the game window is on the monitor (black around a windowed game) and shows it.</summary>
-    public void Show(ID3D11ShaderResourceView frame, IntPtr gameWindow)
+    /// <summary>The refresh rate in Hz of the monitor a window is on (for the adaptive target and the FPS limit).</summary>
+    public static int RefreshRate(IntPtr window)
     {
-        var bounds = FrameBounds(gameWindow);
-        _c.OMSetRenderTargets(_rtv);
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+        if (!GetMonitorInfoW(MonitorFromWindow(window, 2), ref info)) return 60;
+        var mode = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+        return EnumDisplaySettingsW(info.szDevice, -1 /* ENUM_CURRENT_SETTINGS */, ref mode) && mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 60;
+    }
+
+    /// <summary>
+    /// Shows a frame (<paramref name="sw"/> × <paramref name="sh"/>). Without scaling it sits where the game window is;
+    /// with scaling it fills the monitor (keeping the aspect ratio, whole factors for integer scaling, or stretched).
+    /// </summary>
+    public void Show(ID3D11ShaderResourceView frame, int sw, int sh, IntPtr gameWindow)
+    {
+        int x, y, w, h;
+        if (_scaler.Method == "none")
+        {
+            var b = FrameBounds(gameWindow);
+            (x, y, w, h) = (b.Left - _monitor.Left, b.Top - _monitor.Top, sw, sh);
+        }
+        else if (_o.Fit == "stretch" && _scaler.Method != "integer")
+            (x, y, w, h) = (0, 0, Width, Height);
+        else
+        {
+            var scale = Math.Min(Width / (double)sw, Height / (double)sh);
+            if (_scaler.Method == "integer") scale = Math.Max(1, Math.Floor(scale));
+            w = (int)Math.Round(sw * scale);
+            h = (int)Math.Round(sh * scale);
+            (x, y) = ((Width - w) / 2, (Height - h) / 2);
+        }
+
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
-        _c.RSSetViewport(new Viewport(bounds.Left - _monitor.Left, bounds.Top - _monitor.Top,
-            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top));
-        _c.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        _c.VSSetShader(_vs);
-        _c.PSSetShader(_ps);
-        _c.PSSetShaderResource(0, frame);
-        _c.PSSetSampler(0, _sampler);
-        _c.Draw(3, 0);
-        _c.PSSetShaderResource(0, null!);
-        _swap.Present(0, PresentFlags.None);
+        _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
+        if (_tearing) _swap.Present(0, PresentFlags.AllowTearing);
+        else _swap.Present(1, PresentFlags.None);
     }
 
     /// <summary>Keeps the window responsive (it never takes input, but Windows still sends it messages).</summary>
@@ -148,12 +207,12 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
 
     private static RECT MonitorRect(IntPtr window)
     {
-        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
         GetMonitorInfoW(MonitorFromWindow(window, 2), ref info);
         return info.rcMonitor;
     }
 
-    /// <summary>The window's visible bounds without the invisible resize border: the area Windows Graphics Capture returns.</summary>
+    /// <summary>The window's visible bounds without the invisible resize border: the area capture returns.</summary>
     private static RECT FrameBounds(IntPtr window)
     {
         if (DwmGetWindowAttribute(window, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out RECT r, Marshal.SizeOf<RECT>()) == 0) return r;
@@ -163,14 +222,12 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
 
     public void Dispose()
     {
+        _scaler.Dispose();
         _rtv.Dispose();
-        _visual.Dispose();
-        _target.Dispose();
-        _dcomp.Dispose();
+        _visual?.Dispose();
+        _target?.Dispose();
+        _dcomp?.Dispose();
         _swap.Dispose();
-        _vs.Dispose();
-        _ps.Dispose();
-        _sampler.Dispose();
         DestroyWindow(_hwnd);
     }
 
@@ -189,7 +246,29 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
     }
 
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor, rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassExW(ref WNDCLASSEX wc);
@@ -198,10 +277,12 @@ float4 ps(V i) : SV_Target { return float4(tex.Sample(smp, i.uv).rgb, 1); }";
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string? cls, string? name);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFOEX info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplaySettingsW(string device, int mode, ref DEVMODE dm);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
     [DllImport("user32.dll")] private static extern bool PeekMessageW(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG msg);

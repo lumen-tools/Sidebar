@@ -8,16 +8,18 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", flowScale: "100", fgPerformance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+  settings: { overlay: "off", fpsLimit: "off", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgCapture: "wgc", fgSync: "vsync", fgLatency: "1", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderPreset: "crt-vibe/notexture-any-game", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
   version: "",
+  refreshRate: 60,
 };
 let page = "quick";
 let focusIndex = 0;
 
-const pages = ["quick", "shader", "settings"];
+const pages = ["quick", "lossless", "shader", "settings"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
@@ -34,15 +36,11 @@ function quickRows() {
     { heading: "Performance" },
     { kind: "seg", id: "overlay", label: "Overlay", value: s.overlay,
       options: [["off", "Off"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]] },
-    { kind: "seg", id: "fpsLimit", label: "FPS limit", value: s.fpsLimit, sub: (state.status || {}).fpsLimit || "",
-      options: [["30", "30"], ["40", "40"], ["60", "60"], ["off", "Off"]] },
-    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: (state.status || {}).frameGen || "LSFG 3.1",
-      options: [["off", "Off"], ["x2", "×2"], ["x3", "×3"], ["x4", "×4"]] },
-    ...(s.frameGen !== "off"
-      ? [{ kind: "switch", id: "fgPerformance", label: "Performance mode", value: s.fgPerformance, sub: "Lighter on the GPU, slightly less precise" },
-         { kind: "seg", id: "flowScale", label: "Flow scale", value: s.flowScale, sub: "Lower for 4K or weaker GPUs",
-          options: [["100", "100%"], ["75", "75%"], ["50", "50%"]] }]
-      : []),
+    fpsLimitRow(s),
+    { kind: "seg", id: "frameGen", label: "Frame Gen", value: s.frameGen, sub: frameGenSub(s),
+      options: FRAME_GEN_OPTIONS },
+    { kind: "cycle", id: "scaling", label: "Scaling", value: s.scaling, options: SCALING_OPTIONS },
+    { kind: "action", id: "openLossless", label: "Frame Gen & scaling settings \u203a", run: () => { page = "lossless"; focusIndex = 0; render(); } },
     { heading: "Audio and video" },
     { kind: "switch", id: "surround", label: "Surround", value: s.surround,
       sub: (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
@@ -152,7 +150,70 @@ function shaderRows() {
   return rows;
 }
 
-function rowsFor(p) { return p === "quick" ? quickRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+function rowsFor(p) { return p === "quick" ? quickRows() : p === "lossless" ? losslessRows() : p === "setup" ? setupRows() : p === "shader" ? shaderRows() : settingsRows(); }
+
+// ---------- Frame Gen & scaling (Sidebar's Lossless Scaling engine) ----------
+
+const FRAME_GEN_OPTIONS = [["off", "Off"], ["x2", "\u00d72"], ["x3", "\u00d73"], ["x4", "\u00d74"], ["adaptive", "Auto"]];
+const SCALING_OPTIONS = [["none", "Off"], ["ls1", "LS1"], ["fsr", "AMD FSR"], ["nis", "NVIDIA NIS"], ["sgsr", "Snapdragon GSR"],
+  ["bicubic", "Bicubic"], ["sharpbilinear", "Sharp bilinear"], ["bilinear", "Bilinear"], ["integer", "Integer"], ["nearest", "Nearest neighbor"]];
+
+function hz() { return Math.max(30, state.refreshRate || 60); }
+
+function frameGenSub(s) {
+  const status = (state.status || {}).frameGen;
+  if (status) return status;
+  if (s.frameGen === "adaptive") return `LSFG 3.1 \u00b7 adaptive to ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
+  return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
+}
+
+function fpsLimitRow(s) {
+  // Off, then 10 fps up to the monitor's refresh rate in steps of 1.
+  return { kind: "slider", id: "fpsLimit", label: "FPS limit", sub: (state.status || {}).fpsLimit || "",
+    min: 9, max: hz(), step: 1, value: s.fpsLimit === "off" ? 9 : Math.min(hz(), parseInt(s.fpsLimit, 10) || 9),
+    toValue: (n) => (n <= 9 ? "off" : String(n)), format: (n) => (n <= 9 ? "Off" : `${n} fps`) };
+}
+
+function losslessRows() {
+  const s = state.settings;
+  const fgOn = s.frameGen !== "off";
+  const sharpened = ["ls1", "fsr", "nis"].includes(s.scaling);
+  return [
+    { heading: "Frame generation" },
+    { kind: "seg", id: "frameGen", label: "Mode", value: s.frameGen, sub: frameGenSub(s), options: FRAME_GEN_OPTIONS },
+    ...(s.frameGen === "adaptive"
+      ? [{ kind: "slider", id: "fgTarget", label: "Target frame rate", sub: "Generates as many frames as it takes",
+          min: 30, max: hz(), step: 1, value: s.fgTarget === "0" ? hz() : Math.min(hz(), parseInt(s.fgTarget, 10)),
+          toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => (n >= hz() ? `${n} fps (monitor)` : `${n} fps`) }]
+      : []),
+    { kind: "switch", id: "fgPerformance", label: "Performance mode", value: s.fgPerformance, disabled: !fgOn,
+      sub: "Lighter on the GPU, slightly less precise" },
+    { kind: "slider", id: "flowScale", label: "Flow scale", sub: "Lower for 4K or weaker GPUs", disabled: !fgOn,
+      min: 25, max: 100, step: 5, value: parseInt(s.flowScale, 10) || 100, toValue: String, format: (n) => `${n}%` },
+    { heading: "Scaling" },
+    { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
+      sub: s.scaling === "ls1" ? "From your Lossless Scaling" : s.scaling === "none" ? "Game shown as it is" : "Scales the game window to the full screen" },
+    ...(sharpened
+      ? [{ kind: "slider", id: "scaleSharpness", label: "Sharpness", min: 0, max: 10, step: 1,
+          value: parseInt(s.scaleSharpness, 10), toValue: String, format: (n) => String(n) }]
+      : []),
+    ...(s.scaling === "ls1"
+      ? [{ kind: "switch", id: "ls1Performance", label: "LS1 performance", value: s.ls1Performance, sub: "Lighter LS1 model" }]
+      : []),
+    ...(s.scaling !== "none" && s.scaling !== "integer"
+      ? [{ kind: "seg", id: "scaleFit", label: "Aspect ratio", value: s.scaleFit, options: [["fit", "Keep"], ["stretch", "Stretch"]] }]
+      : []),
+    { heading: "Capture and output" },
+    { kind: "seg", id: "fgCapture", label: "Capture API", value: s.fgCapture, options: [["wgc", "WGC"], ["dxgi", "DXGI"]],
+      sub: s.fgCapture === "dxgi" ? "Desktop Duplication of the game's monitor" : "Windows Graphics Capture of the game window" },
+    { kind: "seg", id: "fgSync", label: "Sync mode", value: s.fgSync, options: [["vsync", "V-Sync"], ["off", "Off"]],
+      sub: s.fgSync === "off" ? "Allows tearing \u00b7 use this with G-Sync / FreeSync" : "No tearing" },
+    { kind: "seg", id: "fgLatency", label: "Max frame latency", value: s.fgLatency, options: [["1", "1"], ["2", "2"], ["3", "3"]],
+      sub: "Lower is more responsive, higher is smoother" },
+    { kind: "note", text: "Frame Gen uses LSFG 3.1 from your own Lossless Scaling (Steam); it does not run itself. " +
+      "The FPS limit (RTSS) caps the game's real frames, frame generation multiplies them." },
+  ];
+}
 
 // ---------- rendering ----------
 
@@ -169,7 +230,7 @@ function render() {
     ? (state.perGame ? "Per-game profile" : "Global profile") + " \u00b7 " + state.game.exe
     : "No game detected";
 
-  for (const p of ["quick", "shader", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
+  for (const p of ["quick", "lossless", "shader", "settings", "setup"]) document.getElementById("page-" + p).hidden = p !== page;
   for (const p of pages) document.querySelector(`.rail-btn[data-page="${p}"]`).classList.toggle("active", p === page || (p === "settings" && page === "setup"));
   clearInterval(componentsTimer);
   if (page === "setup") componentsTimer = setInterval(() => send({ type: "components" }), 3000);
@@ -199,6 +260,18 @@ function render() {
         seg.append(b);
       }
       r.append(seg);
+    } else if (row.kind === "slider") {
+      const wrap = el("div", "slider");
+      const input = el("input");
+      input.type = "range";
+      input.min = row.min; input.max = row.max; input.step = row.step; input.value = row.value;
+      input.disabled = !!row.disabled;
+      input.tabIndex = -1;
+      const label = el("span", "slider-value", row.format(row.value));
+      input.addEventListener("input", () => { label.textContent = row.format(+input.value); slide(row, +input.value, input, label); });
+      wrap.append(input, label);
+      row.input = input; row.valueLabel = label;
+      r.append(wrap);
     } else if (row.kind === "cycle") {
       const current = row.options.find(([v]) => v === row.value) || row.options[0];
       const b = el("button", "cycle", "\u2039  " + (current ? current[1] : "") + "  \u203a");
@@ -268,7 +341,25 @@ function cycle(row, dir) {
   setValue(row, row.options[(i + dir + n) % n][0]);
 }
 
+// Sliders change at once on screen and tell the app when the value rests (no engine restart per step).
+const slideTimers = {};
+function slide(row, n, input, label) {
+  if (row.disabled) return;
+  n = Math.min(row.max, Math.max(row.min, n));
+  row.value = n;
+  if (input) input.value = n;
+  if (label) label.textContent = row.format(n);
+  clearTimeout(slideTimers[row.id]);
+  slideTimers[row.id] = setTimeout(() => {
+    const value = row.toValue(n);
+    if (state.settings[row.id] === value) return;
+    state.settings[row.id] = value;
+    send({ type: "set", key: row.id, value });
+  }, 350);
+}
+
 function step(row, dir) {
+  if (row && row.kind === "slider") { slide(row, row.value + dir * row.step, row.input, row.valueLabel); return; }
   if (row && row.kind === "cycle") { cycle(row, dir); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);

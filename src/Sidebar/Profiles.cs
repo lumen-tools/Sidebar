@@ -8,9 +8,18 @@ namespace Sidebar;
 public sealed class PanelSettings
 {
     public string Overlay { get; set; } = "off";        // off, 1, 2, 3, 4
-    public string FpsLimit { get; set; } = "off";       // off, 30, 40, 60
-    public string FrameGen { get; set; } = "off";       // off, x2, x3, x4
-    public string FlowScale { get; set; } = "100";      // 100, 75, 50 (% of the resolution used for motion)
+    public string FpsLimit { get; set; } = "off";       // off, or 10 up to the monitor's refresh rate
+    // Lossless Scaling engine (Frame Gen and scaling)
+    public string FrameGen { get; set; } = "off";       // off, x2, x3, x4, adaptive
+    public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
+    public string FlowScale { get; set; } = "100";      // 25–100 (% of the resolution used for motion)
+    public string FgCapture { get; set; } = "wgc";      // wgc, dxgi
+    public string FgSync { get; set; } = "vsync";       // vsync, off (allow tearing, for G-Sync / FreeSync)
+    public string FgLatency { get; set; } = "1";        // max frame latency 1–3
+    public string Scaling { get; set; } = "none";       // none, ls1, fsr, nis, sgsr, bicubic, sharpbilinear, bilinear, integer, nearest
+    public string ScaleSharpness { get; set; } = "5";   // 0–10
+    public string ScaleFit { get; set; } = "fit";       // fit (keep aspect ratio), stretch
+    public bool Ls1Performance { get; set; }
     public bool SwapSideRear { get; set; }              // surround: side and rear channels trade places (7.1)
     public bool FgPerformance { get; set; }             // LSFG performance mode (lighter on the GPU)
     public bool Surround { get; set; }
@@ -29,15 +38,31 @@ public sealed class PanelSettings
         {
             case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
-            case "fpsLimit" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "30", "40", "60"):
+            case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "off" || InRange(value.GetString(), 10, 1000)):
                 FpsLimit = value.GetString()!; return true;
-            case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4"):
+            case "frameGen" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "off", "x2", "x3", "x4", "adaptive"):
                 FrameGen = value.GetString()!; return true;
+            case "fgTarget" when value.ValueKind == JsonValueKind.String && (value.GetString() == "0" || InRange(value.GetString(), 30, 1000)):
+                FgTarget = value.GetString()!; return true;
+            case "fgCapture" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "wgc", "dxgi"):
+                FgCapture = value.GetString()!; return true;
+            case "fgSync" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "vsync", "off"):
+                FgSync = value.GetString()!; return true;
+            case "fgLatency" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3"):
+                FgLatency = value.GetString()!; return true;
+            case "scaling" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), global::Sidebar.FrameGen.Scaler.Methods):
+                Scaling = value.GetString()!; return true;
+            case "scaleSharpness" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 10):
+                ScaleSharpness = value.GetString()!; return true;
+            case "scaleFit" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "fit", "stretch"):
+                ScaleFit = value.GetString()!; return true;
+            case "ls1Performance" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                Ls1Performance = value.GetBoolean(); return true;
             case "swapSideRear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 SwapSideRear = value.GetBoolean(); return true;
             case "fgPerformance" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FgPerformance = value.GetBoolean(); return true;
-            case "flowScale" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "100", "75", "50"):
+            case "flowScale" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 25, 100):
                 FlowScale = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
                 SurroundMode = value.GetString()!; return true;
@@ -68,6 +93,9 @@ public sealed class PanelSettings
     }
 
     private static bool Allowed(string? v, params string[] options) => v is not null && options.Contains(v);
+
+    private static bool InRange(string? v, int min, int max) =>
+        int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= min && n <= max && n.ToString() == v;
 }
 
 public sealed class GameProfile

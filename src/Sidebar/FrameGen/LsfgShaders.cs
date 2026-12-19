@@ -45,15 +45,40 @@ internal static class LsfgShaders
     /// <summary>Loads the shaders of one mode, keyed by their quality-mode (logical) id.</summary>
     public static Dictionary<int, byte[]> Load(string dllPath, bool performance)
     {
+        var table = performance ? Performance : Quality;
+        var raw = LoadIds(dllPath, table.ToDictionary(kv => ResourceId(kv.Key, performance), kv => kv.Value), "LSFG 3.1");
+        return table.Keys.ToDictionary(id => id, id => raw[ResourceId(id, performance)]);
+    }
+
+    /// <summary>
+    /// LS1 scaling (as in MAKO): sharpness level 0–4 picks one of five models. Performance: one stage (141+level);
+    /// quality: three stages (147+3·level …). Both end with the reconstruction (146).
+    /// </summary>
+    public static Dictionary<int, byte[]> LoadLs1(string dllPath, bool performance, int level)
+    {
+        level = Math.Clamp(level, 0, 4);
+        var table = new Dictionary<int, (int, int, int, int)> { [146] = (2, 1, 1, 1) };
+        if (performance) table[141 + level] = (1, 1, 1, 0);
+        else
+        {
+            var first = 147 + level * 3;
+            table[first] = (1, 1, 1, 0);
+            table[first + 1] = (1, 1, 0, 0);
+            table[first + 2] = (1, 1, 1, 0);
+        }
+        return LoadIds(dllPath, table, "LS1");
+    }
+
+    private static Dictionary<int, byte[]> LoadIds(string dllPath, IReadOnlyDictionary<int, (int T, int U, int B, int S)> table, string family)
+    {
         const uint LOAD_LIBRARY_AS_DATAFILE = 0x2, LOAD_LIBRARY_AS_IMAGE_RESOURCE = 0x20;
         var module = LoadLibraryExW(dllPath, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
         if (module == IntPtr.Zero) throw new InvalidOperationException($"Lossless.dll could not be opened ({Marshal.GetLastWin32Error()})");
         try
         {
             var result = new Dictionary<int, byte[]>();
-            foreach (var (logical, contract) in performance ? Performance : Quality)
+            foreach (var (id, contract) in table)
             {
-                var id = ResourceId(logical, performance);
                 var res = FindResourceW(module, new IntPtr(id), new IntPtr(10 /* RT_RCDATA */));
                 if (res == IntPtr.Zero) throw new InvalidOperationException($"Lossless.dll has no shader {id}: this version of Lossless Scaling is not supported yet");
                 var size = SizeofResource(module, res);
@@ -63,8 +88,8 @@ internal static class LsfgShaders
 
                 var found = Bindings(bytes);
                 if (found != contract)
-                    throw new InvalidOperationException($"Shader {id} of Lossless.dll does not match LSFG 3.1 (expected {contract}, found {found})");
-                result[logical] = bytes;
+                    throw new InvalidOperationException($"Shader {id} of Lossless.dll does not match {family} (expected {contract}, found {found})");
+                result[id] = bytes;
             }
             return result;
         }

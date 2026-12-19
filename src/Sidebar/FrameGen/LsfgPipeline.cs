@@ -83,7 +83,21 @@ internal sealed class LsfgPipeline : IDisposable
 
     public int Width { get; }
     public int Height { get; }
-    public int Generated => Outputs.Length;
+    /// <summary>How many frames the next <see cref="Process"/> generates (adaptive mode changes it per frame).</summary>
+    public int Generated => _count;
+    public int MaxGenerated => Outputs.Length;
+    private int _count;
+    private ID3D11Buffer[] _outCb = [];
+    private float _flow;
+
+    /// <summary>Sets how many frames are generated between two real frames, evenly spaced in time.</summary>
+    public void SetGenerated(int count)
+    {
+        count = Math.Clamp(count, 0, Outputs.Length);
+        if (count == _count) return;
+        _count = count;
+        for (var i = 0; i < count; i++) _c.UpdateSubresource(Constants((i + 1f) / (count + 1f), _flow), _outCb[i]);
+    }
     public bool Performance { get; }
 
     private sealed class OutputPass
@@ -113,6 +127,9 @@ internal sealed class LsfgPipeline : IDisposable
         var mainCb = Own(ConstantBuffer(d, Constants(0.5f, flow)));
         var outCb = new ID3D11Buffer[generated];
         for (var i = 0; i < generated; i++) outCb[i] = Own(ConstantBuffer(d, Constants((i + 1f) / (generated + 1f), flow)));
+        _outCb = outCb;
+        _flow = flow;
+        _count = generated;
 
         Img New(int w, int h, Format f = Format.R8G8B8A8_UNorm) => Own(new Img(d, w, h, f));
         var black = Own(new Img(d, 1, 1, Format.R8G8B8A8_UNorm));
@@ -302,7 +319,7 @@ internal sealed class LsfgPipeline : IDisposable
 
         var ready = f > 0;
         if (ready)
-            foreach (var p in _passes)
+            foreach (var p in _passes.Take(_count))
             {
                 for (var j = 0; j < 7; j++)
                 {
