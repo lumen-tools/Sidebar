@@ -103,10 +103,11 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 
 ## Surround
 
-- **On**: Sidebar makes *Hi-Fi Cable Input* the Windows default device and sets it to 7.1 (headphones, 7.1 speakers) or 5.1 (5.1 speakers). A running game may need a restart to pick up a new layout; the panel says so.
-- **Headphones**: the mix plays on the device that was the default before surround was switched on.
-- **Speakers**: the first ASIO driver is used. Channel routing (Windows order FL FR FC LFE BL BR SL SR → ASIO outputs) is in `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
-- **Off**: the previous default device comes back.
+- **Windows output**: chosen in Windows, as with Virtual Surround Host; Sidebar never changes it by itself. With surround on, games must play to *Hi-Fi Cable Input*; with surround off, they must not. While that is wrong, the overview and the Sound page show a warning with a button that switches it.
+- **On**: Sidebar sets *Hi-Fi Cable Input* to 7.1 (headphones, 7.1 speakers) or 5.1 (5.1 speakers) and takes its sound by loopback. A running game may need a restart to pick up a new layout; the panel says so.
+- **Headphones**: chosen on the Sound page (by default a device Windows knows as headphones).
+- **Speakers**: the chosen ASIO driver. Channel routing (Windows order FL FR FC LFE BL BR SL SR → ASIO outputs) is in `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
+- **Off**: Sidebar stops; the Windows output stays as it is.
 
 ## Uninstall
 

@@ -512,7 +512,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         StopStreams();
         if (want is null)
         {
-            RestoreDefault();
+            // The Windows output is the user's choice: Sidebar does not change it back (the panel warns if Windows
+            // still plays to Hi-Fi Cable and offers to switch).
             _running = null;
             Status = Detail = "";
             return;
@@ -569,7 +570,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     cableOut = enumerator.GetDevice(cableOut.ID); // reopen: the shared format changed
                 }
             }
-            if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the default device");
+            // The Windows output is not changed here (as in Virtual Surround Host): it is chosen in Windows, and the panel
+            // warns and offers "Use Hi-Fi Cable Input" while it is another device.
             _cableOutId = cableOut.ID;
             SaveConfig();
 
@@ -820,19 +822,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         Detail = "";
     }
 
-    private void RestoreDefault()
-    {
-        try
-        {
-            if (_config.PreviousDefaultId is null) return;
-            var e = new MMDeviceEnumerator();
-            var dev = e.GetDevice(_config.PreviousDefaultId);
-            if (dev.State == DeviceState.Active) PolicyConfig.SetDefault(dev.ID);
-            Log.Info($"[surround] default device back to {dev.FriendlyName}");
-        }
-        catch (Exception ex) { Log.Error("[surround] default device could not be restored", ex); }
-    }
-
     private void LoadConfig()
     {
         try { if (File.Exists(_configPath)) _config = JsonSerializer.Deserialize<Config>(File.ReadAllText(_configPath)) ?? new(); }
@@ -853,7 +842,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             _audio.Invoke(() =>
             {
                 StopStreams();
-                if (_running is not null) RestoreDefault();
                 _running = null;
             });
             _audio.InvokeShutdown();
