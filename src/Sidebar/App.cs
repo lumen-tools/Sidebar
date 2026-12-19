@@ -43,6 +43,7 @@ public sealed class App : Application
     private int _meterTicks;
     private string? _lastOutputProblem = "?";
     private string? _lastChainProblem = "?";
+    private bool _deviceChecking;
     private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private bool _autostartOn;
 
@@ -127,25 +128,36 @@ public sealed class App : Application
             }
             _panel?.Send(new { type = "meter", names = meter?.Names, levels = meter?.Levels, source });
 
-            // Output check, once a second (as in Virtual Surround Host): the current Windows output and any problem.
-            if (++_meterTicks % 20 == 1)
+            // Once a second (as in Virtual Surround Host): the current Windows output and any problem, and whether the
+            // chain's format is the same everywhere (cable input, cable output, headphones). Both talk to the audio
+            // devices, which can take a while, so they run in the background: the panel never waits for them.
+            if (++_meterTicks % 20 == 1 && !_deviceChecking)
             {
-                var (device, problem, fix) = _engines.OutputStatus();
-                var key = device + "|" + problem;
-                if (key != _lastOutputProblem)
+                _deviceChecking = true;
+                ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    _lastOutputProblem = key;
-                    _panel?.Send(new { type = "outputCheck", device, problem, fix });
-                    if (problem is not null) Log.Info($"[surround] output check: {problem}");
-                }
-                // The chain's format: the same everywhere (cable input, cable output, headphones)?
-                var chain = _engines.SurroundChainProblem();
-                if (chain != _lastChainProblem)
-                {
-                    _lastChainProblem = chain;
-                    _panel?.Send(new { type = "chainCheck", problem = chain });
-                    if (chain is not null) Log.Info($"[surround] chain check: {chain}");
-                }
+                    (string Device, string? Problem, string? Fix) output = ("", null, null);
+                    string? chain = null;
+                    try { output = _engines.OutputStatus(); } catch { }
+                    try { chain = _engines.SurroundChainProblem(); } catch { }
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        _deviceChecking = false;
+                        var key = output.Device + "|" + output.Problem;
+                        if (key != _lastOutputProblem)
+                        {
+                            _lastOutputProblem = key;
+                            _panel?.Send(new { type = "outputCheck", device = output.Device, problem = output.Problem, fix = output.Fix });
+                            if (output.Problem is not null) Log.Info($"[surround] output check: {output.Problem}");
+                        }
+                        if (chain != _lastChainProblem)
+                        {
+                            _lastChainProblem = chain;
+                            _panel?.Send(new { type = "chainCheck", problem = chain });
+                            if (chain is not null) Log.Info($"[surround] chain check: {chain}");
+                        }
+                    });
+                });
             }
         };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
@@ -162,9 +174,16 @@ public sealed class App : Application
     private static readonly string SetupFlag = System.IO.Path.Combine(AppPaths.DataDir, "setup-done");
     private static bool SetupDone => System.IO.File.Exists(SetupFlag);
 
+    private DateTime _lastToggle;
+
     private void TogglePanel()
     {
         if (_panel is null) return;
+        // Presses that pile up while Sidebar is busy arrive together: they count as one, so the panel does not open and
+        // close again at once (which looks like nothing happened).
+        var now = DateTime.UtcNow;
+        if (now - _lastToggle < TimeSpan.FromMilliseconds(300)) return;
+        _lastToggle = now;
         if (_panel.IsOpen) ClosePanel();
         else OpenPanel();
     }
@@ -297,7 +316,7 @@ public sealed class App : Application
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             asioDrivers = SurroundEngine.AsioDrivers(),
             asioDriver = _engines.AsioDriver,
-            headphoneDevices = SurroundEngine.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
+            headphoneDevices = _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
             headphonesDevice = _engines.HeadphonesDevice,
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples },
             autostart = _autostartOn,

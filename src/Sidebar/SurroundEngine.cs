@@ -177,6 +177,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public SurroundEngine()
     {
         LoadConfig();
+        _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(), null, 0, 3000);
         Dispatcher? d = null;
         using var ready = new ManualResetEventSlim();
         var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); })
@@ -233,7 +234,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public void SetAsioDriver(string name)
     {
         if (!AsioDrivers().Contains(name)) return;
-        _audio.Invoke(() =>
+        _audio.BeginInvoke(() =>
         {
             _config.AsioDriver = name;
             SaveConfig();
@@ -245,16 +246,30 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     // ---------- headphones (as in Virtual Surround Host: the device the headphone mix plays on) ----------
 
-    /// <summary>Every active playback device except Hi-Fi Cable itself.</summary>
-    public static List<(string Id, string Name)> HeadphoneDevices()
+    // The device list is read in the background (every 3 s): reading device names from Windows can take a while
+    // and must never hold up the panel. The panel only reads this cache.
+    private readonly object _devicesGate = new();
+    private List<(string Id, string Name)> _devices = [];
+    private string? _autoHeadphones; // what Sidebar picks when none is chosen (a device Windows knows as headphones)
+    private System.Threading.Timer? _devicesTimer;
+
+    private void RefreshDevices()
     {
         try
         {
             using var e = new MMDeviceEnumerator();
-            return e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                .Where(d => !IsCable(d)).Select(d => (d.ID, d.FriendlyName)).ToList();
+            var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
+            var devices = list.Select(d => (d.ID, d.FriendlyName)).ToList();
+            var auto = (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
+            lock (_devicesGate) { _devices = devices; _autoHeadphones = auto; }
         }
-        catch { return []; }
+        catch (Exception ex) { Log.Error("[surround] playback devices could not be listed", ex); }
+    }
+
+    /// <summary>Every active playback device except Hi-Fi Cable itself (from the background cache).</summary>
+    public List<(string Id, string Name)> HeadphoneDevices()
+    {
+        lock (_devicesGate) return [.. _devices];
     }
 
     /// <summary>The device headphone surround plays on: the chosen one, else the one Sidebar would pick.</summary>
@@ -262,28 +277,22 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         get
         {
-            var devices = HeadphoneDevices();
-            if (_config.HeadphonesDeviceId is { } id && devices.Any(d => d.Id == id)) return id;
-            try
-            {
-                using var e = new MMDeviceEnumerator();
-                var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
-                return (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
-            }
-            catch { return devices.FirstOrDefault().Id; }
+            lock (_devicesGate)
+                return _config.HeadphonesDeviceId is { } id && _devices.Any(d => d.Id == id) ? id : _autoHeadphones;
         }
     }
 
-    /// <summary>Chooses the headphones; running headphone surround switches to them at once.</summary>
+    /// <summary>Chooses the headphones; running headphone surround switches to them (on the audio thread, never waited for).</summary>
     public void SetHeadphonesDevice(string id)
     {
-        if (!HeadphoneDevices().Any(d => d.Id == id)) return;
-        _audio.Invoke(() =>
+        var device = HeadphoneDevices().FirstOrDefault(d => d.Id == id);
+        if (device.Id is null) return;
+        _audio.BeginInvoke(() =>
         {
             _config.HeadphonesDeviceId = id;
             _config.HeadphonesChosen = true;
             SaveConfig();
-            Log.Info($"[surround] headphones: {HeadphoneDevices().FirstOrDefault(d => d.Id == id).Name}");
+            Log.Info($"[surround] headphones: {device.Name}");
             var running = _running;
             if (running is not null && running.StartsWith("headphones")) { _running = null; Switch(running, false); }
         });
@@ -364,7 +373,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Sets the whole chain again (the chosen format, or the cable's format for the headphones).</summary>
-    public void FixChain() => _audio.Invoke(() =>
+    public void FixChain() => _audio.BeginInvoke(() =>
     {
         var running = _running;
         if (running is not null) { _running = null; Switch(running, false); }
@@ -379,7 +388,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public void SetChainFormat(int rate, int bits, int bufferSamples)
     {
         if (rate is not (0 or 44100 or 48000 or 96000 or 192000) || bits is not (0 or 16 or 24 or 32) || bufferSamples is not (64 or 128 or 256 or 512 or 1024)) return;
-        _audio.Invoke(() =>
+        _audio.BeginInvoke(() =>
         {
             if (_config.SampleRate == rate && _config.BitDepth == bits && _config.BufferSamples == bufferSamples) return;
             _config.SampleRate = rate;
@@ -830,6 +839,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Dispose()
     {
+        _devicesTimer?.Dispose();
         try
         {
             _audio.Invoke(() =>
