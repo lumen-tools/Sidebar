@@ -30,6 +30,7 @@ const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "settings", "setup"];
 let shaderList = [];
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
+let chainProblem = null; // the chain's formats differ (from the app, once a second while the panel is open)
 let roomNote = ""; // result of the last HeSuVi import, shown under the import row
 let output = { device: "", problem: null, fix: null }; // the output check (as in Virtual Surround Host)
 let shaderParams = { preset: null, items: [] }; // parameters of the current preset, from the app
@@ -131,6 +132,10 @@ function formatRows(off) {
   const f = state.surroundFormat || { rate: 0, bits: 0, buffer: 10 };
   const set = (k, v) => { state.surroundFormat = { ...f, [k]: v }; send({ type: "surroundFormat", ...state.surroundFormat }); render(); };
   return [
+    ...(chainProblem && !off
+      ? [{ kind: "action", id: "fixChain", warn: true, label: "Make the chain the same \u203a", sub: chainProblem,
+          run: () => { chainProblem = null; send({ type: "fixChain" }); render(); } }]
+      : []),
     { kind: "cycle", id: "surroundRate", label: "Sample rate", disabled: off, value: f.rate,
       options: [[0, "As in Windows"], [44100, "44.1 kHz"], [48000, "48 kHz"], [96000, "96 kHz"], [192000, "192 kHz"]],
       set: (v) => set("rate", v) },
@@ -762,6 +767,9 @@ if (host) {
     } else if (msg.type === "components") {
       components = Array.isArray(msg.items) ? msg.items : [];
       if (page === "setup") render();
+    } else if (msg.type === "chainCheck") {
+      chainProblem = msg.problem || null;
+      if (page === "sound") render();
     } else if (msg.type === "roomsImported") {
       const skipped = msg.skipped || [];
       roomNote = (msg.added ? `Imported ${msg.added} preset${msg.added === 1 ? "" : "s"}` : "Nothing imported") +

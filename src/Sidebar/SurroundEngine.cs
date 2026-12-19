@@ -38,6 +38,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly Dispatcher _audio; // ASIO drivers want one STA thread with a message loop
     private string? _running;           // "headphones|room" or "speakers71" etc.
     private string? _cableOutId;
+    private string? _phonesId;          // the headphones the running headphone surround plays on
+    private readonly Dictionary<string, List<(int Rate, int Bits)>> _supported = new(); // formats each device can take
     private WasapiCapture? _capture;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
@@ -288,6 +290,85 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     // ---------- the chain's format ----------
+
+    private static string Format((int Rate, int Bits) f) => $"{f.Rate / 1000.0:0.#} kHz / {f.Bits} bit";
+
+    /// <summary>
+    /// Checks that every part of the running chain has the same format: Hi-Fi Cable Input (games play into it),
+    /// Hi-Fi Cable Output (Sidebar records it) and, for headphones, the headphones; and that it is the format chosen on
+    /// the Sound page. Null when all is well, else what differs and which formats all of them can take.
+    /// Called once a second while the panel is open, so a change in the Windows sound settings is noticed too.
+    /// </summary>
+    public string? ChainProblem()
+    {
+        if (_running is null || _cableOutId is null) return null;
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            var parts = new List<(string Name, MMDevice Device, int Channels)>();
+            var cableOut = e.GetDevice(_cableOutId);
+            parts.Add(("Hi-Fi Cable Input", cableOut, cableOut.AudioClient.MixFormat.Channels));
+            if (Find(e, DataFlow.Capture, "Hi-Fi Cable") is { } cableIn) parts.Add(("Hi-Fi Cable Output", cableIn, cableIn.AudioClient.MixFormat.Channels));
+            if (_phonesId is not null) { var p = e.GetDevice(_phonesId); parts.Add((p.FriendlyName, p, 2)); }
+
+            var formats = parts.Select(x => (x.Name, Format: PolicyConfig.GetDeviceFormat(x.Device.ID))).ToList();
+            var want = (_config.SampleRate, _config.BitDepth);
+            var differ = formats.Select(f => f.Format).Distinct().Count() > 1;
+            var notChosen = formats.Where(f => f.Format is { } x && ((want.SampleRate > 0 && x.Rate != want.SampleRate) || (want.BitDepth > 0 && x.Bits != want.BitDepth))).ToList();
+            if (!differ && notChosen.Count == 0) return null;
+
+            var text = new System.Text.StringBuilder();
+            if (notChosen.Count > 0)
+            {
+                var chosen = $"{(want.SampleRate > 0 ? want.SampleRate / 1000.0 + " kHz" : "")}{(want.SampleRate > 0 && want.BitDepth > 0 ? " / " : "")}{(want.BitDepth > 0 ? want.BitDepth + " bit" : "")}";
+                text.Append($"{chosen} is not possible for {string.Join(" and ", notChosen.Select(f => f.Name))}. ");
+            }
+            text.Append("Now: ").Append(string.Join(", ", formats.Select(f => $"{f.Name} {(f.Format is { } x ? Format(x) : "?")}"))).Append(". ");
+            List<(int Rate, int Bits)>? common = null;
+            foreach (var part in parts)
+            {
+                var supported = Supported(part.Device, part.Channels);
+                common = common is null ? supported : common.Intersect(supported).ToList();
+            }
+            text.Append(common is { Count: > 0 }
+                ? "All of them can take: " + string.Join(", ", common.GroupBy(f => f.Rate).OrderBy(g => g.Key)
+                    .Select(g => $"{g.Key / 1000.0:0.#} kHz ({string.Join("/", g.Select(f => f.Bits).OrderBy(b => b))} bit)"))
+                : "They have no format in common: choose other headphones or set the formats in the Windows sound settings.");
+            return text.ToString();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[surround] chain check failed", ex);
+            return null;
+        }
+    }
+
+    /// <summary>The formats a device offers (as the Windows sound settings list them: what it takes in exclusive mode).</summary>
+    private List<(int Rate, int Bits)> Supported(MMDevice device, int channels)
+    {
+        var key = device.ID + "|" + channels;
+        if (_supported.TryGetValue(key, out var known)) return known;
+        var list = new List<(int Rate, int Bits)>();
+        try
+        {
+            var client = device.AudioClient;
+            foreach (var rate in new[] { 44100, 48000, 96000, 192000 })
+                foreach (var bits in new[] { 16, 24, 32 })
+                {
+                    try { if (client.IsFormatSupported(AudioClientShareMode.Exclusive, new WaveFormatExtensible(rate, bits, channels))) list.Add((rate, bits)); }
+                    catch { }
+                }
+        }
+        catch (Exception ex) { Log.Error($"[surround] formats of {device.FriendlyName} could not be read", ex); }
+        return _supported[key] = list;
+    }
+
+    /// <summary>Sets the whole chain again (the chosen format, or the cable's format for the headphones).</summary>
+    public void FixChain() => _audio.Invoke(() =>
+    {
+        var running = _running;
+        if (running is not null) { _running = null; Switch(running, false); }
+    });
 
     public (int Rate, int Bits, int BufferMs) ChainFormat => (_config.SampleRate, _config.BitDepth, _config.BufferMs);
 
@@ -556,9 +637,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (phonesFormat != cableFormat)
         {
             if (!PolicyConfig.SetFormat(phones.ID, 2, 0x3, cableFormat.Rate, cableFormat.Bits))
-                Status = $"{phones.FriendlyName} does not support {cableFormat.Rate / 1000.0:0.#} kHz / {cableFormat.Bits} bit. Set Hi-Fi Cable to a format both support.";
+                Status = $"{phones.FriendlyName} cannot take {Format(cableFormat)}";
             phones = enumerator.GetDevice(phones.ID); // reopen: the shared format changed
         }
+        _phonesId = phones.ID;
         var outRate = phones.AudioClient.MixFormat.SampleRate;
         if (outRate != inRate) Log.Error($"[surround] headphones run at {outRate} Hz, the cable at {inRate} Hz: resampling");
         var buffer = new DriftBuffer(2, inRate, outRate, inRate * 2 * Math.Clamp(_config.BufferMs, 3, 100) / 1000); // two buffers of headroom
@@ -706,6 +788,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private void StopStreams()
     {
+        _phonesId = null;
         StartMeter(0);
         try { _capture?.StopRecording(); } catch { }
         try { _output?.Stop(); } catch { }

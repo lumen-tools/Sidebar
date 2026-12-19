@@ -42,6 +42,7 @@ public sealed class App : Application
     private readonly Lazy<List<string>> _gpus = new(FrameGen.FrameGenHost.Gpus);
     private int _meterTicks;
     private string? _lastOutputProblem = "?";
+    private string? _lastChainProblem = "?";
     private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private bool _autostartOn;
 
@@ -110,7 +111,7 @@ public sealed class App : Application
         _panel.SlideInFinished += () =>
         {
             if (_meterTimer.IsEnabled) return;
-            _lastOutputProblem = "?"; _meterTicks = 0; _meterTimer.Start();
+            _lastOutputProblem = "?"; _lastChainProblem = "?"; _meterTicks = 0; _meterTimer.Start();
         };
         _meterTimer.Tick += (_, _) =>
         {
@@ -136,6 +137,14 @@ public sealed class App : Application
                     _lastOutputProblem = key;
                     _panel?.Send(new { type = "outputCheck", device, problem, fix });
                     if (problem is not null) Log.Info($"[surround] output check: {problem}");
+                }
+                // The chain's format: the same everywhere (cable input, cable output, headphones)?
+                var chain = _engines.SurroundChainProblem();
+                if (chain != _lastChainProblem)
+                {
+                    _lastChainProblem = chain;
+                    _panel?.Send(new { type = "chainCheck", problem = chain });
+                    if (chain is not null) Log.Info($"[surround] chain check: {chain}");
                 }
             }
         };
@@ -216,6 +225,10 @@ public sealed class App : Application
                 if (SurroundEngine.RemoveRoom(rr.GetString()!) && _profiles.Effective(exe).SurroundRoom == rr.GetString()
                     && _profiles.TrySet(exe, "surroundRoom", JsonSerializer.SerializeToElement("Studio Small - WDR Control Room 1"))) ApplyCurrent();
                 PushState();
+                break;
+            case "fixChain":
+                _engines.FixSurroundChain();
+                _lastChainProblem = "?";
                 break;
             case "fixOutput":
                 _engines.FixOutput();

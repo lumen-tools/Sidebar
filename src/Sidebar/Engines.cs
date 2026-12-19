@@ -51,6 +51,8 @@ public sealed class EngineHost : IDisposable
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
     public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
+    public string? SurroundChainProblem() => _surround.ChainProblem();
+    public void FixSurroundChain() => _surround.FixChain();
     public void FixOutput() => _surround.FixOutput();
     public string? AsioDriver => _surround.AsioDriver;
     public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
