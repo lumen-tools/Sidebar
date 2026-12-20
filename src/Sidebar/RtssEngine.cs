@@ -548,6 +548,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
+            EndCopyHelpers(); // left over from a session that did not end cleanly
             RemoveGameProfiles(); // a game profile would hide the global limit from that game (and removes the
                                   // profiles for Sidebar's own processes that 1.2.24 and 1.2.25 wrote: RTSS ended with them)
             _globalLimit = null;
@@ -597,8 +598,30 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch { }
         _process = null;
+        // RTSS's helpers from Sidebar's copy end with it. RTSSHooksLoader keeps loading the copy's hooks into every
+        // program that starts; left running, the desktop RTSS could no longer get into any game (no overlay at all,
+        // even after Sidebar was uninstalled).
+        EndCopyHelpers();
         // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
+    }
+
+    /// <summary>Ends RTSS's helper processes (hooks loaders, encoder server) that run from Sidebar's copy.</summary>
+    private void EndCopyHelpers()
+    {
+        foreach (var name in new[] { "RTSSHooksLoader64", "RTSSHooksLoader", "EncoderServer64", "EncoderServer" })
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p)
+                {
+                    try
+                    {
+                        if (!IsOurs(p)) continue;
+                        p.Kill();
+                        p.WaitForExit(2000);
+                        Log.Info($"[fps-limit] {name} of Sidebar's RTSS ended");
+                    }
+                    catch (Exception ex) { Log.Error($"[fps-limit] {name} of Sidebar's RTSS could not be ended", ex); }
+                }
     }
 
     /// <summary>Removes per-game profiles of Sidebar's RTSS (earlier versions made them); only Global stays.</summary>
