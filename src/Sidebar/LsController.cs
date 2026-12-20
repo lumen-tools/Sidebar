@@ -112,6 +112,8 @@ internal sealed class LsController : IDisposable
             _ours = true;
             SetStatus("");
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
+            var generation = ++_generation;
+            new Thread(() => EnsureScaled(window, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
             GiveFocusBack(window);
         }
         catch (Exception ex)
@@ -182,8 +184,9 @@ internal sealed class LsController : IDisposable
 
     /// <summary>Asks every Lossless Scaling to close (like a click on X: it stops scaling and gives the game window
     /// its size back), and ends it after 4 seconds.</summary>
-    private static void CloseAll()
+    private void CloseAll()
     {
+        _generation++;
         foreach (var p in Process.GetProcessesByName(ProcessName))
         {
             try
@@ -198,6 +201,88 @@ internal sealed class LsController : IDisposable
 
     /// <summary>Lossless Scaling takes the focus when it starts; the game gets it back (auto scale waits for the game
     /// to be in front).</summary>
+    private volatile int _generation; // a new start or a close ends the watch of the one before
+
+    /// <summary>
+    /// "Auto scale" alone only caught the game now and then (1.4.6: scaled about one time in ten). If Lossless
+    /// Scaling shows no picture a few seconds after its delay, Sidebar presses its scale hotkey (as set in Lossless
+    /// Scaling) with the game in front - once, and only while nothing is scaled, as the hotkey switches scaling off
+    /// as well as on.
+    /// </summary>
+    private void EnsureScaled(IntPtr game, int generation)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(AutoScaleWait);
+        while (DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(250);
+            if (generation != _generation || !_ours || _stopping) return;
+            if (PictureShown()) { Log.Info("[lossless] scaling (auto scale)"); return; }
+        }
+        if (generation != _generation || !_ours || _stopping || game == IntPtr.Zero || !IsWindow(game)) return;
+        if (!ReadHotkey(out var key, out var modifiers)) { Log.Info("[lossless] no picture and no scale hotkey found in its settings"); return; }
+        SetForegroundWindow(game);
+        Thread.Sleep(150);
+        PressHotkey(key, modifiers);
+        Log.Info($"[lossless] auto scale did not start: scale hotkey pressed");
+        for (var i = 0; i < 20; i++)
+        {
+            Thread.Sleep(250);
+            if (generation != _generation || !_ours) return;
+            if (PictureShown()) { Log.Info("[lossless] scaling (hotkey)"); return; }
+        }
+        Log.Info("[lossless] still no picture after the hotkey");
+    }
+
+    /// <summary>Seconds after the start before Sidebar presses the hotkey: the auto scale delay plus a margin.</summary>
+    public static int AutoScaleWait { get; set; } = 8;
+
+    /// <summary>Lossless Scaling's picture window is on screen (on top of everything, not to be activated or clicked).</summary>
+    private static bool PictureShown()
+    {
+        foreach (var p in Process.GetProcessesByName(ProcessName))
+            using (p)
+                foreach (var hwnd in WindowsOf((uint)p.Id))
+                    if (IsWindowVisible(hwnd) && !IsUiWindow(hwnd)) return true;
+        return false;
+    }
+
+    private static bool ReadHotkey(out ushort key, out List<ushort> modifiers)
+    {
+        key = 0; modifiers = new();
+        try
+        {
+            var doc = XDocument.Load(SettingsFile);
+            var keyName = (string?)doc.Root?.Element("Hotkey");
+            var mods = (string?)doc.Root?.Element("HotkeyModifierKeys") ?? "";
+            if (string.IsNullOrEmpty(keyName) || !Enum.TryParse<System.Windows.Input.Key>(keyName, out var k)) return false;
+            key = (ushort)System.Windows.Input.KeyInterop.VirtualKeyFromKey(k);
+            foreach (var m in mods.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries))
+                modifiers.Add(m switch { "Control" => (ushort)0x11, "Alt" => (ushort)0x12, "Shift" => (ushort)0x10, "Windows" => (ushort)0x5B, _ => (ushort)0 });
+            modifiers.RemoveAll(m => m == 0);
+            return key != 0;
+        }
+        catch { return false; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT { public uint type; public KEYBDINPUT ki; public long pad1; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [DllImport("user32.dll")] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+
+    private static void PressHotkey(ushort key, List<ushort> modifiers)
+    {
+        var list = new List<INPUT>();
+        foreach (var m in modifiers) list.Add(Key(m, false));
+        list.Add(Key(key, false));
+        list.Add(Key(key, true));
+        for (var i = modifiers.Count - 1; i >= 0; i--) list.Add(Key(modifiers[i], true));
+        SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf<INPUT>());
+
+        static INPUT Key(ushort vk, bool up) => new() { type = 1 /* KEYBOARD */, ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u /* KEYUP */ : 0 } };
+    }
+
     private static void GiveFocusBack(IntPtr game)
     {
         if (game == IntPtr.Zero) return;
@@ -250,8 +335,9 @@ internal sealed class LsController : IDisposable
     private static bool IsUiWindow(IntPtr hwnd)
     {
         var ex = GetWindowLongW(hwnd, -20 /* GWL_EXSTYLE */);
-        if ((ex & (0x20 /* TRANSPARENT */ | 0x08000000 /* NOACTIVATE */ | 0x8 /* TOPMOST */)) != 0) return false;
-        return GetWindowTextLengthW(hwnd) > 0;
+        // Hidden as soon as it appears, with or without a title yet (1.4.6 waited for the title: the window could be
+        // seen for about a second at the start).
+        return (ex & (0x20 /* TRANSPARENT */ | 0x08000000 /* NOACTIVATE */ | 0x8 /* TOPMOST */)) == 0;
     }
 
     [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
