@@ -174,10 +174,29 @@ internal static class FrameGenHost
             var lastTrack = 0L;
             var lastLog = 0L;
 
+            // RTSS in this window would hold the generated frames at the game's FPS limit: checked once RTSS's
+            // injection delay (15 s) has passed.
+            new Thread(() =>
+            {
+                Thread.Sleep(20000);
+                try
+                {
+                    var hooked = Process.GetCurrentProcess().Modules.Cast<ProcessModule>()
+                        .Any(m => m.ModuleName.StartsWith("RTSSHooks", StringComparison.OrdinalIgnoreCase));
+                    Log.Info(hooked ? "[frame-gen] RTSS is in the frame generation window: it limits the shown frames" : "[frame-gen] RTSS stays out of the frame generation window");
+                    Log.Info($"[frame-gen] picture window: {presenter.Placement(window)}");
+                }
+                catch { }
+            }) { IsBackground = true }.Start();
             var reopenFailures = 0;
             var lastHidden = false;
+            uint diagFront = 0;
             var panelPause = false;
+            long statUntil = 10000, statSince = 0; int statDuplicates = 0, statRecreated = 0;
+            TimeSpan? statLastTime = null;
+            var statXs = new List<int>(); var statYs = new List<int>(); var statSizes = new HashSet<string>(); var statGaps = new List<double>();
             long panelGoneAt = -1, lastPanelCheck = 0;
+            long diagUntil = 0, diagStart = 0, diagFrames = 0, diagMaxGap = 0, diagLastFrame = 0;
             while (!parentGone && IsWindow(window))
             {
                 Presenter.Pump();
@@ -209,6 +228,24 @@ internal static class FrameGenHost
                     lastTrack = clock.ElapsedMilliseconds;
                     presenter.Track(window);
                     GetWindowThreadProcessId(GetForegroundWindow(), out var frontPid);
+                    if (frontPid != diagFront)
+                    {
+                        // The window in front changed (e.g. Sidebar's panel came or went): the next 3 seconds are
+                        // measured in quarter seconds, to see what the screen does then (frames from the game,
+                        // gaps, picture size, presenting).
+                        RealWindowInFront(out var frontInfo);
+                        Log.Info($"[frame-gen] front: {(frontPid == gamePid ? "game" : frontPid == sidebarPid ? "Sidebar" : frontPid == ownPid ? "frame generation" : frontInfo)}");
+                        diagFront = frontPid;
+                        diagUntil = clock.ElapsedMilliseconds + 3000;
+                        diagStart = clock.ElapsedMilliseconds;
+                        diagFrames = 0; diagMaxGap = 0; diagLastFrame = clock.ElapsedMilliseconds;
+                    }
+                    if (diagUntil > 0)
+                    {
+                        Log.Info($"[frame-gen]   +{clock.ElapsedMilliseconds - diagStart} ms: {diagFrames} frames, longest gap {diagMaxGap} ms, {source.Size.Width}x{source.Size.Height}, present 0x{presenter.LastPresent:X8}, {presenter.Placement(window)}");
+                        diagFrames = 0; diagMaxGap = 0;
+                        if (clock.ElapsedMilliseconds > diagUntil) diagUntil = 0;
+                    }
                     // Sidebar in front counts as the game (Windows may keep the focus on the parked panel after it
                     // closed); while the panel is out, the picture is behind the game anyway (panelPause, below).
                     var sidebarFront = sidebarPid != 0 && frontPid == sidebarPid;
@@ -254,6 +291,7 @@ internal static class FrameGenHost
                         else if (clock.ElapsedMilliseconds - panelGoneAt >= 500)
                         {
                             panelPause = false;
+                            statUntil = clock.ElapsedMilliseconds + 10000; statSince = clock.ElapsedMilliseconds; statLastTime = null;
                             Resize();
                             lastTrack = 0; // shown again right away
                             Log.Info("[frame-gen] panel gone: frame generation shown again");
@@ -262,11 +300,40 @@ internal static class FrameGenHost
                 }
                 using var frame = source.Next(50);
                 if (frame is null) continue;
+                // Frame by frame for 10 s after each start or return: where in the window the picture was taken,
+                // its size, the distance between the game's frame times, frames handed over twice, and how often
+                // the capture had to start over (to find the jitter with frame generation in windowed games).
+                if (clock.ElapsedMilliseconds < statUntil)
+                {
+                    var (fw, fh) = source.Size;
+                    statXs.Add(frame.X); statYs.Add(frame.Y); statSizes.Add($"{fw}x{fh}");
+                    if (statLastTime is { } slt)
+                    {
+                        var d = (frame.Time - slt).TotalMilliseconds;
+                        statGaps.Add(d);
+                        if (d < 2) statDuplicates++;
+                    }
+                    statLastTime = frame.Time;
+                    if (clock.ElapsedMilliseconds - statSince >= 1000)
+                    {
+                        var g = statGaps.OrderBy(x => x).ToArray();
+                        Log.Info($"[frame-gen] stats: {statXs.Count} frames, taken at x {statXs.Min()}-{statXs.Max()} y {statYs.Min()}-{statYs.Max()}, size {string.Join("/", statSizes)}, " +
+                                 $"frame times {(g.Length > 0 ? $"{g[0]:0.0}/{g[g.Length / 2]:0.0}/{g[^1]:0.0} ms (min/median/max)" : "-")}, twice {statDuplicates}, capture restarted {WindowCapture.Recreated - statRecreated}; {presenter.TakeShowGaps()}");
+                        statSince = clock.ElapsedMilliseconds;
+                        statXs.Clear(); statYs.Clear(); statSizes.Clear(); statGaps.Clear(); statDuplicates = 0; statRecreated = WindowCapture.Recreated;
+                    }
+                }
                 if (panelPause)
                 {
                     lastTime = null; // nothing is generated behind the game; the frame rate starts fresh after
                     continue;
                 }
+                if (diagUntil > 0)
+                {
+                    diagFrames++;
+                    diagMaxGap = Math.Max(diagMaxGap, clock.ElapsedMilliseconds - diagLastFrame);
+                }
+                diagLastFrame = clock.ElapsedMilliseconds;
                 var (w, h) = source.Size;
 
                 if (lastTime is { } lt)
@@ -334,8 +401,11 @@ internal static class FrameGenHost
                 var now = clock.Elapsed.TotalSeconds;
                 var count = ready ? pipeline.Generated + 1 : 1;
                 var step = interval / count;
-                if (showAt < now - step) showAt = now - step;
-                if (showAt > now) showAt = now;
+                // A game frame that came late (in a windowed game up to twice the average distance): the clock goes on
+                // from now, but half a game frame later, so that the next late frames find their turn still ahead
+                // instead of leaving a step out again (1.4.10/11: now and then 16-20 ms instead of 8 at x3).
+                if (showAt < now - step) showAt = now - step + interval * 0.5;
+                if (showAt > now + interval) showAt = now + interval; // never more than a game frame of delay
                 for (var i = 0; i < count; i++)
                 {
                     showAt += step;

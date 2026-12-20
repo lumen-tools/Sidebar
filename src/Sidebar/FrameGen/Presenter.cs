@@ -40,6 +40,17 @@ internal sealed class Presenter : IDisposable
     private IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
 
+    private double _lastShow, _showMin = double.MaxValue, _showMax;
+    private int _showCount;
+
+    /// <summary>Shortest and longest time between two shown frames since the last call, and how many (for the log).</summary>
+    public string TakeShowGaps()
+    {
+        var text = _showCount == 0 ? "no frames shown" : $"{_showCount} shown, {_showMin:0.0}-{_showMax:0.0} ms apart";
+        _showMin = double.MaxValue; _showMax = 0; _showCount = 0;
+        return text;
+    }
+
     // The FPS counter as in Lossless Scaling: frames really counted over the last second (real frames from the
     // game, frames shown), the numbers updated twice a second. Worked out from each frame's distance to the last
     // one, both numbers twitched with every small variation although the frame rate was steady.
@@ -380,6 +391,9 @@ internal sealed class Presenter : IDisposable
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
         _shownFrames++;
+        var nowShow = _fpsClock.Elapsed.TotalMilliseconds;
+        if (_lastShow > 0) { var gap = nowShow - _lastShow; _showMin = Math.Min(_showMin, gap); _showMax = Math.Max(_showMax, gap); _showCount++; }
+        _lastShow = nowShow;
         if (_o.DrawFps && fps is not null) { var (real, shown) = MeasuredFps(); if (real > 0) _painter.Fps(_rtv, Width, Height, real, shown); }
         var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
         // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).

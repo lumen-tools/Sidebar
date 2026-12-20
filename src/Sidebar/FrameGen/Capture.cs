@@ -74,7 +74,9 @@ internal sealed class WindowCapture : IFrameSource
         _window = window;
         _o = options;
         _format = options.Hdr ? DirectXPixelFormat.R16G16B16A16Float : DirectXPixelFormat.B8G8R8A8UIntNormalized;
-        _buffers = Math.Clamp(options.Queue + 1, 1, 3);
+        // One more than the queue: frame generation shows on a steady clock, and a game frame that comes early
+        // waits in the capture until its turn; with no room for it, it was dropped (a step left out on screen).
+        _buffers = Math.Clamp(options.Queue + 2, 2, 4);
         using var dxgi = device.QueryInterface<Vortice.DXGI.IDXGIDevice>();
         Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out var raw));
         _winrtDevice = MarshalInterface<IDirect3DDevice>.FromAbi(raw);
