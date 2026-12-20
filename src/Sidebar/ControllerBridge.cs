@@ -47,30 +47,6 @@ internal sealed class ControllerBridge : IDisposable
     private volatile bool _running = true;
     private volatile bool _suspended;
 
-    /// <summary>
-    /// HidHide's setup puts "HidHide Configuration Client" on the desktop. If Sidebar's setup installed HidHide, the
-    /// shortcut is not wanted: removed at every start (the setup removes it too, but it can come after the setup).
-    /// </summary>
-    private static void RemoveHidHideShortcut()
-    {
-        try
-        {
-            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var k = root.OpenSubKey(@"SOFTWARE\lumen-tools\Sidebar Setup");
-            if (k?.GetValue("HidHide") is not int 1) return;
-            foreach (var desktop in new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) })
-            {
-                if (string.IsNullOrEmpty(desktop) || !Directory.Exists(desktop)) continue;
-                foreach (var link in Directory.GetFiles(desktop, "HidHide*.lnk"))
-                {
-                    File.Delete(link);
-                    Log.Info($"[controller] HidHide's desktop shortcut removed ({Path.GetFileName(link)})");
-                }
-            }
-        }
-        catch (Exception ex) { Log.Error("[controller] HidHide's desktop shortcut could not be removed", ex); }
-    }
-
     /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
     public static void Restore() => ShowAgainAfterCrash();
 
@@ -81,7 +57,6 @@ internal sealed class ControllerBridge : IDisposable
     public ControllerBridge()
     {
         ShowAgainAfterCrash();
-        RemoveHidHideShortcut();
         if (!HidHideInstalled() || !ViGEmBusInstalled())
         {
             Status = "Needs HidHide and ViGEmBus (Components)";
