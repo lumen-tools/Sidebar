@@ -128,6 +128,23 @@ internal sealed class LsController : IDisposable
     /// titled "Sidebar" is touched; a new one is made from the layout of an existing profile and added at the end.
     /// The file as it was is kept in Sidebar's folder first, and a written file that does not read back is undone.
     /// </summary>
+    /// <summary>
+    /// Every value of a Lossless Scaling profile, in its order, with the default a new profile gets (read from
+    /// LosslessScaling.dll: the Profile class and its constructor). Sidebar overwrites the ones it controls.
+    /// </summary>
+    private static readonly (string Name, string Value)[] Defaults =
+    [
+        ("Title", ""), ("Path", ""), ("AutoScale", "false"), ("AutoScaleDelay", "0"), ("ScalingMode", "Auto"),
+        ("ScalingFitMode", "AspectRatio"), ("ScaleFactor", "1.5"), ("ResizeBeforeScaling", "false"), ("WindowedMode", "false"),
+        ("ScalingType", "Off"), ("FSRType", "ORIGINAL"), ("LS1Type", "BALANCED"), ("LSFG2Mode", "X2"), ("LSFG3Mode1", "FIXED"),
+        ("LSFG3Multiplier", "2"), ("LSFG3Target", "0"), ("LSFGFlowScale", "100"), ("LSFGSize", "BALANCED"), ("Anime4kType", "S"),
+        ("Sharpness", "5"), ("LS1Sharpness", "1"), ("VRS", "false"), ("FrameGeneration", "Off"), ("ClipCursor", "true"),
+        ("AdjustCursorSpeed", "false"), ("HideCursor", "false"), ("ScaleCursor", "false"), ("SyncMode", "DEFAULT"),
+        ("MaxFrameLatency", "3"), ("GsyncSupport", "true"), ("HdrSupport", "false"), ("DrawFps", "true"), ("CaptureApi", "WGC"),
+        ("QueueTarget", "0"), ("PreferredGpuId", "0"), ("OutputDisplayId", "0"), ("CropInput", "false"), ("CropInputLeft", "0"),
+        ("CropInputTop", "0"), ("CropInputRight", "0"), ("CropInputBottom", "0"), ("MultiDisplayMode", "false"),
+    ];
+
     private bool WriteProfile(Dictionary<string, string> values)
     {
         var file = SettingsFile;
@@ -143,26 +160,23 @@ internal sealed class LsController : IDisposable
             if (!File.Exists(BackupFile)) File.WriteAllBytes(BackupFile, original);
             var doc = XDocument.Load(file, LoadOptions.PreserveWhitespace);
             var profiles = doc.Root?.Element("GameProfiles") ?? throw new InvalidDataException("no GameProfiles");
+            // Sidebar's profile is built from Lossless Scaling's own defaults, never copied from one of the user's
+            // profiles: what Sidebar does not set is what a new, untouched profile has.
+            var fresh = new XElement("Profile", Defaults.Select(d => new XElement(d.Name, values.TryGetValue(d.Name, out var v) ? v : d.Value)));
+            fresh.Element("Title")!.Value = ProfileTitle;
             var ours = profiles.Elements("Profile").FirstOrDefault(p => (string?)p.Element("Title") == ProfileTitle);
-            if (ours is null)
+            if (ours is not null) ours.ReplaceWith(fresh);
+            else
             {
-                var template = profiles.Elements("Profile").FirstOrDefault(p => p.Element("Path") is not null)
-                               ?? profiles.Elements("Profile").FirstOrDefault()
-                               ?? throw new InvalidDataException("no profile to copy the layout from");
-                ours = new XElement(template);
-                ours.Element("Title")!.Value = ProfileTitle;
-                if (ours.Element("Path") is null) ours.Element("Title")!.AddAfterSelf(new XElement("Path"));
-                var last = profiles.Elements("Profile").Last();
-                last.AddAfterSelf(ours);
-                // the same indentation as the other profiles
-                if (last.PreviousNode is XText indent) last.AddAfterSelf(new XText(indent.Value));
+                var last = profiles.Elements("Profile").LastOrDefault();
+                if (last is null) profiles.Add(fresh);
+                else
+                {
+                    last.AddAfterSelf(fresh);
+                    // the same indentation as the other profiles
+                    if (last.PreviousNode is XText indent) last.AddAfterSelf(new XText(indent.Value));
+                }
                 Log.Info($"[lossless] profile \"{ProfileTitle}\" added to Lossless Scaling");
-            }
-            foreach (var (name, value) in values)
-            {
-                var element = ours.Element(name);
-                if (element is null) ours.Add(element = new XElement(name));
-                element.Value = value;
             }
             var settings = new XmlWriterSettings { Encoding = new UTF8Encoding(true), Indent = false };
             using (var stream = new MemoryStream())

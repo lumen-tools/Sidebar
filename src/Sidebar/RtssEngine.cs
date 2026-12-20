@@ -336,6 +336,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 var editor = Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg");
                 Directory.CreateDirectory(Path.GetDirectoryName(editor)!);
+                WriteEditorSettings();
                 Ini.Write(editor, "Settings", "Layout", _wantLayout);
                 _loadedLayout = _wantLayout;
             }
@@ -471,13 +472,20 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // "separate-1": copies made by Sidebar 1.0.0/1.0.1 took the desktop's global profile along; they are made again.
         // "separate-2": copies made before Sidebar 1.0.9 had no Overlay editor plugin; they are completed (profiles stay).
         // "separate-3": the Overlay editor's driver (RTCoreMini) comes along too: without it the overlay has no CPU power.
-        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-3";
+        // "separate-4": no settings file (.cfg) of the desktop RTSS at all; copies before took them along once.
+        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-4";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
 
         Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
         var stampText = File.Exists(stamp) ? File.ReadAllText(stamp) : "";
-        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2") && !stampText.EndsWith("|separate-3"))
+        if (!stampText.EndsWith("|separate-4") && Directory.Exists(_copyDir))
+        {
+            // Settings files an earlier copy took from the desktop RTSS: gone, Sidebar's RTSS starts from RTSS's defaults.
+            foreach (var cfg in Directory.EnumerateFiles(_copyDir, "*.cfg", SearchOption.AllDirectories))
+                try { File.Delete(cfg); } catch (Exception ex) { Log.Error($"[fps-limit] {cfg} could not be removed", ex); }
+        }
+        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2") && !stampText.EndsWith("|separate-3") && !stampText.EndsWith("|separate-4"))
         {
             // Profiles of an earlier copy may come from the desktop RTSS: start them over (Sidebar sets its limits again).
             var oldProfiles = Path.Combine(_copyDir, "Profiles");
@@ -489,7 +497,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // Nothing of the desktop RTSS's settings comes along: no profiles (not even Global), no plugin settings.
             // The copy starts from RTSS's own templates (ProfileTemplates) and keeps its own from then on.
             if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(_copyDir, rel))) continue;
+            if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)) continue; // settings files: none of the desktop RTSS's
             // RTSS's plugins (hardware monitoring, some with kernel drivers) are not needed, except the Overlay editor,
             // which draws the RTSS overlays (MangoHud look).
             if (rel.StartsWith("Plugins" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && !IsOverlayEditor(rel)) continue;
@@ -521,8 +529,21 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         var template = Path.Combine(_copyDir, "ProfileTemplates", "Global");
         Directory.CreateDirectory(Path.Combine(_copyDir, "Profiles"));
         if (!File.Exists(global) && File.Exists(template)) File.Copy(template, global);
+        WriteEditorSettings();
         File.WriteAllText(stamp, sourceVersion);
         return true;
+    }
+
+    /// <summary>
+    /// The Overlay editor's own settings, set by Sidebar (nothing from the desktop RTSS): its driver on, so the overlays
+    /// can show CPU power; no SMART polling. The layout is written when an overlay is chosen.
+    /// </summary>
+    private void WriteEditorSettings()
+    {
+        var editor = Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg");
+        Directory.CreateDirectory(Path.GetDirectoryName(editor)!);
+        Ini.Write(editor, "Settings", "Driver", "1");
+        Ini.Write(editor, "Settings", "SMART", "0");
     }
 
     /// <summary>The Overlay editor plugin (Plugins\Client\OverlayEditor.*), the only plugin Sidebar's RTSS keeps.</summary>
