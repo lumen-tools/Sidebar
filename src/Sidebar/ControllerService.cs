@@ -58,6 +58,7 @@ public sealed class ControllerService : IDisposable
             // View + Y: Y pressed while View is held.
             if ((pressed & Y) != 0 && (buttons & View) != 0)
             {
+                Log.Info($"[controller] View+Y on slot {i + 1}");
                 ToggleRequested?.Invoke();
                 continue;
             }

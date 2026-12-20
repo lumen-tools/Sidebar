@@ -75,7 +75,7 @@ public sealed class App : Application
             return;
         }
         _openSignal = Launcher.CreateSharedEvent(OpenEventName, autoReset: true);
-        _openWait = ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.Invoke(() => OpenPanel()), null, -1, false);
+        _openWait = ThreadPool.RegisterWaitForSingleObject(_openSignal, (_, _) => Dispatcher.Invoke(() => OpenPanel("second start (Start menu, autostart)")), null, -1, false);
         _quitSignal = Launcher.CreateSharedEvent(QuitEventName, autoReset: true);
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
@@ -104,7 +104,7 @@ public sealed class App : Application
         await _panel.InitializeAsync();
 
         _hotkey = new HotkeyService();
-        _hotkey.Pressed += TogglePanel;
+        _hotkey.Pressed += () => TogglePanel("Ctrl+Alt+P");
 
         _bridge = new ControllerBridge();
         _controller = new ControllerService();
@@ -139,7 +139,7 @@ public sealed class App : Application
             // Once a second while the panel is open (as in Virtual Surround Host).
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
-        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(TogglePanel);
+        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("controller View+Y"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
         ApplyCurrent();
@@ -151,13 +151,13 @@ public sealed class App : Application
             // and stays until "Done", even when the setup window or another one takes the focus.
             _showSetup = true;
             if (_panel is not null) _panel.StayOpen = true;
-            _afterComponents = OpenPanel;
+            _afterComponents = () => OpenPanel("after the setup page");
             PushComponents();
             var fallback = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
             fallback.Tick += (_, _) => { fallback.Stop(); var open = _afterComponents; _afterComponents = null; open?.Invoke(); };
             fallback.Start();
         }
-        else if (args.Contains("--open")) OpenPanel(); // started from the Start menu
+        else if (args.Contains("--open")) OpenPanel("--open"); // started from the Start menu
     }
 
     private bool _fixFailed; // the last "fix" did not help: the warning says so
@@ -213,7 +213,7 @@ public sealed class App : Application
 
     private DateTime _lastToggle;
 
-    private void TogglePanel()
+    private void TogglePanel(string why)
     {
         if (_panel is null) return;
         // Presses that pile up while Sidebar is busy arrive together: they count as one, so the panel does not open and
@@ -222,12 +222,13 @@ public sealed class App : Application
         if (now - _lastToggle < TimeSpan.FromMilliseconds(300)) return;
         _lastToggle = now;
         if (_panel.IsOpen) ClosePanel();
-        else OpenPanel();
+        else OpenPanel(why);
     }
 
-    private void OpenPanel()
+    private void OpenPanel(string why)
     {
         if (_panel is null || _panel.IsOpen) return;
+        Log.Info($"[panel] opened by {why}");
         _games?.ForgetIfClosed();
         PushState();
         _panel.SlideDelayMs = _engines.FrameGenActive ? 250 : 0;
