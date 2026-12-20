@@ -208,11 +208,19 @@ internal sealed class Presenter : IDisposable
         int w = Width, h = Height;
         var format = options.Hdr ? Format.R16G16B16A16_Float : Format.B8G8R8A8_UNorm;
         _interval = options.Sync switch { "vsync" => 1u, "vsync2" => 2u, "vsync3" => 3u, _ => 0u };
+        // Through the compositor (DirectComposition), as Lossless Scaling's picture is, unless tearing or G-Sync is
+        // wanted. PresentMon (20.12.2026) showed the difference: with Sidebar's own full-screen swapchain (shown as a
+        // hardware plane, "independent flip") Windows took the game's window for covered and put only 11-18 of its 40
+        // frames a second together (the rest never composed), while under Lossless Scaling every game frame was
+        // composed (40 of 40, the compositor running 99 times a second). Frames the compositor skips reach the capture
+        // late or not at all: the game frames came 12-50 ms apart, and the picture shook however evenly it was shown.
+        var wantTearing = _interval == 0 && (options.Sync == "off" || options.Gsync) && tearingSupported;
         try
         {
+            if (!wantTearing) throw new CompositionWanted();
             // Own swapchain on the window: what allows tearing and VRR.
             _hwnd = CreateOutputWindow(false);
-            _tearing = _interval == 0 && (options.Sync == "off" || options.Gsync) && tearingSupported;
+            _tearing = wantTearing;
             _swap = factory.CreateSwapChainForHwnd(device, _hwnd, new SwapChainDescription1
             {
                 Width = (uint)w, Height = (uint)h, Format = format,
@@ -226,7 +234,7 @@ internal sealed class Presenter : IDisposable
         }
         catch (Exception ex)
         {
-            Log.Error("[frame-gen] own swapchain refused, using the compositor", ex);
+            if (ex is not CompositionWanted) Log.Error("[frame-gen] own swapchain refused, using the compositor", ex);
             if (_hwnd != IntPtr.Zero) DestroyWindow(_hwnd);
             _tearing = false;
             _hwnd = CreateOutputWindow(true);
@@ -234,7 +242,7 @@ internal sealed class Presenter : IDisposable
             {
                 Width = (uint)w, Height = (uint)h, Format = format,
                 SampleDescription = new SampleDescription(1, 0), BufferUsage = Usage.RenderTargetOutput,
-                BufferCount = 2, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = AlphaMode.Ignore,
+                BufferCount = 3, Scaling = Scaling.Stretch, SwapEffect = SwapEffect.FlipSequential, AlphaMode = AlphaMode.Ignore,
             });
             _dcomp = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
             _dcomp.CreateTargetForHwnd(_hwnd, true, out _target).CheckError();
@@ -242,7 +250,9 @@ internal sealed class Presenter : IDisposable
             _visual.SetContent(_swap);
             _target!.SetRoot(_visual);
             _dcomp.Commit();
-            Description = $"compositor overlay, V-Sync, max latency {options.MaxLatency}";
+            _vblankPeriod = 1.0 / RefreshRate(_hwnd); // the monitor's refresh rate; the compositor's beat gives the phase
+            StartVBlankClock();
+            Description = $"compositor overlay (as Lossless Scaling), sync {options.Sync}, max latency {options.MaxLatency}";
         }
         if (options.Hdr)
         {
@@ -514,12 +524,16 @@ internal sealed class Presenter : IDisposable
     private long _vblankQpc;      // the last blank, Stopwatch ticks
     private double _vblankPeriod; // seconds, 0 = not known yet
     private volatile bool _vblankStop;
+    private bool _vblankStarted;
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetContainingOutputFn(IntPtr self, out IntPtr output);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int WaitForVBlankFn(IntPtr self);
+    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
+    private sealed class CompositionWanted : Exception { }
 
     private void StartVBlankClock()
     {
-        if (_tearing || _hwnd == IntPtr.Zero) return; // tearing / G-Sync: no blank to meet
+        if (_tearing || _hwnd == IntPtr.Zero || _vblankStarted) return; // tearing / G-Sync: no blank to meet
+        _vblankStarted = true;
         new Thread(() =>
         {
             IntPtr output = IntPtr.Zero;
@@ -527,14 +541,17 @@ internal sealed class Presenter : IDisposable
             {
                 var vt = Marshal.ReadIntPtr(_swap.NativePointer);
                 var getOutput = Marshal.GetDelegateForFunctionPointer<GetContainingOutputFn>(Marshal.ReadIntPtr(vt, 15 * IntPtr.Size));
-                if (getOutput(_swap.NativePointer, out output) != 0 || output == IntPtr.Zero) return;
-                var wait = Marshal.GetDelegateForFunctionPointer<WaitForVBlankFn>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(output), 10 * IntPtr.Size));
+                WaitForVBlankFn? wait = null;
+                if (getOutput(_swap.NativePointer, out output) == 0 && output != IntPtr.Zero)
+                    wait = Marshal.GetDelegateForFunctionPointer<WaitForVBlankFn>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(output), 10 * IntPtr.Size));
+                else output = IntPtr.Zero; // a compositor swapchain has no screen of its own: the compositor's beat
                 long last = 0;
                 while (!_vblankStop)
                 {
-                    if (wait(output) != 0) { Thread.Sleep(100); last = 0; continue; }
+                    var hr = wait is not null ? wait(output) : DwmFlush();
+                    if (hr != 0) { Thread.Sleep(100); last = 0; continue; }
                     var now = System.Diagnostics.Stopwatch.GetTimestamp();
-                    if (last != 0)
+                    if (last != 0 && wait is not null) // the compositor's beat only gives the phase, not the period
                     {
                         var p = (now - last) / (double)System.Diagnostics.Stopwatch.Frequency;
                         // a blank left out (busy thread) shows as twice the period: count it as two
