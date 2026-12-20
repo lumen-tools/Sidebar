@@ -368,10 +368,12 @@ internal static class FrameGenHost
                     var step = interval / (pipeline.Generated + 1);
                     for (var i = 0; i < pipeline.Generated; i++)
                     {
-                        WaitUntil(clock, start + i * step);
+                        // Paced by the screen's refresh ("Default"): the frames go in one after the other and each
+                        // is held for the same number of refreshes; otherwise spaced by the clock.
+                        if (!presenter.AutoSync) WaitUntil(clock, start + i * step);
                         presenter.Show(pipeline.Outputs[i].Srv, w, h, window, capture, fps);
                     }
-                    WaitUntil(clock, start + pipeline.Generated * step);
+                    if (!presenter.AutoSync) WaitUntil(clock, start + pipeline.Generated * step);
                 }
                 presenter.Show(newest.Srv, w, h, window, capture, fps);
 
