@@ -49,9 +49,29 @@ internal sealed class Presenter : IDisposable
     private double _fpsNextUpdate;
     private (double Real, double Shown) _fpsNow;
 
-    /// <summary>One real frame arrived from the game (for the FPS counter).</summary>
-    public void CountRealFrame() => _realFrames++;
+    /// <summary>One real frame arrived from the game, with the time the game presented it (for the FPS counter).</summary>
+    public void CountRealFrame(TimeSpan gameTime)
+    {
+        _realFrames++;
+        if (_lastGameTime is { } last)
+        {
+            var dt = (gameTime - last).TotalSeconds;
+            if (dt > 0.001 && dt < 0.5) _intervals.Enqueue((_fpsClock.Elapsed.TotalSeconds, dt));
+        }
+        _lastGameTime = gameTime;
+        while (_intervals.Count > 0 && _fpsClock.Elapsed.TotalSeconds - _intervals.Peek().At > 1.0) _intervals.Dequeue();
+    }
 
+    private TimeSpan? _lastGameTime;
+    private readonly Queue<(double At, double Seconds)> _intervals = new();
+
+    /// <summary>
+    /// The counter as Lossless Scaling shows it, steady at a steady frame rate. The real frame rate comes from the
+    /// typical (median) distance between the game's own frame times over the last second: Windows hands the captured
+    /// frames over unevenly (now and then two at once, or one left out), and counting them made both numbers jump
+    /// although the game ran at a steady 60. The second number is the real one times the frames actually shown per
+    /// real frame. Updated twice a second.
+    /// </summary>
     private (double Real, double Shown) MeasuredFps()
     {
         var t = _fpsClock.Elapsed.TotalSeconds;
@@ -60,9 +80,15 @@ internal sealed class Presenter : IDisposable
         _fpsSamples.Enqueue((t, _realFrames, _shownFrames));
         while (_fpsSamples.Count > 1 && t - _fpsSamples.Peek().Time > 1.05) _fpsSamples.Dequeue();
         var first = _fpsSamples.Peek();
-        var span = t - first.Time;
-        if (span >= 0.45)
-            _fpsNow = (Math.Round((_realFrames - first.Real) / span), Math.Round((_shownFrames - first.Shown) / span));
+        var real = _realFrames - first.Real;
+        if (_intervals.Count >= 3 && real > 0)
+        {
+            var sorted = _intervals.Select(i => i.Seconds).OrderBy(x => x).ToArray();
+            var median = sorted[sorted.Length / 2];
+            var fps = 1 / median;
+            var perReal = Math.Round((double)(_shownFrames - first.Shown) / real * 20) / 20; // frames shown per real frame
+            _fpsNow = (Math.Round(fps), Math.Round(fps * perReal));
+        }
         return _fpsNow;
     }
     private int _lastPresent = int.MinValue;
