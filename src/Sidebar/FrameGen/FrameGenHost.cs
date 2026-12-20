@@ -164,6 +164,8 @@ internal static class FrameGenHost
             var reopenFailures = 0;
             var lastHidden = false;
             uint diagFront = 0;
+            var holdFront = GetForegroundWindow();
+            long holdUntil = 0;
             long diagUntil = 0, diagStart = 0, diagFrames = 0, diagMaxGap = 0, diagLastFrame = 0;
             while (!parentGone && IsWindow(window))
             {
@@ -240,8 +242,23 @@ internal static class FrameGenHost
                     pointerOn = drawPointer && frontPid == gamePid;
                 }
 
+                // The window in front changed (Sidebar's panel came or went): for a second the picture stays as it
+                // is. The game loses or gets the focus then and, while it switches, delivers frames that flickered
+                // on the screen with frame generation for about a second (the game itself and Sidebar's steps all
+                // stayed steady in the 1.3.3-1.3.6 logs).
+                var front = GetForegroundWindow();
+                if (front != holdFront)
+                {
+                    holdFront = front;
+                    holdUntil = clock.ElapsedMilliseconds + 1000;
+                }
                 using var frame = source.Next(50);
                 if (frame is null) continue;
+                if (clock.ElapsedMilliseconds < holdUntil)
+                {
+                    lastTime = null; // the second without frames does not count into the frame rate
+                    continue;
+                }
                 if (diagUntil > 0)
                 {
                     diagFrames++;
