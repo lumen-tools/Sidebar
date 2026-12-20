@@ -16,6 +16,8 @@ internal sealed class VolumeFollower : IDisposable
     private DateTime _lastLookup;
     private int _holdTicks;
     private bool _first = true;
+    private bool _cableIsOutput = true;
+    private DateTime _lastOutputCheck;
     private readonly object _gate = new();
 
     /// <summary>The gain Sidebar applies itself (1 while the headphones take the volume).</summary>
@@ -45,6 +47,19 @@ internal sealed class VolumeFollower : IDisposable
             float scalar; bool muted; float db;
             try { scalar = _cable.MasterVolumeLevelScalar; muted = _cable.Mute; db = _cable.MasterVolumeLevel; }
             catch { _cable = null; SoftwareGain = 1f; return; }
+
+            // Only while Windows plays into Hi-Fi Cable. Switched to another output (e.g. the headphones directly), the
+            // volume keys change that device: copying the cable's volume to it would undo every change.
+            if (DateTime.UtcNow - _lastOutputCheck > TimeSpan.FromMilliseconds(500))
+            {
+                _lastOutputCheck = DateTime.UtcNow;
+                bool isOutput;
+                try { using var e = new MMDeviceEnumerator(); isOutput = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID == _cableId; }
+                catch { isOutput = _cableIsOutput; }
+                if (isOutput && !_cableIsOutput) _first = true; // back on the cable: it takes the headphones' volume again
+                _cableIsOutput = isOutput;
+            }
+            if (!_cableIsOutput) { SoftwareGain = 1f; return; }
 
             if (_first)
             {
