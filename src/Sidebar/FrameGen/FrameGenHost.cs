@@ -224,7 +224,8 @@ internal static class FrameGenHost
 
             pipeline?.Dispose();
             plain?.Dispose();
-            Log.Info("[frame-gen] stop");
+            var why = parentGone ? "Sidebar ended" : closed ? "the capture of the game window closed" : !IsWindow(window) ? "the game window is gone" : "stopped";
+            Log.Info($"[frame-gen] stop: {why}");
             return 0;
         }
         catch (Exception ex)

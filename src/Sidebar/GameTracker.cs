@@ -31,7 +31,17 @@ public sealed class GameTracker : IDisposable
         "mmc.exe", "SystemSettings.exe", "control.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe",
         "OpenConsole.exe", "conhost.exe", "regedit.exe", "dllhost.exe", "rundll32.exe", "consent.exe",
         "Nextcloud.exe", "OneDrive.exe", "AppCloser.exe", "Live.Meter.exe", "VirtualSurroundHost.exe", "VBCABLE_AsioBridge.exe",
+        // Launchers' overlays and helpers that come to the front over a running game (Rockstar's Social Club over RDR2)
+        "SocialClubHelper.exe", "RockstarService.exe", "Launcher.exe", "LauncherPatcher.exe", "GameOverlayUI.exe",
+        "EOSOverlayRenderer-Win64-Shipping.exe", "EpicOnlineServicesUIHelper.exe", "EALauncher.exe", "Origin.exe",
+        "UplayWebCore.exe", "Battle.net Helper.exe", "XboxPcApp.exe", "XboxPcAppFT.exe", "GamingServicesUI.exe",
     };
+
+    /// <summary>Names of launchers, helpers and crash reporters: no game, whatever the store.</summary>
+    private static bool LooksLikeHelper(string exe) =>
+        exe.Contains("Launcher", StringComparison.OrdinalIgnoreCase) || exe.Contains("Helper", StringComparison.OrdinalIgnoreCase)
+        || exe.Contains("CrashReport", StringComparison.OrdinalIgnoreCase) || exe.Contains("CrashHandler", StringComparison.OrdinalIgnoreCase)
+        || exe.Contains("Overlay", StringComparison.OrdinalIgnoreCase) || exe.Contains("Updater", StringComparison.OrdinalIgnoreCase);
 
     // Small windows (tooltips, sensor pop-ups, dialogs) are no game either.
     private const int MinGameWidth = 640, MinGameHeight = 360;
@@ -141,7 +151,7 @@ public sealed class GameTracker : IDisposable
         var path = Native.GetProcessPath(pid);
         if (path is null) return null;
         var exe = System.IO.Path.GetFileName(path);
-        if (NotGames.Contains(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return null;
+        if (NotGames.Contains(exe) || LooksLikeHelper(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return null;
         if (Native.GetClientRect(hwnd, out var client) && (client.Right - client.Left < MinGameWidth || client.Bottom - client.Top < MinGameHeight))
             return null;
         if ((Native.GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return null;
