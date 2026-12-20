@@ -331,6 +331,10 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             Ini.Write(global, "Statistics", "PercentileBuffer", "1"); // ring
             Ini.Write(global, "Statistics", "PercentileCalc", "1");   // linear
             Ini.Write(global, "Statistics", "FrametimeCalc", "1");    // frame presentation
+            // Everything else stays RTSS's default, except as on SteamOS: the limiter in front edge sync mode and no
+            // passive waiting.
+            Ini.Write(global, "Framerate", "SyncLimiter", "1");       // front edge sync
+            Ini.Write(global, "Framerate", "PassiveWait", "0");       // passive waiting off
 
             if (_wantLayout is not null)
             {
