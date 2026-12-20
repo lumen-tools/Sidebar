@@ -402,9 +402,10 @@ internal static class FrameGenHost
                 var count = ready ? pipeline.Generated + 1 : 1;
                 var step = interval / count;
                 // A game frame that came late (in a windowed game up to twice the average distance): the clock goes on
-                // from now, but half a game frame later, so that the next late frames find their turn still ahead
-                // instead of leaving a step out again (1.4.10/11: now and then 16-20 ms instead of 8 at x3).
-                if (showAt < now - step) showAt = now - step + interval * 0.5;
+                // from now, but one game frame later, as in Lossless Scaling, so that the next late frames find their
+                // turn still ahead instead of leaving a step out again (half a frame in 1.4.12/13 still left gaps of
+                // 22-33 ms now and then). Costs one game frame of delay.
+                if (showAt < now - step) showAt = now - step + interval;
                 if (showAt > now + interval) showAt = now + interval; // never more than a game frame of delay
                 for (var i = 0; i < count; i++)
                 {
