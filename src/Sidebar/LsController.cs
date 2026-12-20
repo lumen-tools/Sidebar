@@ -101,6 +101,7 @@ internal sealed class LsController : IDisposable
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
         CloseAll();
         _ours = false;
+        if (!File.Exists(SettingsFile)) CreateSettings(exe!);
         if (!WriteProfile(profile!)) return;
         _written = text;
         try
@@ -133,8 +134,8 @@ internal sealed class LsController : IDisposable
         var file = SettingsFile;
         if (!File.Exists(file))
         {
-            SetStatus("Start Lossless Scaling once, then switch it on here again");
-            Log.Info($"[lossless] {file} not found: Lossless Scaling has not been set up yet");
+            SetStatus("Lossless Scaling could not be set up");
+            Log.Info($"[lossless] {file} still not there after starting Lossless Scaling once");
             return false;
         }
         var original = File.ReadAllBytes(file);
@@ -184,6 +185,29 @@ internal sealed class LsController : IDisposable
 
     /// <summary>Asks every Lossless Scaling to close (like a click on X: it stops scaling and gives the game window
     /// its size back), and ends it after 4 seconds.</summary>
+    /// <summary>
+    /// Lossless Scaling never started yet (fresh installation): it has no settings file to add Sidebar's profile to.
+    /// Sidebar starts it once, out of sight like always, until it has written its settings, and closes it again.
+    /// </summary>
+    private void CreateSettings(string exe)
+    {
+        Log.Info("[lossless] no settings yet (never started): started once to create them");
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! });
+            // Its settings appear while it starts or when it closes: wait for its window, then close it.
+            for (var i = 0; i < 100 && !File.Exists(SettingsFile); i++)
+            {
+                Thread.Sleep(200);
+                if (p is not null && WindowsOf((uint)p.Id).Any()) { Thread.Sleep(1500); break; }
+            }
+            CloseAll();
+            for (var i = 0; i < 50 && !File.Exists(SettingsFile); i++) Thread.Sleep(200);
+            Log.Info(File.Exists(SettingsFile) ? "[lossless] settings created" : "[lossless] settings still missing");
+        }
+        catch (Exception ex) { Log.Error("[lossless] could not be started to create its settings", ex); }
+    }
+
     private void CloseAll()
     {
         _generation++;
