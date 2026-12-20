@@ -128,6 +128,20 @@ internal static class FrameGenHost
             var lastTrack = 0L;
             var lastLog = 0L;
 
+            // RTSS in this window would hold the generated frames at the game's FPS limit: checked once RTSS's
+            // injection delay (15 s) has passed.
+            new Thread(() =>
+            {
+                Thread.Sleep(20000);
+                try
+                {
+                    var hooked = Process.GetCurrentProcess().Modules.Cast<ProcessModule>()
+                        .Any(m => m.ModuleName.StartsWith("RTSSHooks", StringComparison.OrdinalIgnoreCase));
+                    Log.Info(hooked ? "[frame-gen] RTSS is in the frame generation window: it limits the shown frames" : "[frame-gen] RTSS stays out of the frame generation window");
+                    Log.Info($"[frame-gen] picture window: {presenter.Placement(window)}");
+                }
+                catch { }
+            }) { IsBackground = true }.Start();
             var reopenFailures = 0;
             var lastPanelOpen = false;
             var lastHidden = false;

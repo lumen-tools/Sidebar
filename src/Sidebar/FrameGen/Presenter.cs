@@ -38,6 +38,19 @@ internal sealed class Presenter : IDisposable
     private readonly PresentOptions _o;
     private readonly WndProc _proc; // kept alive for the window's lifetime
     private IntPtr _hwnd;
+    public IntPtr Handle => _hwnd;
+
+    /// <summary>For the log: is the picture window shown, and does it lie above the game window?</summary>
+    public string Placement(IntPtr game)
+    {
+        var visible = IsWindowVisible(_hwnd);
+        var above = false;
+        for (var h = GetWindow(game, 3 /* GW_HWNDPREV */); h != IntPtr.Zero; h = GetWindow(h, 3))
+            if (h == _hwnd) { above = true; break; }
+        GetWindowRect(_hwnd, out var r);
+        return $"{(visible ? "shown" : "NOT shown")}, {(above ? "above" : "BELOW")} the game, {r.Right - r.Left}x{r.Bottom - r.Top} at {r.Left},{r.Top}, alpha {(_hidden ? 0 : 255)}";
+    }
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     private IDXGISwapChain1 _swap = null!;
     private ID3D11RenderTargetView _rtv = null!;
     private IDCompositionDevice? _dcomp;

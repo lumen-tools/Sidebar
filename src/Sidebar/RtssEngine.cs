@@ -647,6 +647,16 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // The OSD is on only for the RTSS overlays (LT MangoHud draws its own).
             _hooks.SetGlobal("EnableOSD", _wantOsd ? 1 : 0);
             _osdOn = _wantOsd;
+            // RTSS stays out of Sidebar's own processes. The limit lives in the global profile, so RTSS hooked the
+            // frame generation window too and held it at the game's limit (40 fps game, 40 fps shown: frame
+            // generation without any effect). Lossless Scaling's own window is not limited either.
+            foreach (var exe in new[] { "SidebarStart.exe", "Sidebar.exe" })
+            {
+                _hooks.SetApp(exe, "EnableHooking", 0);
+                _hooks.SetApp(exe, "FramerateLimit", 0);
+                _hooks.SetApp(exe, "EnableOSD", 0);
+            }
+            Log.Info("[fps-limit] RTSS stays out of Sidebar and its frame generation window (no limit, no hooks)");
             if (detection is null or < 1)
             {
                 _hooks.SetGlobal("AppDetectionLevel", 1);
@@ -696,6 +706,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
         public void SetFramerateLimit(string exe, int limit) => Set(exe, "FramerateLimit", limit);
         public void SetGlobal(string property, int value) => Set("", property, value);
+        public void SetApp(string exe, string property, int value) => Set(exe, property, value);
 
         /// <summary>A value of the global profile, or null if RTSS does not know the property.</summary>
         public int? GetGlobal(string property)
