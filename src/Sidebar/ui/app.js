@@ -620,11 +620,8 @@ function losslessRows() {
     // One click for Lossless Scaling's "borderless" profile: a normal window stretched to the screen, no upscaling,
     // so Sidebar can always open over it.
     { kind: "action", id: "borderlessPreset", label: "Borderless window \u203a",
-      sub: "Window to full screen without upscaling: Frame Gen off, type Off, custom \u00d71, resize",
-      run: () => {
-        for (const [k, v] of [["frameGen", "off"], ["scaling", "none"], ["scaleMode", "custom"], ["scaleFactor", "1"], ["scaleResize", true]])
-          setSetting(k, v);
-      } },
+      sub: "Starts Lossless Scaling from scratch, then: window to full screen without upscaling (type Off, custom \u00d71, resize)",
+      run: () => send({ type: "borderlessPreset" }) },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
       sub: s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
     ...(sharpened

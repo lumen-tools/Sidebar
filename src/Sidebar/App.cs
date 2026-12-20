@@ -414,6 +414,11 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
+            case "borderlessPreset":
+                _profiles.BorderlessPreset(exe);
+                ApplyCurrent();
+                PushState();
+                break;
             case "resetPlugin" when msg.TryGetProperty("value", out var rp) && rp.GetString() is { } plugin:
                 // One plugin back to its defaults (global and per-game); the sound plugin's chain choices too.
                 _profiles.ResetPlugin(plugin);
