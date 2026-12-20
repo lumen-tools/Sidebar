@@ -39,6 +39,8 @@ internal sealed class ControllerBridge : IDisposable
     private readonly HidHideControlService? _hidHide;
     private readonly List<string> _hidden = new();
     private readonly List<string> _allowed = new();
+    private DateTime _lastPlug = DateTime.MinValue;       // when the last virtual controller was plugged in
+    private readonly HashSet<int> _knownReal = new();     // slots already known as real controllers
     private bool _wasActive;
     private ViGEmClient? _client;
     private readonly IXbox360Controller?[] _virtual = new IXbox360Controller?[4];
@@ -146,8 +148,13 @@ internal sealed class ControllerBridge : IDisposable
                     if (Native.XInputGetState((uint)slot, out var state) != 0)
                     {
                         if (_virtual[slot] is { } gone) Remove(slot, gone);
+                        _knownReal.Remove(slot);
                         continue;
                     }
+                    // A controller that showed up just after a virtual one was plugged in is most likely that
+                    // virtual one, still without its reported slot: never copied (it would become a second, third ...
+                    // virtual controller for the same real one).
+                    if (_virtual[slot] is null && DateTime.UtcNow - _lastPlug < TimeSpan.FromSeconds(3) && !_knownReal.Contains(slot)) continue;
                     var pad = _virtual[slot] ??= Add(slot);
                     if (pad is null) continue;
                     if (open)
@@ -173,6 +180,7 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             HideRealControllers(); // a controller plugged in after Sidebar started
+            _knownReal.Add(realSlot);
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
             pad.FeedbackReceived += (_, e) =>
@@ -181,7 +189,16 @@ internal sealed class ControllerBridge : IDisposable
                 var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
                 Native.XInputSetState((uint)realSlot, ref v);
             };
-            pad.Connect();
+            _lastPlug = DateTime.UtcNow;
+            try { pad.Connect(); }
+            catch
+            {
+                // ViGEmBus may have plugged it in all the same: unplugged, so no unknown virtual controller stays.
+                try { pad.Disconnect(); } catch { }
+                _lastPlug = DateTime.UtcNow;
+                throw;
+            }
+            _lastPlug = DateTime.UtcNow;
             var known = false;
             for (var i = 0; i < 40 && !known; i++)
             {

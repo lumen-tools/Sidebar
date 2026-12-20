@@ -562,5 +562,7 @@ public sealed class App : Application
         _panel?.Shutdown();
         _single?.ReleaseMutex();
         Shutdown();
+        // Sidebar must really end, so a new start finds nothing of it (its web UI's processes included).
+        new Thread(() => { Thread.Sleep(3000); Log.Info("ending (still running 3 s after quitting)"); Environment.Exit(0); }) { IsBackground = true }.Start();
     }
 }
