@@ -179,10 +179,19 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var editorDll = File.Exists(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.dll"));
             var pluginEntry = Ini.Read(Path.Combine(_copyDir, "Profiles", "Config"), "Plugins", "OverlayEditor.dll");
             var layout = Ini.Read(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout");
+            // The OSD must really be on in RTSS's global profile; if RTSS put it back to off, it is switched on again.
+            int? osd = null;
+            try { osd = _hooks?.GetGlobal("EnableOSD"); } catch { }
+            if (_wantOsd && osd == 0)
+            {
+                _osdOn = null;
+                SetOsd(true);
+                Log.Info("[overlay] RTSS had the OSD off again in its global profile; switched on again");
+            }
             Log.Info($"[overlay] RTSS overlay check in {game.Exe}: plugin file {(editorDll ? "there" : "MISSING")}, " +
                      $"[Plugins] OverlayEditor.dll={pluginEntry ?? "(none)"}, plugin {(plugin ? "loaded" : "NOT loaded")} in RTSS, " +
                      $"OSD slot {(slot ? $"with {textLength} characters" : "MISSING")}, layout {layout ?? "(none)"} " +
-                     $"({(layout is not null && File.Exists(layout) ? "found" : "NOT found")}); game: {hook.Text}");
+                     $"({(layout is not null && File.Exists(layout) ? "found" : "NOT found")}), EnableOSD {osd?.ToString() ?? "?"}; game: {hook.Text}");
             var problem = !editorDll ? "Overlay editor plugin missing in Sidebar's RTSS"
                 : !plugin ? "RTSS did not load its Overlay editor plugin"
                 // an empty text slot is only logged: the Overlay editor may draw without its text there
@@ -543,6 +552,15 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _globalLimit = null;
             _osdOn = null;
             PrepareOverlayConfig();
+            // The OSD switch goes into the global profile before RTSS starts: RTSS keeps the profile it read at its
+            // start and writes it back later, so a switch made while it was still starting got lost (overlay
+            // switched on, but RTSS and the game kept "OSD 0").
+            try
+            {
+                var global = Path.Combine(_copyDir, "Profiles", "Global");
+                if (File.Exists(global)) Ini.Write(global, "OSD", "EnableOSD", _wantOsd ? "1" : "0");
+            }
+            catch (Exception ex) { Log.Error("[overlay] RTSS global profile could not be prepared", ex); }
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
