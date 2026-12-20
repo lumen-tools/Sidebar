@@ -158,7 +158,9 @@ public sealed class App : Application
             fallback.Tick += (_, _) => { fallback.Stop(); var open = _afterComponents; _afterComponents = null; open?.Invoke(); };
             fallback.Start();
         }
-        else if (args.Contains("--open")) OpenPanel("--open"); // started from the Start menu
+        else if (args.Contains("--open")) _openWhenReady ??= "--open"; // started from the Start menu
+        _panelReady = true;
+        if (_openWhenReady is { } waiting && _afterComponents is null) { _openWhenReady = null; OpenPanel(waiting); }
     }
 
     private bool _fixFailed; // the last "fix" did not help: the warning says so
@@ -226,8 +228,19 @@ public sealed class App : Application
         else OpenPanel(why);
     }
 
+    private bool _panelReady;      // the panel's web UI is set up (an open request before that waits for it)
+    private string? _openWhenReady;
+
     private void OpenPanel(string why)
     {
+        if (!_panelReady)
+        {
+            // A start from the Start menu asks to open the panel the moment Sidebar is up, while the panel's web UI
+            // is still being created; opening the window then made WebView2 fail ("Value does not fall within the
+            // expected range"). The request waits until the panel is ready.
+            _openWhenReady = why;
+            return;
+        }
         if (_panel is null || _panel.IsOpen) return;
         Log.Info($"[panel] opened by {why}");
         _games?.ForgetIfClosed();

@@ -131,34 +131,19 @@ public sealed class PanelWindow : Window
         Left = Parked;
         Top = Parked;
         Show();
-        // The web UI keeps its data in Sidebar's folder. A Sidebar that did not end cleanly can leave its WebView2
-        // processes behind on that folder; a new start then cannot open it ("Value does not fall within the expected
-        // range"). Those leftovers are ended and it is tried again; if that does not help, a fresh folder is used.
-        var folder = System.IO.Path.Combine(AppPaths.DataDir, "WebView2");
-        for (var attempt = 1; ; attempt++)
+        try
         {
-            try
-            {
-                var env = await CoreWebView2Environment.CreateAsync(null, folder);
-                await _web.EnsureCoreWebView2Async(env);
-                break;
-            }
-            catch (Exception ex) when (attempt < 3 && WebView2Installed())
-            {
-                Log.Error($"[panel] WebView2 could not start (attempt {attempt}), trying again", ex);
-                if (attempt == 1) EndLeftoverWebViews(folder);
-                else folder = System.IO.Path.Combine(AppPaths.DataDir, "WebView2-" + DateTime.UtcNow.Ticks);
-                await Task.Delay(500);
-            }
-            catch (Exception ex)
-            {
-                Log.Error("WebView2 could not start", ex);
-                MessageBox.Show(WebView2Installed()
-                        ? "Sidebar's panel could not start. Please start Sidebar again."
-                        : "Sidebar needs the Microsoft Edge WebView2 Runtime.\nIt is part of Windows 11 and can be installed on Windows 10 from Microsoft.",
-                    "Sidebar", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+            var env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(AppPaths.DataDir, "WebView2"));
+            await _web.EnsureCoreWebView2Async(env);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("WebView2 could not start", ex);
+            MessageBox.Show(WebView2Installed()
+                    ? "Sidebar's panel could not start. Please start Sidebar again."
+                    : "Sidebar needs the Microsoft Edge WebView2 Runtime.\nIt is part of Windows 11 and can be installed on Windows 10 from Microsoft.",
+                "Sidebar", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
         try
         {
@@ -173,8 +158,6 @@ public sealed class PanelWindow : Window
             core.WebMessageReceived += OnWebMessage;
             core.NewWindowRequested += (_, e) => e.Handled = true; // the panel never opens pop-ups
             core.Navigate($"https://{Host}/index.html");
-            if (!folder.EndsWith("WebView2")) Log.Info($"[panel] WebView2 runs on a fresh folder ({System.IO.Path.GetFileName(folder)})");
-            DeleteOldWebViewFolders(folder);
         }
         catch (Exception ex) { Log.Error("[panel] web UI could not be set up", ex); }
     }
@@ -183,40 +166,6 @@ public sealed class PanelWindow : Window
     {
         try { return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
         catch { return false; }
-    }
-
-    /// <summary>Ends WebView2 processes still working on Sidebar's folder (left behind by a Sidebar that did not end cleanly).</summary>
-    private static void EndLeftoverWebViews(string folder)
-    {
-        var ended = 0;
-        foreach (var p in System.Diagnostics.Process.GetProcessesByName("msedgewebview2"))
-        {
-            using (p)
-            {
-                try
-                {
-                    var line = Native.CommandLineOf(p);
-                    if (line is null || !line.Contains(folder, StringComparison.OrdinalIgnoreCase)) continue;
-                    p.Kill();
-                    ended++;
-                }
-                catch { }
-            }
-        }
-        Log.Info($"[panel] {ended} leftover WebView2 processes of an earlier Sidebar ended");
-        if (ended > 0) Thread.Sleep(1000);
-    }
-
-    /// <summary>Fresh folders of earlier starts are removed once the panel runs (best effort).</summary>
-    private static void DeleteOldWebViewFolders(string inUse)
-    {
-        try
-        {
-            foreach (var dir in System.IO.Directory.GetDirectories(AppPaths.DataDir, "WebView2-*"))
-                if (!string.Equals(dir, inUse, StringComparison.OrdinalIgnoreCase))
-                    try { System.IO.Directory.Delete(dir, true); } catch { }
-        }
-        catch { }
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

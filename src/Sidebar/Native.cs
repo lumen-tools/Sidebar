@@ -132,31 +132,4 @@ internal static class Native
 
     [DllImport("xinput1_4.dll", EntryPoint = "XInputSetState")]
     public static extern uint XInputSetState(uint userIndex, ref XINPUT_VIBRATION vibration);
-
-    [DllImport("ntdll.dll")]
-    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr info, int length, out int returned);
-
-    /// <summary>The command line of another process (ProcessCommandLineInformation), or null.</summary>
-    public static string? CommandLineOf(System.Diagnostics.Process p)
-    {
-        var size = 4096;
-        var buffer = Marshal.AllocHGlobal(size);
-        try
-        {
-            var status = NtQueryInformationProcess(p.Handle, 60, buffer, size, out var needed);
-            if (status != 0 && needed > size)
-            {
-                Marshal.FreeHGlobal(buffer);
-                size = needed;
-                buffer = Marshal.AllocHGlobal(size);
-                status = NtQueryInformationProcess(p.Handle, 60, buffer, size, out _);
-            }
-            if (status != 0) return null;
-            var length = Marshal.ReadInt16(buffer); // UNICODE_STRING: Length, MaximumLength, Buffer
-            var text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
-            return Marshal.PtrToStringUni(text, length / 2);
-        }
-        catch { return null; }
-        finally { Marshal.FreeHGlobal(buffer); }
-    }
 }
