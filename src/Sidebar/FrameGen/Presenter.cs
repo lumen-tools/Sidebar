@@ -217,10 +217,15 @@ internal sealed class Presenter : IDisposable
         var wantTearing = _interval == 0 && (options.Sync == "off" || options.Gsync) && tearingSupported;
         try
         {
-            if (!wantTearing) throw new CompositionWanted();
             // Own swapchain on the window: what allows tearing and VRR.
             _hwnd = CreateOutputWindow(false);
             _tearing = wantTearing;
+            // Not fully opaque (254 of 255) unless tearing/G-Sync is wanted: Windows then has to blend the picture over
+            // the game and keeps composing the game's window, instead of showing the picture as a hardware plane
+            // ("independent flip") and treating the game as covered. A DirectComposition swapchain (1.4.19) was
+            // promoted to that plane all the same: PresentMon still showed "Independent Flip" and the game's frames
+            // not composed. The 1/255 of the game below is invisible (the same picture, a fraction of a frame older).
+            if (!_tearing) SetLayeredWindowAttributes(_hwnd, 0, 254, 2 /* LWA_ALPHA */);
             _swap = factory.CreateSwapChainForHwnd(device, _hwnd, new SwapChainDescription1
             {
                 Width = (uint)w, Height = (uint)h, Format = format,
