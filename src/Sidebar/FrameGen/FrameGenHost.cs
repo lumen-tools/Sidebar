@@ -163,6 +163,8 @@ internal static class FrameGenHost
             }) { IsBackground = true }.Start();
             var reopenFailures = 0;
             var lastHidden = false;
+            uint diagFront = 0;
+            long diagUntil = 0, diagStart = 0, diagFrames = 0, diagMaxGap = 0, diagLastFrame = 0;
             while (!parentGone && IsWindow(window))
             {
                 Presenter.Pump();
@@ -194,6 +196,23 @@ internal static class FrameGenHost
                     lastTrack = clock.ElapsedMilliseconds;
                     presenter.Track(window);
                     GetWindowThreadProcessId(GetForegroundWindow(), out var frontPid);
+                    if (frontPid != diagFront)
+                    {
+                        // The window in front changed (e.g. Sidebar's panel came or went): the next 3 seconds are
+                        // measured in quarter seconds, to see what the screen does then (frames from the game,
+                        // gaps, picture size, presenting).
+                        Log.Info($"[frame-gen] front: {(frontPid == gamePid ? "game" : frontPid == sidebarPid ? "Sidebar" : frontPid == ownPid ? "frame generation" : "pid " + frontPid)}");
+                        diagFront = frontPid;
+                        diagUntil = clock.ElapsedMilliseconds + 3000;
+                        diagStart = clock.ElapsedMilliseconds;
+                        diagFrames = 0; diagMaxGap = 0; diagLastFrame = clock.ElapsedMilliseconds;
+                    }
+                    if (diagUntil > 0)
+                    {
+                        Log.Info($"[frame-gen]   +{clock.ElapsedMilliseconds - diagStart} ms: {diagFrames} frames, longest gap {diagMaxGap} ms, {source.Size.Width}x{source.Size.Height}, present 0x{presenter.LastPresent:X8}, {presenter.Placement(window)}");
+                        diagFrames = 0; diagMaxGap = 0;
+                        if (clock.ElapsedMilliseconds > diagUntil) diagUntil = 0;
+                    }
                     // Sidebar's panel open (really on screen): the output pauses so the panel always opens on top;
                     // closing it brings the output back. Sidebar in front with its panel closed (Windows kept the
                     // focus on the parked panel) counts as the game in front, as before 1.2.13: the output stayed
@@ -219,6 +238,12 @@ internal static class FrameGenHost
 
                 using var frame = source.Next(50);
                 if (frame is null) continue;
+                if (diagUntil > 0)
+                {
+                    diagFrames++;
+                    diagMaxGap = Math.Max(diagMaxGap, clock.ElapsedMilliseconds - diagLastFrame);
+                }
+                diagLastFrame = clock.ElapsedMilliseconds;
                 var (w, h) = source.Size;
 
                 if (lastTime is { } lt)

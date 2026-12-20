@@ -66,6 +66,7 @@ internal sealed class Presenter : IDisposable
         return _fpsNow;
     }
     private int _lastPresent = int.MinValue;
+    public int LastPresent => _lastPresent;
 
     /// <summary>For the log: is the picture window shown, and does it lie above the game window?</summary>
     public string Placement(IntPtr game)
@@ -75,7 +76,13 @@ internal sealed class Presenter : IDisposable
         for (var h = GetWindow(game, 3 /* GW_HWNDPREV */); h != IntPtr.Zero; h = GetWindow(h, 3))
             if (h == _hwnd) { above = true; break; }
         GetWindowRect(_hwnd, out var r);
-        return $"{(visible ? "shown" : "NOT shown")}, {(above ? "above" : "BELOW")} the game, {r.Right - r.Left}x{r.Bottom - r.Top} at {r.Left},{r.Top}, {(_hidden ? "behind other windows" : "on top")}";
+        var panelAbove = false;
+        for (var h = GetWindow(_hwnd, 3 /* GW_HWNDPREV */); h != IntPtr.Zero && !panelAbove; h = GetWindow(h, 3))
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            panelAbove = pid == SidebarPid && IsWindowVisible(h) && GetWindowRect(h, out var pr) && pr.Left > -20000 && pr.Right - pr.Left > 50;
+        }
+        return $"{(visible ? "shown" : "NOT shown")}, {(above ? "above" : "BELOW")} the game, panel {(panelAbove ? "above it" : "not above it")}, {r.Right - r.Left}x{r.Bottom - r.Top} at {r.Left},{r.Top}, {(_hidden ? "behind other windows" : "on top")}";
     }
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     private IDXGISwapChain1 _swap = null!;
