@@ -122,10 +122,6 @@ function soundRows() {
               set: (v) => { state.asioDriver = v; send({ type: "asioDriver", value: v }); } }
           : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found", disabled: off }]
       : []),
-    ...(s.surroundMode === "speakers71"
-      ? [{ kind: "cycle", id: "speakerOrder", label: "Channel order", value: s.speakerOrder, disabled: off,
-          options: [["standard", "1 2 3 4 7 8 5 6"], ["straight", "1 2 3 4 5 6 7 8"]] }]
-      : []),
     ...(s.surroundMode === "headphones" && (state.rooms || []).length
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, disabled: off, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),

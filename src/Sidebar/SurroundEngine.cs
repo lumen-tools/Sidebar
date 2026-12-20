@@ -895,8 +895,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var capture = new LoopbackSource(cable);
         var inRate = capture.SampleRate;
         var inChannels = capture.Channels;
-        // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6;
-        // some games need the plain order 1 to 8 (the panel's "Channel order", per game).
+        // 7.1: the standard order sends the back pair to outputs 7/8 and the side pair to 5/6. Games that need the
+        // plain order 1 to 8 use "Swap side and rear" (the same thing); "straight" is only left from older profiles.
         int[] map = channels == 6 ? _config.Map51 : straight ? [0, 1, 2, 3, 4, 5, 6, 7] : _config.Map71;
         AsioOut asio;
         try { asio = new AsioOut(driver); }

@@ -245,7 +245,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 6;
+        public int Version { get; set; } = 7;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -337,9 +337,20 @@ public sealed class ProfileStore
                 foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
                     if (settings is not null) settings.CursorHide = true;
             }
-            if (loaded.Version < 6)
+            if (loaded.Version < 7)
             {
-                loaded.Version = 6;
+                // Version 7: no "Channel order" any more - the plain order 1 to 8 is the side/rear swap. Who had it
+                // for 7.1 speakers gets the swap switched instead (same result).
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null && settings.SpeakerOrder == "straight")
+                    {
+                        if (settings.SurroundMode == "speakers71") settings.SwapSideRear = !settings.SwapSideRear;
+                        settings.SpeakerOrder = "standard";
+                    }
+            }
+            if (loaded.Version < 7)
+            {
+                loaded.Version = 7;
                 _model = loaded;
                 Save();
                 return;
