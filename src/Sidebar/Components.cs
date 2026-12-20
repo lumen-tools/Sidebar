@@ -42,7 +42,7 @@ internal static class Components
             drivers, drivers ? "Installed" : "Not installed", drivers ? null : "https://github.com/nefarius/HidHide/releases/latest", "Get HidHide"));
 
         var ls = LosslessScalingDir();
-        list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen reads Lossless.dll from your Steam copy (LSFG 3.1)",
+        list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen and scaling run in your Lossless Scaling (Sidebar adds a profile of its own)",
             ls is not null, ls is null ? "Not installed" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));
         return list;
     }
