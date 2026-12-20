@@ -37,6 +37,10 @@ internal static class Components
         list.Add(new Item("pawnio", "LT MangoHud · CPU temperature (PawnIO)", "Optional signed driver, only for the LT MangoHud overlay (RTSS does not need it); without it LT MangoHud shows everything but the CPU temperature",
             pawnio, pawnio ? "Installed" : "Not installed (optional)", pawnio ? null : "https://github.com/namazso/PawnIO.Setup/releases/latest", "Get PawnIO"));
 
+        var drivers = ControllerBridge.HidHideInstalled() && ControllerBridge.ViGEmBusInstalled();
+        list.Add(new Item("controller", "Controller · HidHide + ViGEmBus", "While the panel is out, the game gets no controller input (installed with Sidebar)",
+            drivers, drivers ? "Installed" : "Not installed", drivers ? null : "https://github.com/nefarius/HidHide/releases/latest", "Get HidHide"));
+
         var ls = LosslessScalingDir();
         list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen reads Lossless.dll from your Steam copy (LSFG 3.1)",
             ls is not null, ls is null ? "Not installed" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));

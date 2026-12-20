@@ -123,4 +123,13 @@ internal static class Native
 
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     public static extern uint XInputGetState(uint userIndex, out XINPUT_STATE state);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XINPUT_VIBRATION
+    {
+        public ushort wLeftMotorSpeed, wRightMotorSpeed;
+    }
+
+    [DllImport("xinput1_4.dll", EntryPoint = "XInputSetState")]
+    public static extern uint XInputSetState(uint userIndex, ref XINPUT_VIBRATION vibration);
 }

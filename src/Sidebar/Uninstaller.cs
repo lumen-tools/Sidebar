@@ -42,6 +42,7 @@ internal static class Uninstaller
 
         // 2. Audio device and the desktop RTSS's entries, in case Sidebar was not running cleanly.
         RestoreDefaultDevice();
+        try { ControllerBridge.Restore(); } catch (Exception ex) { Log.Error("controllers could not be shown again", ex); }
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("RTSS entries could not be restored", ex); }
 
         // 3. Autostart task.

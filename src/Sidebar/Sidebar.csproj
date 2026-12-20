@@ -21,6 +21,9 @@
     <PackageReference Include="NAudio.Core" Version="2.2.1" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="NAudio.Asio" Version="2.2.1" />
+    <!-- Controller hidden from the game while the panel is out (as Handheld Companion): HidHide + ViGEmBus. -->
+    <PackageReference Include="Nefarius.Drivers.HidHide" Version="3.5.1" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
     <PackageReference Include="Vortice.DXGI" Version="3.6.2" />
     <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />

@@ -45,6 +45,7 @@ public sealed class ControllerService : IDisposable
         ushort combined = 0;
         for (uint i = 0; i < 4; i++)
         {
+            if (ControllerBridge.IsVirtual((int)i)) { _previous[i] = 0; continue; } // Sidebar's own virtual controller
             Native.XINPUT_STATE state;
             var result = Native.XInputGetState(i, out state);
             if (result != 0) { _previous[i] = 0; continue; } // not connected

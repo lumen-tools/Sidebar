@@ -39,6 +39,7 @@ public sealed class App : Application
     private PanelWindow? _panel;
     private HotkeyService? _hotkey;
     private ControllerService? _controller;
+    private ControllerBridge? _bridge;
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
@@ -105,10 +106,12 @@ public sealed class App : Application
         _hotkey = new HotkeyService();
         _hotkey.Pressed += TogglePanel;
 
+        _bridge = new ControllerBridge();
         _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
+            _bridge.PanelOpen = open;
             _engines.PanelChanged(open);
             // Channel meter: only measured for the panel while it is open (20 times a second).
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
@@ -550,6 +553,7 @@ public sealed class App : Application
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _controller?.Dispose();
+        _bridge?.Dispose();
         _engines.Dispose();
         _hotkey?.Dispose();
         _games?.Dispose();

@@ -1,0 +1,306 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Nefarius.Drivers.HidHide;
+using Nefarius.Utilities.DeviceManagement.PnP;
+using Nefarius.ViGEm.Client;
+using Nefarius.ViGEm.Client.Targets;
+using Nefarius.ViGEm.Client.Targets.Xbox360;
+
+namespace Sidebar;
+
+/// <summary>
+/// The game gets no controller input while Sidebar's panel is out - the way Handheld Companion does it: the real
+/// controller is hidden from every program but Sidebar (HidHide), and Sidebar passes its input on to a virtual Xbox
+/// controller (ViGEmBus) that the games use. While the panel is out, the virtual controller reports nothing pressed
+/// and the panel alone gets the input; the game keeps running.
+///
+/// Needs both drivers (HidHide and ViGEmBus, installed by the user from their official pages). The real controller is
+/// hidden when Sidebar starts, before a game opens it (a controller a game has already opened stays open for it).
+/// When Sidebar ends it is shown again; after a crash, the next start shows it again first. Not started while Handheld
+/// Companion runs (both would handle the same controller).
+/// </summary>
+internal sealed class ControllerBridge : IDisposable
+{
+    // XInput (XUSB) devices and HID devices.
+    private static readonly Guid XusbInterface = new("EC87F1E3-C13B-4100-B5F7-8B84D54260CB");
+    private static readonly Guid HidInterface = new("4D1E55B2-F16F-11CF-88CB-001111000030");
+    private static string StateFile => Path.Combine(AppPaths.DataDir, "controller-hidden.txt");
+
+    /// <summary>XInput slots of the virtual controllers (the panel and the bridge read only the real ones).</summary>
+    private static readonly HashSet<int> VirtualSlots = new();
+    public static bool IsVirtual(int slot) { lock (VirtualSlots) return VirtualSlots.Contains(slot); }
+
+    /// <summary>True while the panel is out: the game gets "nothing pressed".</summary>
+    public volatile bool PanelOpen;
+
+    public string Status { get; private set; } = "";
+
+    private readonly HidHideControlService? _hidHide;
+    private readonly List<string> _hidden = new();
+    private readonly List<string> _allowed = new();
+    private bool _wasActive;
+    private ViGEmClient? _client;
+    private readonly IXbox360Controller?[] _virtual = new IXbox360Controller?[4];
+    private readonly uint[] _packet = new uint[4];
+    private readonly Thread? _thread;
+    private volatile bool _running = true;
+    private volatile bool _suspended;
+
+    /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
+    public static void Restore() => ShowAgainAfterCrash();
+
+    public static bool HidHideInstalled() => ServiceExists("HidHide");
+    public static bool ViGEmBusInstalled() => ServiceExists("ViGEmBus");
+
+    public ControllerBridge()
+    {
+        ShowAgainAfterCrash();
+        if (!HidHideInstalled() || !ViGEmBusInstalled())
+        {
+            Status = "Needs HidHide and ViGEmBus (Components)";
+            Log.Info("[controller] HidHide or ViGEmBus not installed: the game still sees the controller while the panel is out");
+            return;
+        }
+        if (System.Diagnostics.Process.GetProcessesByName("HandheldCompanion").Length > 0)
+        {
+            Status = "Handheld Companion handles the controller";
+            Log.Info("[controller] Handheld Companion runs: Sidebar leaves the controller to it");
+            return;
+        }
+        try
+        {
+            _hidHide = new HidHideControlService();
+            if (!_hidHide.IsInstalled) { Status = "HidHide is not working"; _hidHide = null; return; }
+            // Sidebar may look through the cloak (both of its exe names).
+            foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Distinct(StringComparer.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
+                {
+                    _hidHide.AddApplicationPath(exe);
+                    _allowed.Add(exe);
+                }
+            _wasActive = _hidHide.IsActive;
+            HideRealControllers();
+            _hidHide.IsActive = true;
+            _client = new ViGEmClient();
+            SystemEvents.PowerModeChanged += OnPower;
+            _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
+            _thread.Start();
+            Log.Info($"[controller] real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
+        }
+        catch (Exception ex)
+        {
+            Status = "Controller bridge could not start";
+            Log.Error("[controller] bridge could not start", ex);
+            ShowAgain();
+        }
+    }
+
+    /// <summary>Every real (not virtual) XInput or XInput-over-HID device is added to HidHide's list.</summary>
+    private void HideRealControllers()
+    {
+        // The device and its parent (the USB/Bluetooth node), as Handheld Companion does: XInput reads the XUSB node.
+        var ids = new List<string>();
+        void Take(PnPDevice device)
+        {
+            if (device.IsVirtual()) return;
+            ids.Add(device.InstanceId);
+            if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
+        }
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) Take(device);
+        for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out PnPDevice device, i); i++)
+            if (device.InstanceId.Contains("IG_", StringComparison.OrdinalIgnoreCase)) Take(device);
+        foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_hidHide!.BlockedInstanceIds.Contains(id, StringComparer.OrdinalIgnoreCase)) continue; // the user's own entry
+            _hidHide.AddBlockedInstanceId(id);
+            _hidden.Add(id);
+        }
+        SaveState();
+    }
+
+    // What Sidebar added to HidHide, so a later start (after a crash) or the uninstall takes it out again.
+    private void SaveState() =>
+        File.WriteAllLines(StateFile, _hidden.Concat(_allowed.Select(a => "app:" + a)).Append(_wasActive ? "" : "deactivate"));
+
+    private void Loop()
+    {
+        timeBeginPeriod(1);
+        try
+        {
+            var wasOpen = false;
+            while (_running)
+            {
+                if (_suspended) { Thread.Sleep(100); continue; }
+                var open = PanelOpen;
+                for (var slot = 0; slot < 4; slot++)
+                {
+                    if (IsVirtual(slot)) continue;
+                    if (Native.XInputGetState((uint)slot, out var state) != 0)
+                    {
+                        if (_virtual[slot] is { } gone) Remove(slot, gone);
+                        continue;
+                    }
+                    var pad = _virtual[slot] ??= Add(slot);
+                    if (pad is null) continue;
+                    if (open)
+                    {
+                        if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
+                        continue;
+                    }
+                    if (state.dwPacketNumber == _packet[slot] && wasOpen == open) continue;
+                    _packet[slot] = state.dwPacketNumber;
+                    Copy(state.Gamepad, pad);
+                    pad.SubmitReport();
+                }
+                wasOpen = open;
+                Thread.Sleep(1);
+            }
+        }
+        catch (Exception ex) { Log.Error("[controller] bridge stopped", ex); }
+        finally { timeEndPeriod(1); }
+    }
+
+    private IXbox360Controller? Add(int realSlot)
+    {
+        try
+        {
+            HideRealControllers(); // a controller plugged in after Sidebar started
+            var pad = _client!.CreateXbox360Controller();
+            pad.AutoSubmitReport = false;
+            pad.FeedbackReceived += (_, e) =>
+            {
+                // Rumble from the game goes to the real controller.
+                var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
+                Native.XInputSetState((uint)realSlot, ref v);
+            };
+            pad.Connect();
+            var known = false;
+            for (var i = 0; i < 40 && !known; i++)
+            {
+                try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); known = true; }
+                catch { Thread.Sleep(50); } // the slot is reported a moment after connecting
+            }
+            if (!known)
+            {
+                // Without its slot the virtual controller would be taken for a real one (and copied again).
+                pad.Disconnect();
+                Log.Info("[controller] virtual controller got no XInput slot: removed");
+                return null;
+            }
+            Log.Info($"[controller] virtual controller for the real one in slot {realSlot + 1}");
+            return pad;
+        }
+        catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); return null; }
+    }
+
+    private void Remove(int slot, IXbox360Controller pad)
+    {
+        try { lock (VirtualSlots) VirtualSlots.Remove(pad.UserIndex); } catch { }
+        try { pad.Disconnect(); } catch { }
+        _virtual[slot] = null;
+        Log.Info($"[controller] real controller in slot {slot + 1} gone: virtual one removed");
+    }
+
+    private static void Neutral(IXbox360Controller pad)
+    {
+        foreach (Xbox360Button b in AllButtons) pad.SetButtonState(b, false);
+        pad.SetAxisValue(Xbox360Axis.LeftThumbX, 0); pad.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
+        pad.SetAxisValue(Xbox360Axis.RightThumbX, 0); pad.SetAxisValue(Xbox360Axis.RightThumbY, 0);
+        pad.SetSliderValue(Xbox360Slider.LeftTrigger, 0); pad.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+    }
+
+    private static readonly (Xbox360Button Button, ushort Bit)[] Map =
+    [
+        (Xbox360Button.Up, 0x0001), (Xbox360Button.Down, 0x0002), (Xbox360Button.Left, 0x0004), (Xbox360Button.Right, 0x0008),
+        (Xbox360Button.Start, 0x0010), (Xbox360Button.Back, 0x0020), (Xbox360Button.LeftThumb, 0x0040), (Xbox360Button.RightThumb, 0x0080),
+        (Xbox360Button.LeftShoulder, 0x0100), (Xbox360Button.RightShoulder, 0x0200), (Xbox360Button.Guide, 0x0400),
+        (Xbox360Button.A, 0x1000), (Xbox360Button.B, 0x2000), (Xbox360Button.X, 0x4000), (Xbox360Button.Y, 0x8000),
+    ];
+    private static IEnumerable<Xbox360Button> AllButtons => Map.Select(m => m.Button);
+
+    private static void Copy(Native.XINPUT_GAMEPAD g, IXbox360Controller pad)
+    {
+        foreach (var (button, bit) in Map) pad.SetButtonState(button, (g.wButtons & bit) != 0);
+        pad.SetAxisValue(Xbox360Axis.LeftThumbX, g.sThumbLX); pad.SetAxisValue(Xbox360Axis.LeftThumbY, g.sThumbLY);
+        pad.SetAxisValue(Xbox360Axis.RightThumbX, g.sThumbRX); pad.SetAxisValue(Xbox360Axis.RightThumbY, g.sThumbRY);
+        pad.SetSliderValue(Xbox360Slider.LeftTrigger, g.bLeftTrigger); pad.SetSliderValue(Xbox360Slider.RightTrigger, g.bRightTrigger);
+    }
+
+    // ViGEmBus can crash Windows when the PC sleeps with a virtual controller plugged in (known from Handheld
+    // Companion): the virtual controllers are unplugged before sleep and come back after.
+    private void OnPower(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            _suspended = true;
+            Thread.Sleep(50);
+            for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
+            Log.Info("[controller] sleep: virtual controllers unplugged");
+        }
+        else if (e.Mode == PowerModes.Resume) _suspended = false;
+    }
+
+    /// <summary>Takes Sidebar's entries out of HidHide's list again (the user's own entries stay).</summary>
+    private void ShowAgain()
+    {
+        try
+        {
+            if (_hidHide is not null)
+            {
+                foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
+                foreach (var app in _allowed) Try(() => _hidHide.RemoveApplicationPath(app));
+                if (!_wasActive) _hidHide.IsActive = false;
+            }
+            _hidden.Clear();
+            _allowed.Clear();
+            if (File.Exists(StateFile)) File.Delete(StateFile);
+        }
+        catch (Exception ex) { Log.Error("[controller] controller could not be shown again", ex); }
+    }
+
+    /// <summary>Sidebar ended without cleaning up: the controllers it had hidden are shown again first.</summary>
+    private static void ShowAgainAfterCrash()
+    {
+        try
+        {
+            if (!File.Exists(StateFile)) return;
+            var lines = File.ReadAllLines(StateFile).Where(l => l.Length > 0).ToList();
+            if (lines.Count > 0 && HidHideInstalled())
+            {
+                var hh = new HidHideControlService();
+                foreach (var line in lines)
+                {
+                    if (line == "deactivate") Try(() => hh.IsActive = false);
+                    else if (line.StartsWith("app:")) Try(() => hh.RemoveApplicationPath(line[4..]));
+                    else Try(() => hh.RemoveBlockedInstanceId(line));
+                }
+                Log.Info("[controller] HidHide entries of an earlier Sidebar taken out again");
+            }
+            File.Delete(StateFile);
+        }
+        catch (Exception ex) { Log.Error("[controller] earlier entries could not be removed", ex); }
+    }
+
+    public void Dispose()
+    {
+        _running = false;
+        _thread?.Join(500);
+        SystemEvents.PowerModeChanged -= OnPower;
+        for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
+        try { _client?.Dispose(); } catch { }
+        ShowAgain();
+        if (_hidHide is not null) Log.Info("[controller] real controllers shown again");
+    }
+
+    private static void Try(Action a) { try { a(); } catch (Exception ex) { Log.Error("[controller] HidHide entry", ex); } }
+
+    private static bool ServiceExists(string name)
+    {
+        using var k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}");
+        return k is not null;
+    }
+
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
+}

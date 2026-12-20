@@ -41,6 +41,10 @@ Source: "..\out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "
 ; The certificate Sidebar's programs are signed with (made for this build; its private key no longer exists). Trusted,
 ; Windows grants them uiAccess: the panel and the overlay above full screen games.
 Source: "..\out\redist\Sidebar-signing.cer"; DestDir: "{tmp}"; Flags: deleteafterinstall
+; Controller drivers (as Handheld Companion): HidHide hides the real controller from games, ViGEmBus gives them a
+; virtual one. Installed only where missing; Sidebar removes them again when uninstalled only if it installed them.
+Source: "..\out\redist\HidHide-Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not DriverInstalled('HidHide')
+Source: "..\out\redist\ViGEmBus-Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not DriverInstalled('ViGEmBus')
 
 ; The font of the RTSS overlays (MangoHud look): Unispace Bold, CC0. Stays installed (other programs may use it).
 Source: "..\out\Sidebar\engines\rtss-overlays\font\Unispace Bd.otf"; DestDir: "{autofonts}"; FontInstall: "Unispace Bold (OpenType)"; Flags: onlyifdoesntexist uninsneveruninstall fontisnttruetype
@@ -67,6 +71,39 @@ Filename: "{app}\SidebarStart.exe"; Parameters: "--uninstall"; Flags: runhidden 
 [Code]
 const
   UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall';
+  { Remembers which drivers this setup installed (Sidebar's own --uninstall clears its other keys first). }
+  SetupKey = 'SOFTWARE\lumen-tools\Sidebar Setup';
+
+var
+  RestartNeeded: Boolean;
+
+function DriverInstalled(Service: String): Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + Service);
+end;
+
+{ Installs a controller driver silently if it is missing and remembers that Sidebar installed it. }
+procedure InstallDriver(Service, Setup, Title: String);
+var
+  Code: Integer;
+begin
+  if DriverInstalled(Service) or not FileExists(Setup) then exit;
+  WizardForm.StatusLabel.Caption := 'Installing ' + Title + '...';
+  if Exec(Setup, '/qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    if Code = 3010 then RestartNeeded := True;
+    if DriverInstalled(Service) then
+    begin
+      RegWriteDWordValue(HKLM64, SetupKey, Service, 1);
+      RestartNeeded := True; { the filter driver works after a restart }
+    end;
+  end;
+end;
+
+function NeedRestart(): Boolean;
+begin
+  Result := RestartNeeded;
+end;
 
 { An update replaces the files of a running Sidebar: stop it first. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -273,6 +310,8 @@ begin
   if CurStep = ssPostInstall then
   begin
     SetSigningCertificate(True);
+    InstallDriver('ViGEmBus', ExpandConstant('{tmp}\ViGEmBus-Setup.exe'), 'ViGEmBus (virtual controller)');
+    InstallDriver('HidHide', ExpandConstant('{tmp}\HidHide-Setup.exe'), 'HidHide (hides the controller from games)');
     InstallBroughtPrograms;
     { Missing programs: Sidebar's setup page lists them after the installation (with links), not the installer. }
   end;
@@ -283,12 +322,97 @@ begin
   Result := MsgBox(Text, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
+{ Finds an installed program by its exact display name; returns its uninstall key. }
+function FindProductKey(RootKey: Integer; Name: String; var Key: String): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  DisplayName: String;
+begin
+  Result := False;
+  if not RegGetSubkeyNames(RootKey, UninstallKey, Names) then exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryStringValue(RootKey, UninstallKey + '\' + Names[I], 'DisplayName', DisplayName) then
+      if Pos(Lowercase(Name), Lowercase(DisplayName)) = 1 then
+      begin
+        Key := Names[I];
+        Result := True;
+        exit;
+      end;
+end;
+
+{ Runs a command line (quoted or not) hidden and waits. }
+procedure RunCommand(Command: String);
+var
+  Exe, Params: String;
+  P, Code: Integer;
+begin
+  Command := Trim(Command);
+  if Copy(Command, 1, 1) = '"' then
+  begin
+    Delete(Command, 1, 1);
+    P := Pos('"', Command);
+    Exe := Copy(Command, 1, P - 1);
+    Params := Trim(Copy(Command, P + 1, Length(Command)));
+  end
+  else
+  begin
+    P := Pos(' ', Command);
+    if P = 0 then P := Length(Command) + 1;
+    Exe := Copy(Command, 1, P - 1);
+    Params := Trim(Copy(Command, P + 1, Length(Command)));
+  end;
+  Exec(Exe, Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Removes a driver silently, but only one this setup installed (an installation of the user's own stays). }
+procedure UninstallDriver(Service, Name: String);
+var
+  Flag: Cardinal;
+  Root: Integer;
+  Key, Command: String;
+  Code: Integer;
+begin
+  if not RegQueryDWordValue(HKLM64, SetupKey, Service, Flag) or (Flag <> 1) then exit;
+  Root := HKLM64;
+  if not FindProductKey(Root, Name, Key) then
+  begin
+    Root := HKLM32;
+    if not FindProductKey(Root, Name, Key) then exit;
+  end;
+  if (Copy(Key, 1, 1) = '{') and (Length(Key) = 38) then
+    Exec('msiexec.exe', '/x ' + Key + ' /qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else if RegQueryStringValue(Root, UninstallKey + '\' + Key, 'QuietUninstallString', Command) then
+    RunCommand(Command)
+  else if RegQueryStringValue(Root, UninstallKey + '\' + Key, 'UninstallString', Command) then
+    RunCommand(Command + ' /qn /norestart');
+end;
+
+function InstalledBySidebar(Service: String): Boolean;
+var
+  Flag: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM64, SetupKey, Service, Flag) and (Flag = 1);
+end;
+
+var
+  RemovedHidHide, RemovedViGEmBus: Boolean;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command, List: String;
   Drivers: TArrayOfString;
 begin
-  if CurUninstallStep = usPostUninstall then SetSigningCertificate(False);
+  if CurUninstallStep = usPostUninstall then
+  begin
+    SetSigningCertificate(False);
+    { Sidebar's --uninstall (run before) has already taken its entries out of HidHide. }
+    RemovedHidHide := InstalledBySidebar('HidHide');
+    RemovedViGEmBus := InstalledBySidebar('ViGEmBus');
+    UninstallDriver('HidHide', 'HidHide');
+    UninstallDriver('ViGEmBus', 'ViGEm Bus Driver');
+    RegDeleteKeyIncludingSubkeys(HKLM64, SetupKey);
+  end;
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
 
   { The programs Sidebar used are the user's own installations: Sidebar leaves them alone and only lists the ones that are
@@ -302,6 +426,10 @@ begin
     List := List + '  - Lossless Scaling (in Steam; it stays in your library)' + #13#10;
   if FindUninstaller(HKLM64, 'HWiNFO', Command) or FindUninstaller(HKLM32, 'HWiNFO', Command) then
     List := List + '  - HWiNFO' + #13#10;
+  if DriverInstalled('HidHide') and not RemovedHidHide then
+    List := List + '  - HidHide' + #13#10;
+  if DriverInstalled('ViGEmBus') and not RemovedViGEmBus then
+    List := List + '  - ViGEmBus' + #13#10;
   if RegKeyExists(HKLM64, UninstallKey + '\PawnIO') or RegKeyExists(HKLM32, UninstallKey + '\PawnIO') then
     List := List + '  - PawnIO' + #13#10;
   { ASIO drivers (for surround on speakers): the sound card's own or one installed for it, e.g. ASIO4ALL. }

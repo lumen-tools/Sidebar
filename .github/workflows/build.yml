@@ -248,6 +248,17 @@ jobs:
           $sig = Get-AuthenticodeSignature out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw "WebView2 installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
           "WebView2 installer: {0:N1} MB, signed by Microsoft" -f ((Get-Item out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe).Length / 1MB)
+          # Controller drivers (as Handheld Companion): official releases by Nefarius, checked for their signature.
+          foreach ($d in @(@{ Repo = "nefarius/HidHide"; Tag = "v1.5.230.0"; Out = "HidHide-Setup.exe" },
+                           @{ Repo = "nefarius/ViGEmBus"; Tag = "v1.22.0"; Out = "ViGEmBus-Setup.exe" })) {
+            $rel = Invoke-RestMethod -Headers @{ Authorization = "Bearer ${{ github.token }}" } "https://api.github.com/repos/$($d.Repo)/releases/tags/$($d.Tag)"
+            $asset = $rel.assets | Where-Object { $_.name -like "*.exe" -and $_.name -notmatch "arm64_only|x86_only" } | Sort-Object { if ($_.name -match "x64") { 0 } else { 1 } } | Select-Object -First 1
+            if (-not $asset) { throw "No setup in $($d.Repo) $($d.Tag): $($rel.assets.name -join ', ')" }
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "out\redist\$($d.Out)"
+            $sig = Get-AuthenticodeSignature "out\redist\$($d.Out)"
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Nefarius') { throw "$($asset.name) signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+            "{0}: {1} ({2:N1} MB, signed: {3})" -f $d.Out, $asset.name, ((Get-Item "out\redist\$($d.Out)").Length / 1MB), $sig.SignerCertificate.Subject
+          }
           choco install innosetup -y --no-progress | Out-Null
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer\Sidebar.iss
           Get-ChildItem out\Sidebar-Setup-*.exe
