@@ -97,16 +97,40 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             DesktopCloser.Close(DesktopCloser.LosslessScaling); // Lossless Scaling would capture the same game
-            // The engine runs as SidebarStart.exe (no uiAccess): a uiAccess program cannot be started directly.
-            var exe = UiAccess.StarterExe;
-            var psi = new ProcessStartInfo(exe)
+            _process = null;
+            if (UiAccess.Active())
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true, // closing it tells the engine process that Sidebar ended
-            };
-            foreach (var arg in args!) psi.ArgumentList.Add(arg);
-            _process = Process.Start(psi);
+                // The engine runs as Sidebar.exe with uiAccess, started through the shell (Windows grants uiAccess
+                // only that way): its picture then lives in the same band as Sidebar's panel, above the game. Started
+                // as SidebarStart.exe (no uiAccess), the picture stayed in the normal band and the game covered it:
+                // frame generation ran, but only the game itself could be seen (no FPS counter, 40 fps).
+                var name = $@"Local\Sidebar.FrameGen.Stop.{Environment.ProcessId}.{++_starts}";
+                _stop = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+                try
+                {
+                    _process = Process.Start(new ProcessStartInfo(UiAccess.MainExe,
+                        string.Join(' ', args!.Append($"stop={name}").Select(a => a.Contains(' ') ? $"\"{a}\"" : a)))
+                    {
+                        UseShellExecute = true,
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        WorkingDirectory = AppContext.BaseDirectory,
+                    });
+                }
+                catch (Exception ex) { Log.Error("[frame-gen] could not start with uiAccess; starting without it", ex); }
+                if (_process is null) { _stop.Dispose(); _stop = null; }
+            }
+            if (_process is null)
+            {
+                // Without uiAccess (or if Windows refused it): SidebarStart.exe, ended through its standard input.
+                var psi = new ProcessStartInfo(UiAccess.StarterExe)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true, // closing it tells the engine process that Sidebar ended
+                };
+                foreach (var arg in args!) psi.ArgumentList.Add(arg);
+                _process = Process.Start(psi);
+            }
             if (_process is not null)
             {
                 _process.EnableRaisingEvents = true;
@@ -133,6 +157,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
     private static string B(bool v) => v ? "1" : "0";
 
     private string? _lsDir;
+    private EventWaitHandle? _stop; // set to end an engine started with uiAccess (it has no standard input from Sidebar)
+    private int _starts;
 
     /// <summary>The settings that changed between the running engine and the new one, for the log.</summary>
     private static string Difference(string? before, string after)
@@ -152,12 +178,15 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             if (!_process.HasExited)
             {
-                _process.StandardInput.Close();
+                if (_stop is not null) _stop.Set();
+                else _process.StandardInput.Close();
                 if (!_process.WaitForExit(1500)) { _process.Kill(); _process.WaitForExit(1000); }
             }
         }
         catch { }
         _process = null;
+        _stop?.Dispose();
+        _stop = null;
         // Before another engine starts: a killed engine leaves hidden pointers behind, and the next one would take
         // the empty pointers for the real ones.
         FrameGen.CursorControl.RecoverAfterEngine();

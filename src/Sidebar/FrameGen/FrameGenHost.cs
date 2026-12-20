@@ -66,7 +66,9 @@ internal static class FrameGenHost
                 Ls1Performance: Get("ls1", "quality") == "performance");
             var multiDisplay = B("multidisplay");
             var sidebarPid = (uint)I("sidebar", 0);
-            var panelInOwnBand = I("uiaccess", 0) != 0;
+            // With uiAccess of its own, the picture lives in the panel's band and is put right below the panel.
+            var ownUiAccess = UiAccess.Active();
+            var panelInOwnBand = I("uiaccess", 0) != 0 && !ownUiAccess;
             Log.Info($"[frame-gen] start: {string.Join(" ", args.Skip(1).Where(x => !x.StartsWith("dll=")))}");
 
             timeBeginPeriod(1);
@@ -77,7 +79,7 @@ internal static class FrameGenHost
             using var __ = context;
 
             using var presenter = new Presenter(device, window, options) { SidebarPid = sidebarPid, PanelInOwnBand = panelInOwnBand };
-            Log.Info($"[frame-gen] output: {presenter.Description}");
+            Log.Info($"[frame-gen] output: {presenter.Description}, {(ownUiAccess ? "uiAccess band (above the game)" : "normal band")}");
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
             // Without scaling ("Off") the window is made as large as the screen: borderless, as in Lossless Scaling.
@@ -114,7 +116,24 @@ internal static class FrameGenHost
 
             // Sidebar keeps our standard input open; when Sidebar ends, it closes and the engine stops.
             var parentGone = false;
-            new Thread(() => { try { Console.In.ReadToEnd(); } catch { } parentGone = true; }) { IsBackground = true }.Start();
+            var stopName = Get("stop", "");
+            if (stopName.Length > 0)
+            {
+                // Started through the shell (uiAccess): Sidebar sets this event to end it; Sidebar ending ends it too.
+                new Thread(() =>
+                {
+                    try
+                    {
+                        using var stop = EventWaitHandle.OpenExisting(stopName);
+                        using var sidebar = Process.GetProcessById((int)sidebarPid);
+                        using var sidebarGone = new ManualResetEvent(false) { SafeWaitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(sidebar.Handle, false) };
+                        WaitHandle.WaitAny([stop, sidebarGone]);
+                    }
+                    catch { }
+                    parentGone = true;
+                }) { IsBackground = true }.Start();
+            }
+            else new Thread(() => { try { Console.In.ReadToEnd(); } catch { } parentGone = true; }) { IsBackground = true }.Start();
 
             GetWindowThreadProcessId(window, out var gamePid);
             var ownPid = (uint)Environment.ProcessId;
