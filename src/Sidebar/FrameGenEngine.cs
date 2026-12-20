@@ -37,9 +37,14 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
         string[]? args = null;
         if (active)
         {
-            var dir = Components.LosslessScalingDir();
+            // Found once, the folder is kept: Steam rewrites libraryfolders.vdf and the app manifests while games
+            // run, and a lookup that hit such a moment found "no Lossless Scaling" and ended frame generation in the
+            // middle of the game (Sidebar restarted it a second later, again and again).
+            var dir = _lsDir is not null && File.Exists(Path.Combine(_lsDir, "Lossless.dll")) ? _lsDir : Components.LosslessScalingDir();
+            _lsDir = dir ?? _lsDir;
             if (needsDll && dir is null)
             {
+                Log.Info("[frame-gen] Sidebar stops it: Lossless Scaling not found in Steam");
                 Stop();
                 Status = "Lossless Scaling is not installed (Steam)";
                 return;
@@ -84,6 +89,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
         if (want is not null && want == _running && _process is { HasExited: false }) return;
         if (want is null && _running is null) return;
 
+        if (_process is { HasExited: false })
+            Log.Info($"[frame-gen] Sidebar stops it: {(want is null ? (game is null ? "no game" : !Native.IsWindow(game.Window) ? "game window gone" : "frame gen and scaling off") : Difference(_running, want))}");
         Stop();
         if (want is null) { Status = ""; return; }
 
@@ -124,6 +131,18 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     private static string B(bool v) => v ? "1" : "0";
+
+    private string? _lsDir;
+
+    /// <summary>The settings that changed between the running engine and the new one, for the log.</summary>
+    private static string Difference(string? before, string after)
+    {
+        if (before is null) return "new settings";
+        var old = before.Split(' ').ToHashSet();
+        var changed = after.Split(' ').Where(a => !old.Contains(a)).Select(a => a.StartsWith("dll=") ? "Lossless.dll path" : a);
+        var text = string.Join(" ", changed);
+        return text.Length == 0 ? "same settings" : "changed " + text;
+    }
 
     private void Stop()
     {
