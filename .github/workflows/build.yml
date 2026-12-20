@@ -1,10 +1,9 @@
 name: Build
 
+# No build on every push: changes are built once, directly as a draft release (Run workflow with draft = vX.Y.Z).
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
     inputs:
       draft:
