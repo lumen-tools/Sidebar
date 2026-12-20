@@ -685,6 +685,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             try
             {
                 if (!ReferenceEquals(_process, started) || started.HasExited) return;
+                FreeOwnWindows();
                 var osd = _hooks?.GetGlobal("EnableOSD");
                 if (osd is null || osd == (_wantOsd ? 1 : 0)) continue;
                 _osdOn = null;
@@ -694,6 +695,26 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be checked after the start", ex); }
         }
     });
+
+    /// <summary>
+    /// The FPS limit lives in RTSS's global profile, and RTSS is in Sidebar's frame generation window too: it held the
+    /// generated frames at the game's limit (60 limit: 60 shown instead of 120, and the engine, waiting, missed frames
+    /// from the game - its counter jumped between 49 and 58 while RTSS showed 60). Sidebar's own programs get a
+    /// profile of their own with no limit and no OSD, set through RTSS's own functions (RTSS writes the profile).
+    /// </summary>
+    private void FreeOwnWindows()
+    {
+        if (_hooks is null) return;
+        foreach (var exe in new[] { "Sidebar.exe", "SidebarStart.exe" })
+        {
+            // Without a profile file of its own the values come from the global profile, which changes with the limit.
+            var own = File.Exists(Path.Combine(_copyDir, "Profiles", exe + ".cfg"));
+            if (own && _hooks.GetApp(exe, "FramerateLimit") is 0 && _hooks.GetApp(exe, "EnableOSD") is 0) continue;
+            _hooks.SetApp(exe, "FramerateLimit", 0);
+            _hooks.SetApp(exe, "EnableOSD", 0);
+            Log.Info($"[fps-limit] {exe}: own RTSS profile without limit and OSD (frame generation is not held at the game's limit)");
+        }
+    }
 
     private void ResetGlobalProfile()
     {
@@ -761,6 +782,14 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         public void SetFramerateLimit(string exe, int limit) => Set(exe, "FramerateLimit", limit);
         public void SetGlobal(string property, int value) => Set("", property, value);
         public void SetApp(string exe, string property, int value) => Set(exe, property, value);
+
+        /// <summary>A value of an application profile (the global one's if the application has none).</summary>
+        public int? GetApp(string exe, string property)
+        {
+            _load(exe);
+            var value = 0;
+            return _get(property, ref value, sizeof(int)) ? value : null;
+        }
 
         /// <summary>A value of the global profile, or null if RTSS does not know the property.</summary>
         public int? GetGlobal(string property)
