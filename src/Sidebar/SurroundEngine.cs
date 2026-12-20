@@ -30,7 +30,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public bool AutoReconnect { get; set; } = true;  // reopen the chain when a device stops or comes back
         public bool EqEnabled { get; set; }              // AutoEq headphone correction
         public string? EqName { get; set; }
-        public string? EqText { get; set; }              // the profile's ParametricEQ.txt    // capture period in samples; the output and the drift buffer hold two of them
+        public string? EqText { get; set; }              // the profile's ParametricEQ.txt (of the active slot)
+        // Three memory slots as in Virtual Surround Host; EqName / EqText are the active one.
+        public EqSlotData[] EqSlots { get; set; } = [new(), new(), new()];
+        public int EqSlot { get; set; }    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
@@ -350,10 +353,52 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         Switch(running, false);
     }
 
+    public sealed class EqSlotData
+    {
+        public string? Name { get; set; }
+        public string? Text { get; set; }
+    }
+
     // ---------- settings of the chain (volume keys, auto-reconnect, headphone correction) ----------
 
-    public (bool VolumeKeys, bool AutoReconnect, bool EqEnabled, string? EqName) Options =>
-        (_config.VolumeKeys, _config.AutoReconnect, _config.EqEnabled, _config.EqName);
+    public (bool VolumeKeys, bool AutoReconnect, bool EqEnabled, string? EqName, int EqSlot, string?[] EqSlotNames) Options
+    {
+        get
+        {
+            EnsureSlots();
+            return (_config.VolumeKeys, _config.AutoReconnect, _config.EqEnabled, _config.EqName, _config.EqSlot,
+                    _config.EqSlots.Select(s => s.Name).ToArray());
+        }
+    }
+
+    /// <summary>Three slots; a profile from before the slots goes into slot 1.</summary>
+    private void EnsureSlots()
+    {
+        if (_config.EqSlots is not { Length: 3 })
+        {
+            var old = _config.EqSlots ?? [];
+            _config.EqSlots = Enumerable.Range(0, 3).Select(i => i < old.Length && old[i] is not null ? old[i] : new EqSlotData()).ToArray();
+        }
+        _config.EqSlot = Math.Clamp(_config.EqSlot, 0, 2);
+        if (_config.EqText is not null && _config.EqSlots.All(s => s.Text is null))
+            _config.EqSlots[_config.EqSlot] = new EqSlotData { Name = _config.EqName, Text = _config.EqText };
+    }
+
+    /// <summary>Makes one of the three slots active (an empty slot turns the correction off).</summary>
+    public void SetEqSlot(int slot) => _audio.BeginInvoke(() =>
+    {
+        EnsureSlots();
+        slot = Math.Clamp(slot, 0, 2);
+        if (slot == _config.EqSlot) return;
+        _config.EqSlot = slot;
+        var data = _config.EqSlots[slot];
+        _config.EqName = data.Name;
+        _config.EqText = data.Text;
+        _config.EqEnabled = data.Text is not null;
+        SaveConfig();
+        Log.Info($"[surround] headphone correction slot {slot + 1}: {data.Name ?? "empty"}");
+        RestartRunning();
+    });
 
     public void SetOption(string name, bool on) => _audio.BeginInvoke(() =>
     {
@@ -375,9 +420,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (EqProfile.Parse(text).IsEmpty) return false;
         _audio.BeginInvoke(() =>
         {
+            EnsureSlots();
             _config.EqName = name;
             _config.EqText = text;
             _config.EqEnabled = true;
+            _config.EqSlots[_config.EqSlot] = new EqSlotData { Name = name, Text = text };
             SaveConfig();
             Log.Info($"[surround] headphone correction: {name}");
             RestartRunning();

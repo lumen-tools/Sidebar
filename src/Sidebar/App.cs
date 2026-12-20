@@ -247,6 +247,11 @@ public sealed class App : Application
                 _engines.SetSurroundFormat(fr.GetInt32(), fb.GetInt32(), fm.GetInt32());
                 Dispatcher.BeginInvoke(PushState);
                 break;
+            case "eqSlot" when msg.TryGetProperty("slot", out var eqs) && eqs.TryGetInt32(out var slotNo):
+                _engines.SetEqSlot(slotNo);
+                // The slot is switched on the audio thread: send the new state once it is done.
+                _ = Task.Delay(300).ContinueWith(_ => Dispatcher.Invoke(PushState));
+                break;
             case "surroundOption" when msg.TryGetProperty("name", out var on) && msg.TryGetProperty("value", out var ov):
                 _engines.SetSurroundOption(on.GetString() ?? "", ov.ValueKind == JsonValueKind.True);
                 Dispatcher.BeginInvoke(PushState);
@@ -452,7 +457,8 @@ public sealed class App : Application
             headphoneDevices = _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
             headphonesDevice = _engines.HeadphonesDevice,
             surroundOptions = new { volumeKeys = _engines.SurroundOptions.VolumeKeys, autoReconnect = _engines.SurroundOptions.AutoReconnect,
-                                    eq = _engines.SurroundOptions.EqEnabled, eqName = _engines.SurroundOptions.EqName },
+                                    eq = _engines.SurroundOptions.EqEnabled, eqName = _engines.SurroundOptions.EqName,
+                                    eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
             autostart = _autostartOn,

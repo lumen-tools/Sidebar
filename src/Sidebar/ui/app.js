@@ -158,12 +158,28 @@ function outputRows(off) {
         sub: "The volume of Hi-Fi Cable goes to the headphones", set: (v) => opt("volumeKeys", v) },
       { kind: "switch", id: "eqOn", label: "Headphone correction", disabled: off || !o.eqName, value: !!o.eq && !!o.eqName,
         sub: o.eqName ? "AutoEq \u00b7 " + o.eqName : "No profile chosen yet", set: (v) => opt("eq", v) },
+      eqSlotRow(o, off),
       { kind: "action", id: "eqChoose", label: "Choose headphone correction \u203a", disabled: off,
-        run: () => openPage("autoeq") },
+        sub: "For the slot chosen above", run: () => openPage("autoeq") },
     ] : []),
     { kind: "switch", id: "autoReconnect", label: "Auto-reconnect", disabled: off, value: o.autoReconnect !== false,
       sub: "Opens the devices again when one stops or comes back", set: (v) => opt("autoReconnect", v) },
   ];
+}
+
+// Three memory slots for headphone corrections, as in Virtual Surround Host.
+function eqSlotRow(o, off) {
+  const names = Array.isArray(o.eqSlots) ? o.eqSlots : [o.eqName || null, null, null];
+  const slot = Number.isInteger(o.eqSlot) ? o.eqSlot : 0;
+  return { kind: "seg", id: "eqSlot", label: "Slot", disabled: !!off, value: String(slot),
+    options: [["0", "1"], ["1", "2"], ["2", "3"]],
+    sub: names[slot] ? names[slot] : "Empty",
+    set: (v) => {
+      const n = Number(v);
+      state.surroundOptions = { ...o, eqSlot: n, eqName: names[n] || null, eq: !!names[n] };
+      send({ type: "eqSlot", slot: n });
+      render();
+    } };
 }
 
 // AutoEq (github.com/jaakkopasanen/AutoEq): search the database or import a ParametricEQ.txt, as in Virtual Surround Host.
@@ -171,9 +187,12 @@ function autoEqRows() {
   const o = state.surroundOptions || {};
   return [
     { heading: "Headphone correction (AutoEq)" },
-    { kind: "info", label: "Profile", sub: o.eqName || "None" },
+    eqSlotRow(o, false),
     { kind: "search", id: "eqSearch", label: "Search headphones", placeholder: "e.g. Bose QC Earbuds",
-      run: (q) => { eqQuery = q; eqStatus = "Searching\u2026"; eqResults = []; send({ type: "eqSearch", query: q }); render(); } },
+      // An emptied search field clears the results of the last search.
+      onInput: (q) => { eqQuery = q; if (!q.trim() && (eqResults.length || eqStatus)) { eqResults = []; eqStatus = ""; render(); focusSearch(); } },
+      run: (q) => { eqQuery = q; if (!q.trim()) { eqResults = []; eqStatus = ""; render(); focusSearch(); return; }
+        eqStatus = "Searching\u2026"; eqResults = []; send({ type: "eqSearch", query: q }); render(); } },
     ...(eqStatus ? [{ kind: "note", text: eqStatus }] : []),
     ...eqResults.map((r, i) => ({ kind: "action", id: "eq-" + i, label: r.name, sub: r.source,
       run: () => { eqStatus = "Downloading " + r.name + "\u2026"; send({ type: "eqUse", path: r.path, name: r.name + " (" + r.source + ")" }); render(); } })),
@@ -803,6 +822,12 @@ function paintFocus() {
 
 // ---------- actions ----------
 
+// After a redraw the search field is a new element: give it the keyboard back.
+function focusSearch() {
+  const input = document.querySelector("#page-" + page + " input.search-input");
+  if (input) { input.focus(); const n = input.value.length; try { input.setSelectionRange(n, n); } catch { } }
+}
+
 function setValue(row, value) {
   if (row.disabled) return;
   if (row.set) { row.set(value); return; }
@@ -1002,7 +1027,15 @@ if (host) {
       if (page === "autoeq") render();
     } else if (msg.type === "eqDone") {
       eqStatus = msg.ok ? "Using " + msg.name : (msg.error || "This profile could not be used");
-      if (msg.ok) { state.surroundOptions = { ...(state.surroundOptions || {}), eq: true, eqName: msg.name }; page = "sound"; focusIndex = 0; }
+      if (msg.ok) {
+        const o = state.surroundOptions || {};
+        const slots = Array.isArray(o.eqSlots) ? [...o.eqSlots] : [null, null, null];
+        slots[Number.isInteger(o.eqSlot) ? o.eqSlot : 0] = msg.name;
+        state.surroundOptions = { ...o, eq: true, eqName: msg.name, eqSlots: slots };
+        // Done: the search and its results are not kept.
+        eqQuery = ""; eqResults = []; eqStatus = "";
+        page = "sound"; focusIndex = 0;
+      }
       render();
     } else if (msg.type === "chainCheck") {
       chainProblem = msg.problem || null;

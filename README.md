@@ -109,7 +109,7 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 - **Off**: Windows plays to the headphones chosen for surround, so switching surround on and off is a direct A/B comparison.
 - **The chain** works like Virtual Surround Host's "VSH Direct": Hi-Fi Cable Input is recorded by WASAPI loopback, with a silent stream played into it so it keeps delivering audio between songs; the headphones play through a drift-corrected buffer (PI control on the fill level, at most ±0.2 % speed change, more reserve after a dropout, cubic interpolation).
 - **Volume keys control headphones** (on by default): the volume of Hi-Fi Cable Input is copied to the headphones ten times a second; headphones without a volume control get it as a gain in Sidebar. Switching on starts from the headphones' volume, so nothing gets louder.
-- **Headphone correction**: AutoEq profiles (github.com/jaakkopasanen/AutoEq), searched in the database on the Sound page or imported as ParametricEQ.txt; run as RBJ biquads after the surround.
+- **Headphone correction**: AutoEq profiles (github.com/jaakkopasanen/AutoEq), searched in the database on the Sound page or imported as ParametricEQ.txt; run as RBJ biquads after the surround. Three slots (as in Virtual Surround Host): each keeps its own profile, switch between them on the Sound page.
 - **Auto-reconnect** (on by default): a device that stops is opened again after a moment; one that is missing is opened when it comes back.
 
 ## Uninstall
