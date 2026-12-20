@@ -129,6 +129,8 @@ internal static class FrameGenHost
             var lastLog = 0L;
 
             var reopenFailures = 0;
+            var lastPanelOpen = false;
+            var lastHidden = false;
             while (!parentGone && IsWindow(window))
             {
                 Presenter.Pump();
@@ -160,12 +162,21 @@ internal static class FrameGenHost
                     lastTrack = clock.ElapsedMilliseconds;
                     presenter.Track(window);
                     GetWindowThreadProcessId(GetForegroundWindow(), out var frontPid);
-                    var gameInFront = frontPid == gamePid || frontPid == ownPid;
-                    // Sidebar's panel open: the output pauses (the game shows as it is), so the panel always opens on
-                    // top; closing the panel brings the output back.
-                    var panelOpen = sidebarPid != 0 && frontPid == sidebarPid;
+                    // Sidebar's panel open (really on screen): the output pauses so the panel always opens on top;
+                    // closing it brings the output back. Sidebar in front with its panel closed (Windows kept the
+                    // focus on the parked panel) counts as the game in front, as before 1.2.13: the output stayed
+                    // hidden there for good.
+                    var sidebarFront = sidebarPid != 0 && frontPid == sidebarPid;
+                    var panelOpen = sidebarFront && presenter.PanelOnScreen();
+                    var gameInFront = frontPid == gamePid || frontPid == ownPid || (sidebarFront && !panelOpen);
+                    if (panelOpen != lastPanelOpen) { lastPanelOpen = panelOpen; Log.Info($"[frame-gen] {(panelOpen ? "paused: Sidebar's panel is open" : "shown again")}"); }
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
                     presenter.SetVisible(!panelOpen && (gameInFront || multiDisplay));
+                    if (presenter.Hidden != lastHidden)
+                    {
+                        lastHidden = presenter.Hidden;
+                        if (lastHidden && !panelOpen) Log.Info($"[frame-gen] hidden: another program is in front (pid {frontPid})");
+                    }
                     if (!presenter.Hidden) presenter.KeepBelowOverlay();
                     // The pointer options only while the game itself is in front (not over Sidebar's panel).
                     content = WindowGeometry.Content(window, capture);
