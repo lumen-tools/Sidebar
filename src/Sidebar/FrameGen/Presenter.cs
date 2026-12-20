@@ -196,28 +196,6 @@ internal sealed class Presenter : IDisposable
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
-    /// <summary>
-    /// Is Sidebar's panel really on screen? A closed panel stays a visible window, parked far off every screen, and
-    /// Windows may leave the focus on it after it closed; only a Sidebar window that reaches onto a screen counts.
-    /// </summary>
-    public bool PanelOnScreen()
-    {
-        if (SidebarPid == 0) return false;
-        var found = false;
-        EnumWindows((h, _) =>
-        {
-            GetWindowThreadProcessId(h, out var pid);
-            if (pid == SidebarPid && IsWindowVisible(h) && GetWindowRect(h, out var r)
-                && r.Right - r.Left > 50 && r.Left > -20000 && r.Top > -20000)
-            {
-                found = true;
-                return false;
-            }
-            return true;
-        }, IntPtr.Zero);
-        return found;
-    }
-
     /// <summary>Sidebar's panel: a visible topmost window of Sidebar's process.</summary>
     private IntPtr PanelWindow()
     {
