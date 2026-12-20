@@ -422,7 +422,7 @@ internal static class FrameGenHost
                 // by our own clock cannot work here: the first in-between frame after Lossless.dll starts on a new game
                 // frame needs ~10 ms of GPU time (the game shares the GPU), more than the 8.3 ms until its turn, so it
                 // always reached the screen one refresh late and the next one early: 12.5 / 4.2 / 8.3 ms, every game frame.
-                var refresh = presenter.RefreshRate;
+                var refresh = presenter.MeasuredRefresh;
                 var perFrame = refresh > 0 ? refresh * interval / count : 0; // refreshes per shown frame
                 var queued = !presenter.Tearing && perFrame >= 0.9 && Math.Abs(perFrame - Math.Round(perFrame)) < 0.12;
                 presenter.SyncOverride = queued ? (uint)Math.Round(perFrame) : null;

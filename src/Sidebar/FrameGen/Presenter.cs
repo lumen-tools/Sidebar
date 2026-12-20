@@ -557,7 +557,7 @@ internal sealed class Presenter : IDisposable
     /// time itself while the blanks are not known.
     /// </summary>
     /// <summary>Screen refreshes per second as measured, 0 while not known.</summary>
-    public double RefreshRate => _vblankPeriod > 0 ? 1 / _vblankPeriod : 0;
+    public double MeasuredRefresh => _vblankPeriod > 0 ? 1 / _vblankPeriod : 0;
 
     /// <summary>When set, frames are queued with this many screen refreshes each (Windows paces them).</summary>
     public uint? SyncOverride { get; set; }
