@@ -131,10 +131,26 @@ public sealed class PanelWindow : Window
         Left = Parked;
         Top = Parked;
         Show();
+        // Every start uses a folder of its own for the web UI's data: WebView2 processes of a Sidebar that just ended
+        // can still hold the old folder, and a new start on it waited for ever (panel "opened" but nothing to see).
+        // Folders of earlier starts are removed. If the web UI does not come up within 15 s, it is tried once more on
+        // another fresh folder.
+        DeleteOldWebViewFolders();
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(AppPaths.DataDir, "WebView2"));
-            await _web.EnsureCoreWebView2Async(env);
+            for (var attempt = 1; ; attempt++)
+            {
+                var folder = System.IO.Path.Combine(AppPaths.DataDir, "WebView2", $"run-{Environment.ProcessId}-{attempt}");
+                var init = InitWebView(folder);
+                if (await Task.WhenAny(init, Task.Delay(TimeSpan.FromSeconds(15))) == init)
+                {
+                    await init; // throws if it failed
+                    Log.Info($"[panel] web UI started{(attempt > 1 ? $" (attempt {attempt})" : "")}");
+                    break;
+                }
+                if (attempt >= 2) throw new TimeoutException("WebView2 did not start within 15 s, twice");
+                Log.Info("[panel] web UI did not start within 15 s; trying again on a fresh folder");
+            }
         }
         catch (Exception ex)
         {
@@ -162,6 +178,27 @@ public sealed class PanelWindow : Window
         catch (Exception ex) { Log.Error("[panel] web UI could not be set up", ex); }
     }
 
+    private async Task InitWebView(string folder)
+    {
+        var env = await CoreWebView2Environment.CreateAsync(null, folder);
+        await _web.EnsureCoreWebView2Async(env);
+    }
+
+    /// <summary>The web UI folders of earlier starts (and the old shared one); a folder still in use is left alone.</summary>
+    private static void DeleteOldWebViewFolders()
+    {
+        try
+        {
+            var root = System.IO.Path.Combine(AppPaths.DataDir, "WebView2");
+            if (!System.IO.Directory.Exists(root)) return;
+            foreach (var dir in System.IO.Directory.GetDirectories(root))
+                try { System.IO.Directory.Delete(dir, true); } catch { }
+            foreach (var file in System.IO.Directory.GetFiles(root))
+                try { System.IO.File.Delete(file); } catch { }
+        }
+        catch { }
+    }
+
     private static bool WebView2Installed()
     {
         try { return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
@@ -175,7 +212,11 @@ public sealed class PanelWindow : Window
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var msg = doc.RootElement.Clone();
             var type = msg.TryGetProperty("type", out var t) ? t.GetString() : null;
-            if (type == "ready") _uiReady = true;
+            if (type == "ready")
+            {
+                if (!_uiReady) Log.Info("[panel] web UI ready");
+                _uiReady = true;
+            }
             if (type == "painted") { BeginSlideIn(); return; }
             MessageReceived?.Invoke(msg);
         }
@@ -209,6 +250,7 @@ public sealed class PanelWindow : Window
     public void Open(IntPtr gameWindow)
     {
         if (_open) return;
+        if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
         _returnFocusTo = Native.GetForegroundWindow();
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
