@@ -40,6 +40,17 @@ internal sealed class Presenter : IDisposable
     private IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
 
+    private double _lastShow, _showMin = double.MaxValue, _showMax;
+    private int _showCount;
+
+    /// <summary>Shortest and longest time between two shown frames since the last call, and how many (for the log).</summary>
+    public string TakeShowGaps()
+    {
+        var text = _showCount == 0 ? "no frames shown" : $"{_showCount} shown, {_showMin:0.0}-{_showMax:0.0} ms apart";
+        _showMin = double.MaxValue; _showMax = 0; _showCount = 0;
+        return text;
+    }
+
     // The FPS counter as in Lossless Scaling: frames really counted over the last second (real frames from the
     // game, frames shown), the numbers updated twice a second. Worked out from each frame's distance to the last
     // one, both numbers twitched with every small variation although the frame rate was steady.
@@ -125,23 +136,6 @@ internal sealed class Presenter : IDisposable
     private readonly Painter _painter;
     private RECT _monitor;
     private uint _interval;
-    private bool _autoSync;
-    private int _refresh = 60;
-
-    /// <summary>Frames are paced by the screen's refresh ("Default" sync), not by the clock.</summary>
-    public bool AutoSync => _autoSync;
-
-    private void PaceToRefresh()
-    {
-        if (!_autoSync || _fpsNow.Shown <= 0) return;
-        var ideal = _refresh / _fpsNow.Shown;
-        // Only a clear change moves it, so it does not swap back and forth around a boundary.
-        if (Math.Abs(ideal - _interval) < 0.4) return;
-        var n = (uint)Math.Clamp(Math.Round(ideal), 1, 4);
-        if (n == _interval) return;
-        _interval = n;
-        Log.Info($"[frame-gen] each frame held for {n} refresh{(n > 1 ? "es" : "")} ({_fpsNow.Shown:0} fps shown on {_refresh} Hz)");
-    }
     private bool _hidden;
 
     public string Description { get; private set; } = "";
@@ -182,12 +176,6 @@ internal sealed class Presenter : IDisposable
             // Own swapchain on the window: what allows tearing and VRR.
             _hwnd = CreateOutputWindow(false);
             _tearing = _interval == 0 && (options.Sync == "off" || options.Gsync) && tearingSupported;
-            // "Default": every frame is tied to the screen's refresh, held for as many refreshes as the frame rate
-            // allows (40 real fps ×3 = 120 on a 240 Hz screen: 2 refreshes each). Handed over unbound and spaced
-            // by the clock, frames in a windowed game were now and then dropped or shown twice: the picture jittered.
-            _autoSync = options.Sync == "default" && !_tearing;
-            if (_autoSync) _interval = 1;
-            _refresh = RefreshRate(gameWindow);
             _swap = factory.CreateSwapChainForHwnd(device, _hwnd, new SwapChainDescription1
             {
                 Width = (uint)w, Height = (uint)h, Format = format,
@@ -406,9 +394,10 @@ internal sealed class Presenter : IDisposable
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
         _shownFrames++;
-        var measured = MeasuredFps();
-        PaceToRefresh();
-        if (_o.DrawFps && fps is not null && measured.Real > 0) _painter.Fps(_rtv, Width, Height, measured.Real, measured.Shown);
+        var nowShow = _fpsClock.Elapsed.TotalMilliseconds;
+        if (_lastShow > 0) { var gap = nowShow - _lastShow; _showMin = Math.Min(_showMin, gap); _showMax = Math.Max(_showMax, gap); _showCount++; }
+        _lastShow = nowShow;
+        if (_o.DrawFps && fps is not null) { var (real, shown) = MeasuredFps(); if (real > 0) _painter.Fps(_rtv, Width, Height, real, shown); }
         var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
         // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).
         if (result.Code != _lastPresent)

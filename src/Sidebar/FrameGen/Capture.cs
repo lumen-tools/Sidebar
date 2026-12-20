@@ -106,6 +106,9 @@ internal sealed class WindowCapture : IFrameSource
     }
 
     /// <summary>Waits for the next frame of the window; null after the timeout.</summary>
+    /// <summary>How often the window's picture changed size (the frame is dropped each time), for the log.</summary>
+    public static int Recreated;
+
     public CapturedFrame? Next(int timeoutMs)
     {
         if (!_arrived.WaitOne(timeoutMs)) return null;
@@ -125,6 +128,7 @@ internal sealed class WindowCapture : IFrameSource
         {
             // The window changed size: the pool follows, and this frame is dropped.
             _poolSize = frame.ContentSize;
+            Recreated++;
             frame.Dispose();
             _pool.Recreate(_winrtDevice, _format, _buffers, _poolSize);
             return null;

@@ -191,6 +191,9 @@ internal static class FrameGenHost
             var lastHidden = false;
             uint diagFront = 0;
             var panelPause = false;
+            long statUntil = 10000, statSince = 0; int statDuplicates = 0, statRecreated = 0;
+            TimeSpan? statLastTime = null;
+            var statXs = new List<int>(); var statYs = new List<int>(); var statSizes = new HashSet<string>(); var statGaps = new List<double>();
             long panelGoneAt = -1, lastPanelCheck = 0;
             long diagUntil = 0, diagStart = 0, diagFrames = 0, diagMaxGap = 0, diagLastFrame = 0;
             while (!parentGone && IsWindow(window))
@@ -287,6 +290,7 @@ internal static class FrameGenHost
                         else if (clock.ElapsedMilliseconds - panelGoneAt >= 500)
                         {
                             panelPause = false;
+                            statUntil = clock.ElapsedMilliseconds + 10000; statSince = clock.ElapsedMilliseconds; statLastTime = null;
                             Resize();
                             lastTrack = 0; // shown again right away
                             Log.Info("[frame-gen] panel gone: frame generation shown again");
@@ -295,6 +299,29 @@ internal static class FrameGenHost
                 }
                 using var frame = source.Next(50);
                 if (frame is null) continue;
+                // Frame by frame for 10 s after each start or return: where in the window the picture was taken,
+                // its size, the distance between the game's frame times, frames handed over twice, and how often
+                // the capture had to start over (to find the jitter with frame generation in windowed games).
+                if (clock.ElapsedMilliseconds < statUntil)
+                {
+                    var (fw, fh) = source.Size;
+                    statXs.Add(frame.X); statYs.Add(frame.Y); statSizes.Add($"{fw}x{fh}");
+                    if (statLastTime is { } slt)
+                    {
+                        var d = (frame.Time - slt).TotalMilliseconds;
+                        statGaps.Add(d);
+                        if (d < 2) statDuplicates++;
+                    }
+                    statLastTime = frame.Time;
+                    if (clock.ElapsedMilliseconds - statSince >= 1000)
+                    {
+                        var g = statGaps.OrderBy(x => x).ToArray();
+                        Log.Info($"[frame-gen] stats: {statXs.Count} frames, taken at x {statXs.Min()}-{statXs.Max()} y {statYs.Min()}-{statYs.Max()}, size {string.Join("/", statSizes)}, " +
+                                 $"frame times {(g.Length > 0 ? $"{g[0]:0.0}/{g[g.Length / 2]:0.0}/{g[^1]:0.0} ms (min/median/max)" : "-")}, twice {statDuplicates}, capture restarted {WindowCapture.Recreated - statRecreated}; {presenter.TakeShowGaps()}");
+                        statSince = clock.ElapsedMilliseconds;
+                        statXs.Clear(); statYs.Clear(); statSizes.Clear(); statGaps.Clear(); statDuplicates = 0; statRecreated = WindowCapture.Recreated;
+                    }
+                }
                 if (panelPause)
                 {
                     lastTime = null; // nothing is generated behind the game; the frame rate starts fresh after
@@ -368,12 +395,10 @@ internal static class FrameGenHost
                     var step = interval / (pipeline.Generated + 1);
                     for (var i = 0; i < pipeline.Generated; i++)
                     {
-                        // Paced by the screen's refresh ("Default"): the frames go in one after the other and each
-                        // is held for the same number of refreshes; otherwise spaced by the clock.
-                        if (!presenter.AutoSync) WaitUntil(clock, start + i * step);
+                        WaitUntil(clock, start + i * step);
                         presenter.Show(pipeline.Outputs[i].Srv, w, h, window, capture, fps);
                     }
-                    if (!presenter.AutoSync) WaitUntil(clock, start + pipeline.Generated * step);
+                    WaitUntil(clock, start + pipeline.Generated * step);
                 }
                 presenter.Show(newest.Srv, w, h, window, capture, fps);
 
