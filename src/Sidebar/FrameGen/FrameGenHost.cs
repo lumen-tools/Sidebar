@@ -83,15 +83,27 @@ internal static class FrameGenHost
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
             // Without scaling ("Off") the window is made as large as the screen: borderless, as in Lossless Scaling.
+            // While Sidebar's panel is out, nothing is scaled or generated: the window keeps (or gets back) its own
+            // size and is resized only once the panel has gone.
             var scaled = options.Scaling != "none";
-            if (options.ScaleMode == "custom" && B("resize"))
+            var wantResize = options.ScaleMode == "custom" && B("resize");
+            void Resize()
             {
+                if (!wantResize || resized is not null || !IsWindow(window)) return;
                 var mon = presenter.Monitor;
                 var factor = scaled ? options.Factor : 1f;
                 var (rw, rh) = ((int)Math.Round(mon.Width / factor), (int)Math.Round(mon.Height / factor));
                 resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh, borderless: !scaled);
                 Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (borderless, no scaling)")}");
             }
+            void UndoResize()
+            {
+                if (resized is not { } r) return;
+                if (IsWindow(window)) WindowGeometry.Restore(window, r);
+                resized = null;
+                Log.Info("[frame-gen] game window back to its own size while the panel is out");
+            }
+            if (!presenter.PanelOut()) Resize();
 
             var closed = false;
             IFrameSource OpenSource()
@@ -261,6 +273,7 @@ internal static class FrameGenHost
                         {
                             panelPause = true;
                             presenter.SetVisible(false);
+                            UndoResize();
                             Log.Info("[frame-gen] paused: Sidebar's panel is out");
                         }
                     }
@@ -270,6 +283,7 @@ internal static class FrameGenHost
                         else if (clock.ElapsedMilliseconds - panelGoneAt >= 500)
                         {
                             panelPause = false;
+                            Resize();
                             lastTrack = 0; // shown again right away
                             Log.Info("[frame-gen] panel gone: frame generation shown again");
                         }
