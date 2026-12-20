@@ -200,11 +200,18 @@ public sealed class PanelWindow : Window
         TakeFocus();
         _web.Focus();
         Send(new { type = "shown" });
+        _openedAt = DateTime.UtcNow;
         // Slide once the page has painted (it answers "painted"), at the latest after 120 ms.
         _pendingSlide = true;
         _paintTimeout ??= CreatePaintTimeout();
         _paintTimeout.Stop();
         _paintTimeout.Start();
+    }
+
+    private void DelayTick(object? sender, EventArgs e)
+    {
+        _delayTimer?.Stop();
+        BeginSlideIn();
     }
 
     private System.Windows.Threading.DispatcherTimer CreatePaintTimeout()
@@ -214,10 +221,29 @@ public sealed class PanelWindow : Window
         return timer;
     }
 
+    /// <summary>
+    /// With Lossless Scaling running, the panel waits this long before it slides in: frame generation first puts its
+    /// picture behind the game (Lossless Scaling is not made for anything lying over it), then the panel comes.
+    /// </summary>
+    public int SlideDelayMs { get; set; }
+    private DateTime _openedAt;
+    private System.Windows.Threading.DispatcherTimer? _delayTimer;
+
     private void BeginSlideIn()
     {
         _paintTimeout?.Stop();
         if (!_pendingSlide) return;
+        var left = SlideDelayMs - (DateTime.UtcNow - _openedAt).TotalMilliseconds;
+        if (left > 5)
+        {
+            _delayTimer ??= new System.Windows.Threading.DispatcherTimer();
+            _delayTimer.Stop();
+            _delayTimer.Interval = TimeSpan.FromMilliseconds(left);
+            _delayTimer.Tick -= DelayTick;
+            _delayTimer.Tick += DelayTick;
+            _delayTimer.Start();
+            return;
+        }
         _pendingSlide = false;
         if (_open) StartSlide();
     }

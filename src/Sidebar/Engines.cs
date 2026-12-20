@@ -70,6 +70,7 @@ public sealed class EngineHost : IDisposable
     public void SetSurroundFormat(int rate, int bits, int bufferSamples) => _surround.SetChainFormat(rate, bits, bufferSamples);
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
+    public bool FrameGenActive => _frameGen.Active;
 
     public Dictionary<string, string> Status() => new()
     {

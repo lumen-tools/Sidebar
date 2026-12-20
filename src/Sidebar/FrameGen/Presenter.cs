@@ -229,6 +229,28 @@ internal sealed class Presenter : IDisposable
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
+    /// <summary>
+    /// Is Sidebar's panel out (on a screen or at its edge, about to slide in)? Closed, it waits parked far off every
+    /// screen.
+    /// </summary>
+    public bool PanelOut()
+    {
+        if (SidebarPid == 0) return false;
+        var found = false;
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid == SidebarPid && IsWindowVisible(h) && GetWindowRect(h, out var r)
+                && r.Right - r.Left > 50 && r.Left > -20000 && r.Top > -20000)
+            {
+                found = true;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     /// <summary>Sidebar's panel: a visible topmost window of Sidebar's process.</summary>
     private IntPtr PanelWindow()
     {

@@ -215,6 +215,7 @@ public sealed class App : Application
         if (_panel is null || _panel.IsOpen) return;
         _games?.ForgetIfClosed();
         PushState();
+        _panel.SlideDelayMs = _engines.FrameGenActive ? 250 : 0;
         _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
         CheckDevices(); // a wrong output is shown as soon as the panel is there
     }

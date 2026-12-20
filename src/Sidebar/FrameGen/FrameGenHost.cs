@@ -164,8 +164,8 @@ internal static class FrameGenHost
             var reopenFailures = 0;
             var lastHidden = false;
             uint diagFront = 0;
-            var holdFront = GetForegroundWindow();
-            long holdUntil = 0;
+            var panelPause = false;
+            long panelGoneAt = -1, lastPanelCheck = 0;
             long diagUntil = 0, diagStart = 0, diagFrames = 0, diagMaxGap = 0, diagLastFrame = 0;
             while (!parentGone && IsWindow(window))
             {
@@ -216,24 +216,19 @@ internal static class FrameGenHost
                         diagFrames = 0; diagMaxGap = 0;
                         if (clock.ElapsedMilliseconds > diagUntil) diagUntil = 0;
                     }
-                    // Sidebar's panel open (really on screen): the output pauses so the panel always opens on top;
-                    // closing it brings the output back. Sidebar in front with its panel closed (Windows kept the
-                    // focus on the parked panel) counts as the game in front, as before 1.2.13: the output stayed
-                    // hidden there for good.
-                    // Sidebar in front (its panel) counts as the game: the picture stays as it is, right below the
-                    // panel (both in the uiAccess band), as in 1.2.12. Nothing is paused or hidden for the panel.
+                    // Sidebar in front counts as the game (Windows may keep the focus on the parked panel after it
+                    // closed); while the panel is out, the picture is behind the game anyway (panelPause, below).
                     var sidebarFront = sidebarPid != 0 && frontPid == sidebarPid;
-                    var panelOpen = false;
                     // Only a real window of another program sends the picture behind it: small windows, tool windows
                     // and pop-ups (a menu, the touch keyboard, Sidebar's WebView2 parts) in front of the game left the
                     // game without frame generation for a moment each time (1.3.4: "pid 16608" while the panel was open).
                     var gameInFront = frontPid == gamePid || frontPid == ownPid || sidebarFront || !RealWindowInFront(out var _frontNote);
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
-                    presenter.SetVisible(!panelOpen && (gameInFront || multiDisplay));
+                    presenter.SetVisible(!panelPause && (gameInFront || multiDisplay));
                     if (presenter.Hidden != lastHidden)
                     {
                         lastHidden = presenter.Hidden;
-                        Log.Info(lastHidden ? $"[frame-gen] behind: another program is in front (pid {frontPid})" : "[frame-gen] on top of the game again");
+                        if (!panelPause) Log.Info(lastHidden ? $"[frame-gen] behind: another program is in front (pid {frontPid})" : "[frame-gen] on top of the game again");
                     }
                     if (!presenter.Hidden) presenter.KeepBelowOverlay();
                     // The pointer options only while the game itself is in front (not over Sidebar's panel).
@@ -242,21 +237,39 @@ internal static class FrameGenHost
                     pointerOn = drawPointer && frontPid == gamePid;
                 }
 
-                // The window in front changed (Sidebar's panel came or went): for a second the picture stays as it
-                // is. The game loses or gets the focus then and, while it switches, delivers frames that flickered
-                // on the screen with frame generation for about a second (the game itself and Sidebar's steps all
-                // stayed steady in the 1.3.3-1.3.6 logs).
-                var front = GetForegroundWindow();
-                if (front != holdFront)
+                // Sidebar's panel out: the picture goes behind the game at once (Lossless Scaling is not made for
+                // anything lying over it; the panel waits a moment before it slides in). Half a second after the
+                // panel has gone, when the game has its focus back and has settled, the picture comes back. With the
+                // picture over the game while the panel came and went, the screen flickered for about a second.
+                if (clock.ElapsedMilliseconds - lastPanelCheck >= 30)
                 {
-                    holdFront = front;
-                    holdUntil = clock.ElapsedMilliseconds + 1000;
+                    lastPanelCheck = clock.ElapsedMilliseconds;
+                    if (presenter.PanelOut())
+                    {
+                        panelGoneAt = -1;
+                        if (!panelPause)
+                        {
+                            panelPause = true;
+                            presenter.SetVisible(false);
+                            Log.Info("[frame-gen] paused: Sidebar's panel is out");
+                        }
+                    }
+                    else if (panelPause)
+                    {
+                        if (panelGoneAt < 0) panelGoneAt = clock.ElapsedMilliseconds;
+                        else if (clock.ElapsedMilliseconds - panelGoneAt >= 500)
+                        {
+                            panelPause = false;
+                            lastTrack = 0; // shown again right away
+                            Log.Info("[frame-gen] panel gone: frame generation shown again");
+                        }
+                    }
                 }
                 using var frame = source.Next(50);
                 if (frame is null) continue;
-                if (clock.ElapsedMilliseconds < holdUntil)
+                if (panelPause)
                 {
-                    lastTime = null; // the second without frames does not count into the frame rate
+                    lastTime = null; // nothing is generated behind the game; the frame rate starts fresh after
                     continue;
                 }
                 if (diagUntil > 0)
