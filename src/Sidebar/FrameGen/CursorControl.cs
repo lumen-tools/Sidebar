@@ -46,7 +46,13 @@ internal sealed class CursorControl : IDisposable
         {
             var r = new RECT { Left = content.Left, Top = content.Top, Right = content.Right, Bottom = content.Bottom };
             if (!_clipped) Remember(); // so Sidebar frees the pointer if this engine is ended from outside
-            ClipCursor(ref r);
+            // Only when the pointer can leave the game's picture. A game that holds the pointer itself (RDR2 in its
+            // menus and while playing: a small area or a point in the middle) keeps its own clip: setting the
+            // whole picture again four times a second freed the pointer it had caught, the game pulled it back,
+            // and its menu and camera twitched diagonally.
+            GetClipCursor(out var now);
+            var inside = now.Left >= r.Left && now.Top >= r.Top && now.Right <= r.Right && now.Bottom <= r.Bottom;
+            if (!inside) ClipCursor(ref r);
             _clipped = true;
         }
         else if (_clipped)
@@ -156,6 +162,7 @@ internal sealed class CursorControl : IDisposable
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool ClipCursor(ref RECT r);
+    [DllImport("user32.dll")] private static extern bool GetClipCursor(out RECT r);
     [DllImport("user32.dll")] private static extern bool ClipCursor(IntPtr r);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint winIni);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfoW(uint action, uint param, IntPtr value, uint winIni);
