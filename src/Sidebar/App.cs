@@ -222,14 +222,8 @@ public sealed class App : Application
     private void ClosePanel()
     {
         _panel?.Close(returnFocus: true);
-        // The setup page shows once: closed without "Done", it does not come back by itself (Settings › Components and
-        // setup has it), and missing programs are shown on their greyed-out plugins.
-        if (_showSetup)
-        {
-            try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
-            _showSetup = false;
-            PushState();
-        }
+        // The setup page stays until "Done" (or "Continue without them"): hidden with the panel, it shows again the next
+        // time the panel opens.
     }
 
     private void OnUiMessage(JsonElement msg)

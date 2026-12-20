@@ -248,35 +248,6 @@ begin
             RegKeyExists(HKLM32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 993090');
 end;
 
-{ After Sidebar is installed: one note about what is still missing, with the option to open their pages. Setup does
-  not wait for them: Sidebar works without them (their plugins stay greyed out with a note) and its setup page shows
-  them again with their buttons. }
-procedure AskForMissingPrograms;
-var
-  List: String;
-  Code: Integer;
-  Rtss, Cable, Ls: Boolean;
-begin
-  if WizardSilent then exit;
-  Rtss := not RtssInstalled;
-  Cable := not HiFiCableInstalled;
-  Ls := not LosslessScalingInstalled;
-  if not (Rtss or Cable or Ls) then exit;
-  List := '';
-  if Rtss then List := List + '  - RivaTuner Statistics Server (RTSS): FPS limit, RTSS overlay (Guru3D)' + #13#10;
-  if Cable then List := List + '  - VB-Audio HiFi-Cable: surround sound (VB-Audio)' + #13#10;
-  if Ls then List := List + '  - Lossless Scaling: Frame Gen and LS1 scaling (bought on Steam)' + #13#10;
-  if MsgBox('Sidebar is installed. These programs are not installed yet:' + #13#10#13#10 + List + #13#10 +
-            'Sidebar works without them: the plugins that need one stay greyed out, with a note, until it is installed. ' +
-            'Sidebar''s setup page shows them again with their buttons.' + #13#10#13#10 +
-            'Open their download pages now?', mbInformation, MB_YESNO) = IDYES then
-  begin
-    if Rtss then ShellExec('open', 'https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/', '', '', SW_SHOW, ewNoWait, Code);
-    if Cable then ShellExec('open', 'https://vb-audio.com/Cable/', '', '', SW_SHOW, ewNoWait, Code);
-    if Ls then ShellExec('open', 'steam://install/993090', '', '', SW_SHOW, ewNoWait, Code);
-  end;
-end;
-
 const
   CertSubject = 'CN=Sidebar local signing (lumen-tools)';
 
@@ -300,7 +271,7 @@ begin
   begin
     SetSigningCertificate(True);
     InstallBroughtPrograms;
-    AskForMissingPrograms;
+    { Missing programs: Sidebar's setup page lists them after the installation (with links), not the installer. }
   end;
 end;
 

@@ -940,6 +940,7 @@ function nav(key) {
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
+      else if (page === "setup" && state.showSetup) send({ type: "close" }); // first setup: only "Done" ends it
       else if (page === "setup") openPage("settings");
       else if (page === "autoeq") openPage("sound");
       else if (page !== "home") openPage("home");
