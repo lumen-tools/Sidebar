@@ -17,6 +17,7 @@ namespace Sidebar;
 /// Scaling closed: close it, write the profile, start it again - out of sight. While Sidebar runs, Lossless Scaling's
 /// windows stay hidden (opening it by hand shows nothing); after Sidebar has ended it is the user's normal program.
 /// While Sidebar's panel is out, Lossless Scaling is closed: no Frame Gen, no scaling, the game window its own size.
+/// When Sidebar ends, the profile is removed again: Lossless Scaling without Sidebar is exactly as before.
 /// </summary>
 internal sealed class LsController : IDisposable
 {
@@ -238,7 +239,38 @@ internal sealed class LsController : IDisposable
     {
         _stopping = true;
         _wake.Set();
-        if (_ours) { CloseAll(); _ours = false; Log.Info("[lossless] closed: Sidebar ended"); }
+        // Sidebar ends: Lossless Scaling is closed (it keeps its settings in memory and would write the profile back)
+        // and the profile "Sidebar" is taken out again, so the next Lossless Scaling start without Sidebar is exactly
+        // as before. Only that profile is removed; everything else in the file stays as it is.
+        if (Process.GetProcessesByName(ProcessName).Length > 0) { CloseAll(); Log.Info("[lossless] closed: Sidebar ended"); }
+        _ours = false;
+        RemoveProfile();
+    }
+
+    private static void RemoveProfile()
+    {
+        var file = SettingsFile;
+        if (!File.Exists(file)) return;
+        byte[] original;
+        try { original = File.ReadAllBytes(file); } catch { return; }
+        try
+        {
+            var doc = XDocument.Load(file, LoadOptions.PreserveWhitespace);
+            var ours = doc.Root?.Element("GameProfiles")?.Elements("Profile").FirstOrDefault(p => (string?)p.Element("Title") == ProfileTitle);
+            if (ours is null) return;
+            if (ours.PreviousNode is XText indent) indent.Remove();
+            ours.Remove();
+            using var stream = new MemoryStream();
+            using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(true), Indent = false })) doc.Save(writer);
+            XDocument.Load(new MemoryStream(stream.ToArray()));
+            File.WriteAllBytes(file, stream.ToArray());
+            Log.Info($"[lossless] profile \"{ProfileTitle}\" removed from Lossless Scaling");
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllBytes(file, original); } catch { }
+            Log.Error("[lossless] profile could not be removed (file left as it was)", ex);
+        }
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
