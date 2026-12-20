@@ -391,7 +391,7 @@ function overlayRows() {
       sub: rtss && missing("rtss") ? "Needs RTSS, or choose the LT MangoHud engine" : rtss && /^(Restart the game to see|RTSS overlay:)/.test((state.status || {}).fpsLimit || "") ? "\u26a0 " + state.status.fpsLimit
         : rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
     { kind: "seg", id: "overlayEngine", label: "Engine", value: rtss ? "rtss" : "ltmh",
-      options: [["ltmh", "LT MangoHud"], ["rtss", "RTSS"]],
+      options: [["rtss", "RTSS"], ["ltmh", "LT MangoHud"]],
       sub: rtss ? "Drawn by RTSS inside the game" : "Drawn above the game, also on the desktop" },
     { kind: "seg", id: "overlay", label: "Level", value: level, options: levels,
       sub: (OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
