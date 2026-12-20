@@ -43,7 +43,7 @@ public sealed class App : Application
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
     private readonly Audio.LoopbackMeter _loopback = new();
-    private readonly Lazy<List<string>> _gpus = new(FrameGen.FrameGenHost.Gpus);
+    private readonly Lazy<List<GpuList.Gpu>> _gpus = new(GpuList.Get);
     private int _meterTicks;
     private string? _lastOutputProblem = "?";
     private string? _lastChainProblem = "?";
@@ -494,7 +494,7 @@ public sealed class App : Application
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
             refreshRate = FrameGen.Presenter.RefreshRate(game?.Window ?? Native.GetDesktopWindow()),
             // For "Preferred GPU" and "Output display".
-            gpus = _gpus.Value,
+            gpus = _gpus.Value.Select(g => new { value = g.Value, label = g.Label, name = g.Name }),
             displays = FrameGen.Presenter.Displays().Select(d => new
             {
                 id = d.Device,

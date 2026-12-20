@@ -671,7 +671,7 @@ function losslessRows() {
 
     { heading: "GPU & display" },
     { kind: "cycle", stack: true, id: "fgGpu", label: "Preferred GPU", value: s.fgGpu || "",
-      options: [["", "Auto"], ...gpus.map((g) => [g, g])], sub: "The GPU that runs frame generation and scaling" },
+      options: [["", "Auto"], ...gpus.map((g) => [g.value, g.label])], sub: "The GPU that runs frame generation and scaling" },
     { kind: "cycle", stack: true, id: "fgDisplay", label: "Output display", value: s.fgDisplay || "",
       options: [["", "Game's monitor"], ...displays.map((d) => [d.id, d.name])] },
 

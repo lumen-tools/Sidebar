@@ -57,14 +57,22 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         var multiplier = 2;
         if (s.FrameGen.StartsWith('x')) { frameGen = "LSFG3"; multiplier = I(s.FrameGen[1..], 2); }
         else if (s.FrameGen == "adaptive") { frameGen = "LSFG3"; mode = "ADAPTIVE"; }
-        else if (s.FrameGen == "fractional")
-        {
-            // Lossless Scaling has no fractional multiplier: the nearest whole one.
-            frameGen = "LSFG3";
-            multiplier = Math.Max(2, (int)Math.Round(double.TryParse(s.FgFraction, System.Globalization.NumberStyles.Float, inv, out var f) ? f : 2));
-        }
         var target = I(s.FgTarget, 0);
         if (target <= 0) target = FrameGen.Presenter.RefreshRate(game.Window);
+        if (s.FrameGen == "fractional")
+        {
+            // Lossless Scaling has no fractional multiplier. With Sidebar's FPS limit on, the game's frame rate is
+            // known, so "Adaptive" with the target limit × factor is the same (40 fps × 2.5 = 100). Without a limit,
+            // the nearest whole multiplier.
+            frameGen = "LSFG3";
+            var fraction = double.TryParse(s.FgFraction, System.Globalization.NumberStyles.Float, inv, out var f) ? f : 2;
+            if (s.FpsLimitOn && int.TryParse(s.FpsLimit, out var limit) && limit > 0)
+            {
+                mode = "ADAPTIVE";
+                target = (int)Math.Round(limit * fraction);
+            }
+            else multiplier = Math.Max(2, (int)Math.Round(fraction));
+        }
 
         var scalingType = s.Scaling switch
         {
@@ -109,6 +117,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             ["CropInputRight"] = I(s.CropRight, 0).ToString(inv),
             ["CropInputBottom"] = I(s.CropBottom, 0).ToString(inv),
             ["MultiDisplayMode"] = B(s.FgMultiDisplay),
+            ["PreferredGpuId"] = GpuList.LsId(s.FgGpu).ToString(inv),
         };
     }
 
