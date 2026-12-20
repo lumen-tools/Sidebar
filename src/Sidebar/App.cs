@@ -159,8 +159,17 @@ public sealed class App : Application
             fallback.Start();
         }
         else if (args.Contains("--open")) _openWhenReady ??= "--open"; // started from the Start menu
-        _panelReady = true;
-        if (_openWhenReady is { } waiting && _afterComponents is null) { _openWhenReady = null; OpenPanel(waiting); }
+        _startupDone = true;
+        OpenIfWaiting();
+    }
+
+    private bool _startupDone;
+
+    /// <summary>The panel opens only once Sidebar is set up and its page has loaded ("ready").</summary>
+    private void OpenIfWaiting()
+    {
+        _panelReady = _startupDone && _pageReady;
+        if (_panelReady && _openWhenReady is { } waiting && _afterComponents is null) { _openWhenReady = null; OpenPanel(waiting); }
     }
 
     private bool _fixFailed; // the last "fix" did not help: the warning says so
@@ -228,7 +237,8 @@ public sealed class App : Application
         else OpenPanel(why);
     }
 
-    private bool _panelReady;      // the panel's web UI is set up (an open request before that waits for it)
+    private bool _panelReady;      // Sidebar is set up and the panel's page has loaded (an open request before that waits)
+    private bool _pageReady;
     private string? _openWhenReady;
 
     private void OpenPanel(string why)
@@ -252,6 +262,7 @@ public sealed class App : Application
 
     private void ClosePanel()
     {
+        if (_panel?.IsOpen == true) Log.Info("[panel] closed (hotkey, button or the panel itself)");
         _panel?.Close(returnFocus: true);
         // The setup page stays until "Done" (or "Continue without them"): hidden with the panel, it shows again the next
         // time the panel opens.
@@ -266,6 +277,10 @@ public sealed class App : Application
             case "ready":
                 _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray() });
                 PushState();
+                // A Start menu start asked to open the panel while its page was still loading: opened now. Opened before
+                // the page was there, the panel stayed invisible, also for every later open.
+                _pageReady = true;
+                OpenIfWaiting();
                 break;
             case "close":
                 ClosePanel();

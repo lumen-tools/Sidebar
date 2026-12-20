@@ -86,6 +86,7 @@ public sealed class PanelWindow : Window
                     TakeFocus();
                     return;
                 }
+                Log.Info($"[panel] closed: the focus went to {ForegroundName()}");
                 Close(returnFocus: false);
             });
         };
@@ -217,7 +218,7 @@ public sealed class PanelWindow : Window
                 if (!_uiReady) Log.Info("[panel] web UI ready");
                 _uiReady = true;
             }
-            if (type == "painted") { BeginSlideIn(); return; }
+            if (type == "painted") { _painted = true; BeginSlideIn(); return; }
             MessageReceived?.Invoke(msg);
         }
         catch (Exception ex)
@@ -272,6 +273,7 @@ public sealed class PanelWindow : Window
         _xHidden = r.Right;
 
         _open = true;
+        _painted = false;
         _slidingIn = true;
         OpenChanged?.Invoke(true);
         Show();
@@ -420,12 +422,41 @@ public sealed class PanelWindow : Window
             {
                 if (generation != _slideGeneration) return;
                 _slidingIn = false;
-                if (_open) SlideInFinished?.Invoke();
+                if (_open) { SlideInFinished?.Invoke(); LogShown(); }
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
                 if (!_open) Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             });
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Panel slide" };
         thread.Start();
+    }
+
+    private bool _painted;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    /// <summary>Where the opened panel really is (for "the panel opened but nothing is to be seen").</summary>
+    private void LogShown()
+    {
+        try
+        {
+            Native.GetWindowRect(_hwnd, out var r);
+            DwmGetWindowAttribute(_hwnd, 14 /* DWMWA_CLOAKED */, out var cloaked, 4);
+            Log.Info($"[panel] shown at {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top} (wanted {_xShown},{_top} {_width}x{_height}), " +
+                     $"visible {IsWindowVisible(_hwnd)}, cloaked {cloaked}, page painted {_painted}, web UI ready {_uiReady}, in front: {ForegroundName()}");
+        }
+        catch { }
+    }
+
+    private static string ForegroundName()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front == IntPtr.Zero) return "no window";
+        Native.GetWindowThreadProcessId(front, out var pid);
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.Id == Environment.ProcessId ? "the panel" : p.ProcessName; }
+        catch { return "?"; }
     }
 
     private int CurrentX()
