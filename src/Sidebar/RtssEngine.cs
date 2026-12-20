@@ -895,6 +895,9 @@ internal static class TrayHider
         for (uint i = 0; i < 32; i++) yield return i;
         yield return 100u;
         yield return 128u;
+        // HWiNFO: Windows lists its icon with the id 4294967294 (0xFFFFFFFE) under Control Panel\NotifyIconSettings.
+        yield return 0xFFFFFFFEu;
+        yield return 0xFFFFFFFFu;
     }
 
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
