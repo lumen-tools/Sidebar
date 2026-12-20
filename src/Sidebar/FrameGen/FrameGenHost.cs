@@ -91,16 +91,20 @@ internal static class FrameGenHost
                 Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (borderless, no scaling)")}");
             }
 
-            IFrameSource source;
-            if (captureApi == "dxgi") source = new DesktopCapture(device, window, capture);
-            else
-            {
-                WindowCapture.RequestBorderless();
-                source = new WindowCapture(device, window, capture);
-            }
-            using var ___ = source;
             var closed = false;
-            source.Closed += () => closed = true;
+            IFrameSource OpenSource()
+            {
+                IFrameSource s;
+                if (captureApi == "dxgi") s = new DesktopCapture(device, window, capture);
+                else
+                {
+                    WindowCapture.RequestBorderless();
+                    s = new WindowCapture(device, window, capture);
+                }
+                s.Closed += () => closed = true;
+                return s;
+            }
+            var source = OpenSource();
 
             var scale = scaled ? (options.ScaleMode == "custom" ? options.Factor : AutoScale(presenter, source.Size)) : 1f;
             using var cursor = new CursorControl(B("clip"), B("cursorspeed"), B("hidecursor"), scale);
@@ -124,9 +128,33 @@ internal static class FrameGenHost
             var lastTrack = 0L;
             var lastLog = 0L;
 
-            while (!closed && !parentGone && IsWindow(window))
+            var reopenFailures = 0;
+            while (!parentGone && IsWindow(window))
             {
                 Presenter.Pump();
+                if (closed)
+                {
+                    // Windows ended the capture although the game window is still there (the game lost the focus to
+                    // Sidebar's panel, went from full screen to the desktop, changed its display mode): frame
+                    // generation does not end but captures the window again as soon as it can.
+                    try { source.Dispose(); } catch { }
+                    Thread.Sleep(Math.Min(2000, 250 * (reopenFailures + 1)));
+                    if (parentGone || !IsWindow(window)) break;
+                    try
+                    {
+                        closed = false;
+                        source = OpenSource();
+                        lastTime = null;
+                        Log.Info($"[frame-gen] capture of the game window closed by Windows; captured again{(reopenFailures > 0 ? $" after {reopenFailures + 1} tries" : "")}");
+                        reopenFailures = 0;
+                    }
+                    catch (Exception ex)
+                    {
+                        closed = true;
+                        if (reopenFailures++ == 0) Log.Info($"[frame-gen] capture of the game window closed by Windows; capturing again failed ({ex.Message}), trying again");
+                        continue;
+                    }
+                }
                 if (clock.ElapsedMilliseconds - lastTrack > 250)
                 {
                     lastTrack = clock.ElapsedMilliseconds;
@@ -224,7 +252,8 @@ internal static class FrameGenHost
 
             pipeline?.Dispose();
             plain?.Dispose();
-            var why = parentGone ? "Sidebar ended" : closed ? "the capture of the game window closed" : !IsWindow(window) ? "the game window is gone" : "stopped";
+            try { source.Dispose(); } catch { }
+            var why = parentGone ? "Sidebar ended it" : !IsWindow(window) ? "the game window is gone" : "stopped";
             Log.Info($"[frame-gen] stop: {why}");
             return 0;
         }
