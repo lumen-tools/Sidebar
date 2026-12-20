@@ -373,16 +373,38 @@ function shaderBrowseRows() {
   return rows;
 }
 
+// Resets one plugin only (its settings in the global profile and in every per-game profile); asks for a second press.
+let resetPluginArmed = null;
+function resetRows(plugin, name) {
+  const armed = resetPluginArmed === plugin;
+  return [
+    { heading: "Reset" },
+    { kind: "action", id: "reset-" + plugin, danger: true,
+      label: armed ? "Press again to reset " + name : "Reset " + name,
+      sub: armed ? "Also in every per-game profile" : name + " settings back to defaults; the other plugins stay as they are",
+      run: () => {
+        if (!armed) {
+          resetPluginArmed = plugin; render();
+          setTimeout(() => { if (resetPluginArmed === plugin) { resetPluginArmed = null; render(); } }, 5000);
+          return;
+        }
+        resetPluginArmed = null;
+        send({ type: "resetPlugin", value: plugin });
+        render();
+      } },
+  ];
+}
+
 function rowsFor(p) {
   switch (p) {
     case "home": return homeRows();
-    case "overlay": return overlayRows();
-    case "fps": return fpsRows();
-    case "lossless": return losslessRows();
-    case "shader": return shaderRows();
+    case "overlay": return [...overlayRows(), ...resetRows("overlay", "Overlay")];
+    case "fps": return [...fpsRows(), ...resetRows("fps", "FPS limit")];
+    case "lossless": return [...losslessRows(), ...resetRows("lossless", "Lossless Scaling")];
+    case "shader": return [...shaderRows(), ...resetRows("shader", "Shader")];
     case "shaderBrowse": return shaderBrowseRows();
     case "shaderStates": return shaderStatesRows();
-    case "sound": return soundRows();
+    case "sound": return [...soundRows(), ...resetRows("sound", "Sound")];
     case "autoeq": return autoEqRows();
     case "setup": return setupRows();
     default: return settingsRows();

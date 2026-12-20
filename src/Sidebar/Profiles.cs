@@ -391,6 +391,38 @@ public sealed class ProfileStore
         Log.Info($"[profiles] all settings reset ({games} per-game profiles deleted)");
     }
 
+    /// <summary>
+    /// Resets one plugin: its settings go back to their defaults in the global profile and in every per-game profile;
+    /// the other plugins' settings stay as they are.
+    /// </summary>
+    public void ResetPlugin(string plugin)
+    {
+        Func<string, bool>? belongs = plugin switch
+        {
+            "overlay" => n => n.StartsWith("Overlay"),
+            "fps" => n => n.StartsWith("FpsLimit"),
+            "lossless" => n => n is "FrameGen" or "LsEnabled" or "FlowScale" or "Scaling" or "Ls1Performance"
+                               || n.StartsWith("Fg") || n.StartsWith("Cursor") || n.StartsWith("Crop") || n.StartsWith("Scale"),
+            "shader" => n => n.StartsWith("Shader"),
+            "sound" => n => n.StartsWith("Surround") || n is "SwapSideRear" or "SpeakerOrder",
+            _ => null,
+        };
+        if (belongs is null) return;
+        var defaults = new PanelSettings();
+        var props = typeof(PanelSettings).GetProperties().Where(p => p.CanRead && p.CanWrite && belongs(p.Name)).ToList();
+        var all = new[] { _model.Global }.Concat(_model.Games.Values.Select(g => g.Settings)).Where(x => x is not null);
+        foreach (var settings in all)
+            foreach (var prop in props)
+            {
+                var value = prop.GetValue(defaults);
+                // Collections are copied, so profiles never share one.
+                if (value is Dictionary<string, double> d) value = new Dictionary<string, double>(d);
+                prop.SetValue(settings, value);
+            }
+        Save();
+        Log.Info($"[profiles] {plugin} reset ({string.Join(", ", props.Select(p => p.Name))})");
+    }
+
     /// <summary>Loads a shader save state into the current settings (the game's own if it has per-game settings).</summary>
     public void LoadShaderState(string? exe, ShaderState state)
     {

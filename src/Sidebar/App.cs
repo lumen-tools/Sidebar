@@ -402,6 +402,13 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
+            case "resetPlugin" when msg.TryGetProperty("value", out var rp) && rp.GetString() is { } plugin:
+                // One plugin back to its defaults (global and per-game); the sound plugin's chain choices too.
+                _profiles.ResetPlugin(plugin);
+                if (plugin == "sound") _engines.ResetSettings();
+                ApplyCurrent();
+                PushState();
+                break;
             case "setupDone":
                 try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
                 _showSetup = false;
