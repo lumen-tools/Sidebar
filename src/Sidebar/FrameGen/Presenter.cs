@@ -236,7 +236,10 @@ internal sealed class Presenter : IDisposable
     {
         if (visible == !_hidden) return;
         _hidden = !visible;
-        ShowWindow(_hwnd, visible ? 4 /* SW_SHOWNOACTIVATE */ : 0 /* SW_HIDE */);
+        // Faded out instead of hidden: since 1.2.13 the picture was hidden while the panel was open, and once shown
+        // again it did not come back over the game (the game ran without frame generation). As in 1.2.12 the window
+        // stays shown and keeps presenting; it only becomes fully see-through (it never takes clicks anyway).
+        SetLayeredWindowAttributes(_hwnd, 0, (byte)(visible ? 255 : 0), 2 /* LWA_ALPHA */);
         if (visible) KeepBelowOverlay();
     }
 
@@ -272,7 +275,6 @@ internal sealed class Presenter : IDisposable
     /// </summary>
     public void Show(ID3D11ShaderResourceView frame, int sw, int sh, IntPtr gameWindow, CaptureOptions capture, (double Real, double Shown)? fps = null)
     {
-        if (_hidden) return;
         int x, y, w, h;
         if (_scaler.Method == "none")
         {
