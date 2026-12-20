@@ -132,10 +132,12 @@ internal static class FrameGenHost
                     lastTrack = clock.ElapsedMilliseconds;
                     presenter.Track(window);
                     GetWindowThreadProcessId(GetForegroundWindow(), out var frontPid);
-                    // Sidebar's own panel counts as the game being in front.
-                    var gameInFront = frontPid == gamePid || frontPid == ownPid || (sidebarPid != 0 && frontPid == sidebarPid);
+                    var gameInFront = frontPid == gamePid || frontPid == ownPid;
+                    // Sidebar's panel open: the output pauses (the game shows as it is), so the panel always opens on
+                    // top; closing the panel brings the output back.
+                    var panelOpen = sidebarPid != 0 && frontPid == sidebarPid;
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
-                    presenter.SetVisible(gameInFront || multiDisplay);
+                    presenter.SetVisible(!panelOpen && (gameInFront || multiDisplay));
                     if (!presenter.Hidden) presenter.KeepBelowOverlay();
                     // The pointer options only while the game itself is in front (not over Sidebar's panel).
                     content = WindowGeometry.Content(window, capture);
