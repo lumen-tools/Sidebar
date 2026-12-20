@@ -28,6 +28,9 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Sidebar
 UninstallDisplayIcon={app}\Sidebar.exe,0
+; After uninstalling, Windows offers a restart (Yes / No): programs started while Sidebar's RTSS ran can still
+; hold its hooks until then.
+UninstallRestartComputer=yes
 SetupIconFile=..\src\Sidebar\assets\Sidebar.ico
 CloseApplications=no
 
