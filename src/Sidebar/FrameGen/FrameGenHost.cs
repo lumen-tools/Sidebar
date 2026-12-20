@@ -424,8 +424,17 @@ internal static class FrameGenHost
                 // always reached the screen one refresh late and the next one early: 12.5 / 4.2 / 8.3 ms, every game frame.
                 var refresh = presenter.MeasuredRefresh;
                 var perFrame = refresh > 0 ? refresh * interval / count : 0; // refreshes per shown frame
-                var queued = !presenter.Tearing && perFrame >= 0.9 && Math.Abs(perFrame - Math.Round(perFrame)) < 0.12;
-                presenter.SyncOverride = queued ? (uint)Math.Round(perFrame) : null;
+                // With a margin both ways: the measured game frame rate wobbles a little, and in 1.4.17 that switched
+                // between queued and clock-timed hand-over many times a second (PresentMon: seconds that stayed
+                // queued showed 93% of the frames exactly 3 refreshes apart, seconds that switched were shaky).
+                // Queued starts at a deviation under 0.12 refreshes and only ends above 0.35, or with another count.
+                var dev = Math.Abs(perFrame - Math.Round(perFrame));
+                var wanted = (uint)Math.Max(1, Math.Round(perFrame));
+                bool queued;
+                if (presenter.Tearing || perFrame < 0.9) queued = false;
+                else if (presenter.SyncOverride == wanted) queued = dev < 0.35;
+                else queued = dev < 0.12;
+                presenter.SyncOverride = queued ? wanted : null;
                 if (queued)
                 {
                     for (var i = 0; i < count; i++)
