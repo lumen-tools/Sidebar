@@ -59,6 +59,12 @@ public sealed class PanelSettings
     public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
     public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down (Decky Glass)
+    // WinGlass's presentation options (its "Advanced" and "FPS" menus); changing one restarts the shader.
+    public bool ShaderFlipMode { get; set; } = true;
+    public bool ShaderTearing { get; set; } = true;
+    public bool ShaderMaxCaptureRate { get; set; } = true;
+    public bool ShaderHdr { get; set; }
+    public string ShaderFps { get; set; } = "1";            // 1 = 100% (VSync), n = 1/n
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset
     public string ShaderState { get; set; } = "";           // the save state loaded last (per game, as in Decky Glass)
 
@@ -189,6 +195,16 @@ public sealed class PanelSettings
                 ShaderScope = value.GetString()!; return true;
             case "shaderBilinear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 ShaderBilinear = value.GetBoolean(); return true;
+            case "shaderFlipMode" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ShaderFlipMode = value.GetBoolean(); return true;
+            case "shaderTearing" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ShaderTearing = value.GetBoolean(); return true;
+            case "shaderMaxCaptureRate" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ShaderMaxCaptureRate = value.GetBoolean(); return true;
+            case "shaderHdr" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                ShaderHdr = value.GetBoolean(); return true;
+            case "shaderFps" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14", "16", "18", "20"):
+                ShaderFps = value.GetString()!; return true;
             case "shaderParam" when value.ValueKind == JsonValueKind.Object &&
                 value.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.String &&
                 value.TryGetProperty("value", out var pv) && pv.ValueKind == JsonValueKind.Number:

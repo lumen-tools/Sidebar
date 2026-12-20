@@ -96,6 +96,21 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     /// The pixel size for a source resolution (as in Decky Glass): the game picture is scaled down to that many lines.
     /// "native" is 1; "manual" uses the value set by hand.
     /// </summary>
+    /// <summary>WinGlass's "Advanced" options, in its own registry key (only Sidebar's copy reads it).</summary>
+    private static void WritePresentation(PanelSettings s)
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\lumen-tools\Sidebar\Shader");
+            k.SetValue("Use Flip Mode", s.ShaderFlipMode || s.ShaderHdr ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+            k.SetValue("Allow Tearing", s.ShaderTearing ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+            k.SetValue("Max Capture Rate", s.ShaderMaxCaptureRate ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+            k.SetValue("Use HDR", s.ShaderHdr ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+            k.DeleteValue("Remember FPS", false); // the profile's FrameSkip decides
+        }
+        catch (Exception ex) { Log.Error("[shader] presentation options could not be written", ex); }
+    }
+
     public static double PixelSize(PanelSettings s, IntPtr window) =>
         // Always set by hand (pixel size 1 = the game's own resolution).
         double.TryParse(s.ShaderPixelSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) ? Math.Clamp(px, 1, 20) : 1;
@@ -119,7 +134,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         var global = settings.ShaderScope == "global";
         var want = settings.Shader && (global || (game is not null && Native.IsWindow(game.Window)));
-        var key = !want ? null : global ? $"desktop|{PrimaryDisplay()}|{settings.ShaderPreset}" : $"{game!.Window}|{settings.ShaderPreset}";
+        // WinGlass reads its presentation options only when it starts: a change restarts it.
+        var presentation = $"{settings.ShaderFlipMode}|{settings.ShaderTearing}|{settings.ShaderMaxCaptureRate}|{settings.ShaderHdr}|{settings.ShaderFps}";
+        var key = !want ? null : global ? $"desktop|{PrimaryDisplay()}|{settings.ShaderPreset}|{presentation}" : $"{game!.Window}|{settings.ShaderPreset}|{presentation}";
         var target = global ? null : game;
         if (key == _runningFor && key is not null && _process is { HasExited: false })
         {
@@ -249,7 +266,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             $"ShaderName \"{preset.Name}\"",
             capture,
             "Transparent \"1\"",
+            $"FrameSkip \"{settings.ShaderFps}\"",
         };
+        WritePresentation(settings);
         var known = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
         foreach (var (name, value) in settings.ShaderParams)
             if (known.TryGetValue(name, out var p))
