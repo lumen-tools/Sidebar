@@ -47,8 +47,48 @@ internal sealed class Presenter : IDisposable
     public string TakeShowGaps()
     {
         var text = _showCount == 0 ? "no frames shown" : $"{_showCount} shown, {_showMin:0.0}-{_showMax:0.0} ms apart";
+        text += _screenCount == 0 ? (_screenNote ?? ", on screen: no statistics yet")
+                                  : $", on screen {_screenMin:0.0}-{_screenMax:0.0} ms apart, {_screenPresents} of {_showCount} reached the screen";
         _showMin = double.MaxValue; _showMax = 0; _showCount = 0;
+        _screenMin = double.MaxValue; _screenMax = 0; _screenCount = 0; _screenPresents = 0;
         return text;
+    }
+
+    // When frames really reached the screen (DXGI frame statistics: the vertical blank each one was shown at), to
+    // see whether the steady hand-over also gives a steady picture.
+    private double _screenMin = double.MaxValue, _screenMax;
+    private int _screenCount, _screenPresents;
+    private uint _lastStatPresent;
+    private long _lastStatQpc;
+    private string? _screenNote;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DxgiFrameStatistics { public uint PresentCount, PresentRefreshCount, SyncRefreshCount; public long SyncQpcTime, SyncGpuTime; }
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetFrameStatisticsFn(IntPtr self, out DxgiFrameStatistics stats);
+    private GetFrameStatisticsFn? _getStats;
+
+    private void TrackScreen()
+    {
+        try
+        {
+            if (_getStats is null)
+            {
+                var vtable = Marshal.ReadIntPtr(_swap.NativePointer);
+                _getStats = Marshal.GetDelegateForFunctionPointer<GetFrameStatisticsFn>(Marshal.ReadIntPtr(vtable, 16 * IntPtr.Size));
+            }
+            var hr = _getStats(_swap.NativePointer, out var s);
+            if (hr != 0) { _screenNote = $", on screen: no statistics (0x{hr:X8})"; return; }
+            if (s.PresentCount == _lastStatPresent || s.SyncQpcTime == 0) return;
+            if (_lastStatQpc != 0 && s.PresentCount > _lastStatPresent)
+            {
+                var frames = s.PresentCount - _lastStatPresent;
+                var gap = (s.SyncQpcTime - _lastStatQpc) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / frames;
+                _screenMin = Math.Min(_screenMin, gap); _screenMax = Math.Max(_screenMax, gap);
+                _screenCount++; _screenPresents += (int)frames;
+            }
+            _lastStatPresent = s.PresentCount; _lastStatQpc = s.SyncQpcTime;
+        }
+        catch (Exception ex) { _screenNote = $", on screen: no statistics ({ex.GetType().Name})"; }
     }
 
     // The FPS counter as in Lossless Scaling: frames really counted over the last second (real frames from the
@@ -396,6 +436,7 @@ internal sealed class Presenter : IDisposable
         _lastShow = nowShow;
         if (_o.DrawFps && fps is not null) { var (real, shown) = MeasuredFps(); if (real > 0) _painter.Fps(_rtv, Width, Height, real, shown); }
         var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
+        TrackScreen();
         // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).
         if (result.Code != _lastPresent)
         {

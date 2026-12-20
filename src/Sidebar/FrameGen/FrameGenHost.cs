@@ -401,12 +401,21 @@ internal static class FrameGenHost
                 var now = clock.Elapsed.TotalSeconds;
                 var count = ready ? pipeline.Generated + 1 : 1;
                 var step = interval / count;
-                // A game frame that came late (in a windowed game up to twice the average distance): the clock goes on
-                // from now, but one game frame later, as in Lossless Scaling, so that the next late frames find their
-                // turn still ahead instead of leaving a step out again (half a frame in 1.4.12/13 still left gaps of
-                // 22-33 ms now and then). Costs one game frame of delay.
-                if (showAt < now - step) showAt = now - step + interval;
-                if (showAt > now + interval) showAt = now + interval; // never more than a game frame of delay
+                // Far behind (the first frame, or after a pause): start from now.
+                if (showAt < now - interval) showAt = now - step;
+                if (showAt > now + 2 * interval) showAt = now + interval;
+                // The buffer is held all the time, as in Lossless Scaling: the real frame of this game frame is due two
+                // game frames after it was taken (one to wait for the frame the in-between frames lead to, one as the
+                // buffer: a game frame up to one frame late still finds its turn ahead). The clock moves a tenth of the way
+                // towards that each frame, so single late or early frames do not move it, but it cannot drift away
+                // from the game either (until 1.4.14 the buffer was only built after a late frame and ran empty over
+                // time when the measured average was a little off; the next late frame left a gap: 34.5 ms).
+                var arrival = frame.Time.TotalSeconds - (Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - now);
+                var due = arrival + 2 * interval;
+                var end = showAt + interval;
+                end += 0.1 * (due - end);
+                if (end < now + step) end = now + step;
+                step = (end - showAt) / count;
                 for (var i = 0; i < count; i++)
                 {
                     showAt += step;
