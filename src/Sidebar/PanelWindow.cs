@@ -173,6 +173,7 @@ public sealed class PanelWindow : Window
     {
         if (_open) return;
         _returnFocusTo = Native.GetForegroundWindow();
+        _gameWindow = gameWindow;
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
         var monitor = Native.MonitorFromWindow(anchor, Native.MONITOR_DEFAULTTONEAREST);
@@ -255,8 +256,33 @@ public sealed class PanelWindow : Window
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
         StartSlide();
-        if (returnFocus && _returnFocusTo != IntPtr.Zero && Native.IsWindow(_returnFocusTo))
-            Native.SetForegroundWindow(_returnFocusTo);
+        _focusBack = returnFocus ? FocusTarget() : IntPtr.Zero;
+        if (_focusBack != IntPtr.Zero) GiveFocus(_focusBack);
+    }
+
+    private IntPtr _gameWindow, _focusBack;
+
+    /// <summary>Where the focus goes when the panel closes: the game (if it was there) or the window that had it.</summary>
+    private IntPtr FocusTarget() =>
+        _gameWindow != IntPtr.Zero && Native.IsWindow(_gameWindow) ? _gameWindow
+        : _returnFocusTo != IntPtr.Zero && Native.IsWindow(_returnFocusTo) ? _returnFocusTo : IntPtr.Zero;
+
+    /// <summary>
+    /// Gives the focus back to the game. A plain SetForegroundWindow was not always obeyed: Windows then left the focus
+    /// on the closed (parked) panel, and a full screen game without focus stops drawing (frame generation showed a
+    /// still picture). Attached to the game's input thread, Windows lets it through.
+    /// </summary>
+    private static void GiveFocus(IntPtr target)
+    {
+        var me = Native.GetCurrentThreadId();
+        var other = Native.GetWindowThreadProcessId(target, out _);
+        var attached = other != 0 && other != me && Native.AttachThreadInput(me, other, true);
+        try
+        {
+            Native.BringWindowToTop(target);
+            Native.SetForegroundWindow(target);
+        }
+        finally { if (attached) Native.AttachThreadInput(me, other, false); }
     }
 
     /// <summary>
@@ -291,6 +317,20 @@ public sealed class PanelWindow : Window
                 if (_open) SlideInFinished?.Invoke();
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
                 if (!_open) Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                // The focus must be back on the game now; if Windows left it on Sidebar, once more.
+                if (!_open && _focusBack != IntPtr.Zero && Native.IsWindow(_focusBack))
+                {
+                    Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var frontPid);
+                    if (frontPid == (uint)Environment.ProcessId)
+                    {
+                        GiveFocus(_focusBack);
+                        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out frontPid);
+                        Log.Info(frontPid == (uint)Environment.ProcessId
+                            ? "[panel] Windows keeps the focus on Sidebar after closing: the game does not get it back"
+                            : "[panel] focus given back to the game (second try)");
+                    }
+                    _focusBack = IntPtr.Zero;
+                }
             });
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Panel slide" };
         thread.Start();
