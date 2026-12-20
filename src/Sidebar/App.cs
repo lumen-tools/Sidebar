@@ -141,7 +141,18 @@ public sealed class App : Application
         ApplyCurrent();
 
         // First start (or right after installing): show the setup page.
-        if (!SetupDone || args.Contains("--install")) { _showSetup = true; OpenPanel(); }
+        if (!SetupDone || args.Contains("--install"))
+        {
+            // The setup page comes only once it can list the programs (otherwise "Done" could be pressed before),
+            // and stays until "Done", even when the setup window or another one takes the focus.
+            _showSetup = true;
+            if (_panel is not null) _panel.StayOpen = true;
+            _afterComponents = OpenPanel;
+            PushComponents();
+            var fallback = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            fallback.Tick += (_, _) => { fallback.Stop(); var open = _afterComponents; _afterComponents = null; open?.Invoke(); };
+            fallback.Start();
+        }
         else if (args.Contains("--open")) OpenPanel(); // started from the Start menu
     }
 
@@ -413,6 +424,7 @@ public sealed class App : Application
             case "setupDone":
                 try { System.IO.File.WriteAllText(SetupFlag, DateTime.Now.ToString("O")); } catch { }
                 _showSetup = false;
+                if (_panel is not null) _panel.StayOpen = false;
                 PushState();
                 break;
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
@@ -488,6 +500,7 @@ public sealed class App : Application
     // The component check reads the audio devices, Steam's libraries and the registry: it runs in the background and the
     // panel gets the last result at once (it ran on the panel's thread when it opened, which made opening slow).
     private object? _componentsCache;
+    private Action? _afterComponents; // the first setup opens the panel once the programs are known
     private int _componentsRunning;
 
     private void PushComponents()
@@ -503,7 +516,14 @@ public sealed class App : Application
                     type = "components",
                     items = Components.Check().Select(c => new { id = c.Id, name = c.Name, purpose = c.Purpose, found = c.Found, detail = c.Detail, action = c.Action is not null, actionLabel = c.ActionLabel }).ToArray(),
                 };
-                Dispatcher.BeginInvoke(() => { _componentsCache = fresh; _panel?.Send(fresh); });
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _componentsCache = fresh;
+                    _panel?.Send(fresh);
+                    var open = _afterComponents;
+                    _afterComponents = null;
+                    open?.Invoke();
+                });
             }
             catch (Exception ex) { Log.Error("component check failed", ex); }
             finally { Volatile.Write(ref _componentsRunning, 0); }

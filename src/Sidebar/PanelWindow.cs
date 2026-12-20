@@ -70,7 +70,7 @@ public sealed class PanelWindow : Window
             Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
             if (_excludedFromCapture) SetCaptureExcluded(true);
         };
-        Deactivated += (_, _) => { if (_open && !_slidingIn && !_dialogOpen) Close(returnFocus: false); };
+        Deactivated += (_, _) => { if (_open && !_slidingIn && !_dialogOpen && !StayOpen) Close(returnFocus: false); };
         Closing += (_, e) => { if (!_closingForGood) { e.Cancel = true; Close(returnFocus: true); } };
     }
 
@@ -226,6 +226,9 @@ public sealed class PanelWindow : Window
     /// picture behind the game (Lossless Scaling is not made for anything lying over it), then the panel comes.
     /// </summary>
     public int SlideDelayMs { get; set; }
+
+    /// <summary>The first setup: the panel stays when another window (the setup, a browser) takes the focus.</summary>
+    public bool StayOpen { get; set; }
     private DateTime _openedAt;
     private System.Windows.Threading.DispatcherTimer? _delayTimer;
 

@@ -272,6 +272,11 @@ function setupRows() {
     { heading: "Setup" },
     { kind: "note", text: "Sidebar brings its own engines. RTSS, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
   ];
+  if (components.length === 0) {
+    // The programs are still being checked: no "Done" yet, so it cannot be pressed too early.
+    rows.push({ kind: "note", text: "Checking which programs are installed\u2026" });
+    return rows;
+  }
   for (const c of components) {
     if (c.action) {
       rows.push({ kind: "action", id: "get-" + c.id, label: c.actionLabel + " \u00b7 " + c.name, sub: c.purpose, run: () => send({ type: "openComponent", id: c.id }) });
