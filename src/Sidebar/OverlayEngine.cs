@@ -88,13 +88,28 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
             Directory.CreateDirectory(_dataDir);
             DesktopCloser.Close(DesktopCloser.MangoHud);
             // Through the shell: the embedded LT MangoHud has uiAccess (its numbers above full screen games), which a
-            // direct start refuses.
-            _process = Process.Start(new ProcessStartInfo(_exe, $"--embedded \"{_dataDir}\"")
+            // direct start refuses. If Windows refuses uiAccess (certificate not trusted, not in Program Files), the
+            // same engine without uiAccess runs instead: below full screen games, as before.
+            try
             {
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                WorkingDirectory = Path.GetDirectoryName(_exe)!,
-            });
+                _process = Process.Start(new ProcessStartInfo(_exe, $"--embedded \"{_dataDir}\"")
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetDirectoryName(_exe)!,
+                });
+                Log.Info("[overlay] engine starting with uiAccess");
+            }
+            catch (Exception ex)
+            {
+                var fallback = Path.Combine(Path.GetDirectoryName(_exe)!, "LTMangoHudWindowsNoUiAccess.exe");
+                if (!File.Exists(fallback)) throw;
+                Log.Error("overlay engine: Windows refused uiAccess; it runs without (below full screen games)", ex);
+                _process = Process.Start(new ProcessStartInfo(fallback, $"--embedded \"{_dataDir}\"")
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetDirectoryName(_exe)!,
+                });
+            }
             // Wait until its message window exists (normally well under a second).
             for (var i = 0; i < 50 && FindEngineWindow() == IntPtr.Zero; i++) Thread.Sleep(40);
             Log.Info("[overlay] engine started");
