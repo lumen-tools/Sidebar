@@ -201,7 +201,8 @@ internal static class FrameGenHost
                         // The window in front changed (e.g. Sidebar's panel came or went): the next 3 seconds are
                         // measured in quarter seconds, to see what the screen does then (frames from the game,
                         // gaps, picture size, presenting).
-                        Log.Info($"[frame-gen] front: {(frontPid == gamePid ? "game" : frontPid == sidebarPid ? "Sidebar" : frontPid == ownPid ? "frame generation" : "pid " + frontPid)}");
+                        RealWindowInFront(out var frontInfo);
+                        Log.Info($"[frame-gen] front: {(frontPid == gamePid ? "game" : frontPid == sidebarPid ? "Sidebar" : frontPid == ownPid ? "frame generation" : frontInfo)}");
                         diagFront = frontPid;
                         diagUntil = clock.ElapsedMilliseconds + 3000;
                         diagStart = clock.ElapsedMilliseconds;
@@ -221,7 +222,10 @@ internal static class FrameGenHost
                     // panel (both in the uiAccess band), as in 1.2.12. Nothing is paused or hidden for the panel.
                     var sidebarFront = sidebarPid != 0 && frontPid == sidebarPid;
                     var panelOpen = false;
-                    var gameInFront = frontPid == gamePid || frontPid == ownPid || sidebarFront;
+                    // Only a real window of another program sends the picture behind it: small windows, tool windows
+                    // and pop-ups (a menu, the touch keyboard, Sidebar's WebView2 parts) in front of the game left the
+                    // game without frame generation for a moment each time (1.3.4: "pid 16608" while the panel was open).
+                    var gameInFront = frontPid == gamePid || frontPid == ownPid || sidebarFront || !RealWindowInFront(out _);
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
                     presenter.SetVisible(!panelOpen && (gameInFront || multiDisplay));
                     if (presenter.Hidden != lastHidden)
@@ -340,6 +344,23 @@ internal static class FrameGenHost
     }
 
     /// <summary>Auto mode: the factor that fills the output (for the cursor speed).</summary>
+    /// <summary>Is the window in front a real window of its own (not a pop-up, tool window or a part of WebView2)?</summary>
+    private static bool RealWindowInFront(out string info)
+    {
+        var hwnd = GetForegroundWindow();
+        info = "nothing";
+        if (hwnd == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(hwnd, out var pid);
+        var name = "?";
+        try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; } catch { }
+        GetWindowRect(hwnd, out WinRect r);
+        var tool = (GetWindowLongW(hwnd, -20 /* GWL_EXSTYLE */) & 0x80 /* TOOLWINDOW */) != 0;
+        var w = r.Right - r.Left; var h = r.Bottom - r.Top;
+        info = $"{name} (pid {pid}, {w}x{h}{(tool ? ", tool window" : "")})";
+        return IsWindowVisible(hwnd) && !tool && w >= 640 && h >= 360
+               && !name.Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static float AutoScale(Presenter presenter, (int Width, int Height) source)
     {
         var mon = presenter.Monitor;
@@ -409,4 +430,8 @@ internal static class FrameGenHost
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out WinRect r);
+    [StructLayout(LayoutKind.Sequential)] private struct WinRect { public int Left, Top, Right, Bottom; }
 }

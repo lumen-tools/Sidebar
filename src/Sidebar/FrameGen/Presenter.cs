@@ -188,13 +188,7 @@ internal sealed class Presenter : IDisposable
     }
 
     private int Width => _monitor.Right - _monitor.Left;
-    // One pixel less than the screen: a window that covers the whole screen goes from Windows straight to the display,
-    // and back through the compositor as soon as anything (Sidebar's panel) lies over it. Measured in 1.3.3: frames
-    // from the game, presenting and the window order all stayed steady while the panel came and went, yet the screen
-    // flickered for about a second each time (with G-Sync / FreeSync the refresh changes with that switch). Not
-    // covering the last row, the picture always goes through the compositor and nothing switches. The game's own
-    // bottom row shows there.
-    private int Height => _monitor.Bottom - _monitor.Top - 1;
+    private int Height => _monitor.Bottom - _monitor.Top;
 
     private IntPtr CreateOutputWindow(bool composition)
     {
@@ -277,7 +271,7 @@ internal sealed class Presenter : IDisposable
     public bool Hidden => _hidden;
 
     /// <summary>The output monitor, for "Resize before scaling".</summary>
-    public (int Left, int Top, int Width, int Height) Monitor => (_monitor.Left, _monitor.Top, Width, Height + 1);
+    public (int Left, int Top, int Width, int Height) Monitor => (_monitor.Left, _monitor.Top, Width, Height);
 
     /// <summary>Follows the game to another monitor or resolution.</summary>
     public void Track(IntPtr gameWindow)
@@ -320,18 +314,18 @@ internal sealed class Presenter : IDisposable
             if (_scaler.Method == "integer") f = MathF.Max(1, MathF.Floor(f));
             w = (int)Math.Round(sw * f);
             h = (int)Math.Round(sh * f);
-            (x, y) = ((Width - w) / 2, ((Height + 1) - h) / 2);
+            (x, y) = ((Width - w) / 2, (Height - h) / 2);
         }
         else if (_o.Fit == "stretch" && _scaler.Method != "integer")
-            (x, y, w, h) = (0, 0, Width, (Height + 1)); // Auto, Fullscreen
+            (x, y, w, h) = (0, 0, Width, Height); // Auto, Fullscreen
         else
         {
             // Auto, Aspect ratio: as large as the output allows, black bars around.
-            var scale = Math.Min(Width / (double)sw, (Height + 1) / (double)sh);
+            var scale = Math.Min(Width / (double)sw, Height / (double)sh);
             if (_scaler.Method == "integer") scale = Math.Max(1, Math.Floor(scale));
             w = (int)Math.Round(sw * scale);
             h = (int)Math.Round(sh * scale);
-            (x, y) = ((Width - w) / 2, ((Height + 1) - h) / 2);
+            (x, y) = ((Width - w) / 2, (Height - h) / 2);
         }
 
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
