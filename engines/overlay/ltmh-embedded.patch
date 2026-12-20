@@ -1,16 +1,3 @@
-diff --git a/fork/src/app/app.manifest b/fork/src/app/app.manifest
-index a28359d..d58681a 100644
---- a/fork/src/app/app.manifest
-+++ b/fork/src/app/app.manifest
-@@ -7,7 +7,7 @@
-       processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
-   </dependentAssembly></dependency>
-   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
--    <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
-+    <requestedExecutionLevel level="requireAdministrator" uiAccess="true"/>
-   </requestedPrivileges></security></trustInfo>
-   <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
-     <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
 index febd50e..3ab16fd 100644
 --- a/fork/src/app/lt_app.cpp

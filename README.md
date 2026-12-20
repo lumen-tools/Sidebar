@@ -57,9 +57,9 @@ As in Decky Glass: **Shader › Save states** stores the preset, pixel size, bil
 
 ## Above full screen games
 
-Sidebar's panel and its LT MangoHud overlay use Windows' **UIAccess** band, the layer of the on-screen keyboard: they show above games in full screen too, not only in borderless windows. Windows grants it only to signed programs in Program Files, started through the shell. Every Sidebar build makes its own certificate, signs its programs with it and deletes the private key; the setup adds that certificate to the trusted certificates (replacing an earlier version's) and the uninstall removes it. `SidebarStart.exe` is Sidebar without UIAccess: the scheduled task, the setup and the Start menu start it, and it starts `Sidebar.exe` through the shell - or runs Sidebar itself, below full screen games, if Windows refuses. The log says which (`started (uiAccess: above full screen games)`).
+Sidebar's panel uses Windows' **UIAccess** band, the layer of the on-screen keyboard. Windows grants it only to signed programs in Program Files, started through the shell. Every Sidebar build makes its own certificate, signs its programs with it and deletes the private key; the setup adds that certificate to the trusted certificates (replacing an earlier version's) and the uninstall removes it. `SidebarStart.exe` is Sidebar without UIAccess: the scheduled task, the setup and the Start menu start it, and it starts `Sidebar.exe` through the shell - or runs Sidebar itself, below full screen games, if Windows refuses. The log says which (`started (uiAccess: above full screen games)`).
 
-A game in true exclusive full screen (older DirectX 9/11 games that take over the screen) can still cover it; most games today run through Windows' compositor even in "full screen". The RTSS overlay is drawn inside the game and shows either way.
+Overlay windows (LT MangoHud) cannot show above games that hand their picture straight to the screen while they are in front, such as RDR2 even in borderless: there the panel shows because opening it takes the focus. The RTSS overlay is drawn inside the game and shows either way, so it is the default.
 
 ## Desktop versions
 

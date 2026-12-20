@@ -210,14 +210,6 @@ jobs:
           (Get-Content src\Sidebar\app.manifest -Raw) -replace 'uiAccess="true"', 'uiAccess="false"' | Set-Content out\starter.manifest -Encoding utf8
           & "$($sdk.FullName)\mt.exe" -nologo -manifest out\starter.manifest "-outputresource:out\Sidebar\SidebarStart.exe;#1"
           if ($LASTEXITCODE -ne 0) { throw "mt.exe failed" }
-          # The overlay engine without uiAccess, for PCs where Windows refuses it (Sidebar then starts this one).
-          $ov = "out\Sidebar\engines\overlay"
-          Copy-Item "$ov\LTMangoHudWindows.exe" "$ov\LTMangoHudWindowsNoUiAccess.exe"
-          & "$($sdk.FullName)\mt.exe" -nologo "-inputresource:$ov\LTMangoHudWindows.exe;#1" -out:out\ltmh.manifest
-          if ($LASTEXITCODE -ne 0) { throw "mt.exe could not read the overlay engine's manifest" }
-          (Get-Content out\ltmh.manifest -Raw) -replace 'uiAccess="true"', 'uiAccess="false"' | Set-Content out\ltmh-noui.manifest -Encoding utf8
-          & "$($sdk.FullName)\mt.exe" -nologo -manifest out\ltmh-noui.manifest "-outputresource:$ov\LTMangoHudWindowsNoUiAccess.exe;#1"
-          if ($LASTEXITCODE -ne 0) { throw "mt.exe failed for the overlay engine" }
 
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Sidebar local signing (lumen-tools)" `
             -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072 -NotAfter (Get-Date).AddYears(20)
