@@ -113,13 +113,19 @@ end;
 { Installs a controller driver silently if it is missing and remembers that Sidebar installed it. }
 procedure InstallDriver(Service, Setup, Title: String);
 var
-  Code: Integer;
+  Code, I: Integer;
 begin
   if DriverInstalled(Service) or not FileExists(Setup) then exit;
   WizardForm.StatusLabel.Caption := 'Installing ' + Title + '...';
   if Exec(Setup, '/qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
     if Code = 3010 then RestartNeeded := True;
+    { The setup may finish its work after its own process ended: wait for its entry in the app list (up to 60 s). }
+    for I := 1 to 120 do
+    begin
+      if DriverInstalled(Service) then break;
+      Sleep(500);
+    end;
     if DriverInstalled(Service) then
     begin
       RegWriteDWordValue(HKLM64, SetupKey, Service, 1);
@@ -341,6 +347,8 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  I: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -348,11 +356,14 @@ begin
     InstallDriver('ViGEmBus', ExpandConstant('{tmp}\ViGEmBus-Setup.exe'), 'ViGEmBus (virtual controller)');
     InstallDriver('HidHide', ExpandConstant('{tmp}\HidHide-Setup.exe'), 'HidHide (hides the controller from games)');
     { HidHide's setup puts a shortcut to its configuration app on the desktop: not wanted, removed again. }
+    { (Sidebar also removes it at every start, in case it comes later.) }
     if InstalledBySidebar('HidHide') then
-    begin
-      DelTree(ExpandConstant('{commondesktop}\HidHide*.lnk'), False, True, False);
-      DelTree(ExpandConstant('{userdesktop}\HidHide*.lnk'), False, True, False);
-    end;
+      for I := 1 to 20 do
+      begin
+        DelTree(ExpandConstant('{commondesktop}\HidHide*.lnk'), False, True, False);
+        DelTree(ExpandConstant('{userdesktop}\HidHide*.lnk'), False, True, False);
+        Sleep(500);
+      end;
     InstallBroughtPrograms;
     { Missing programs: Sidebar's setup page lists them after the installation (with links), not the installer. }
   end;
