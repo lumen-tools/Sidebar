@@ -55,7 +55,7 @@ public sealed class PanelSettings
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     public bool Shader { get; set; }
-    public string ShaderScope { get; set; } = "game";     // game (only the game window), global (the whole screen, Windows too)
+    public string ShaderScope { get; set; } = "global";   // global (the whole screen, Windows too, as in WinGlass), game (only the game window)
     public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
     public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
