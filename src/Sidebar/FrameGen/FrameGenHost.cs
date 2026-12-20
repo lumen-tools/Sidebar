@@ -225,7 +225,7 @@ internal static class FrameGenHost
                     // Only a real window of another program sends the picture behind it: small windows, tool windows
                     // and pop-ups (a menu, the touch keyboard, Sidebar's WebView2 parts) in front of the game left the
                     // game without frame generation for a moment each time (1.3.4: "pid 16608" while the panel was open).
-                    var gameInFront = frontPid == gamePid || frontPid == ownPid || sidebarFront || !RealWindowInFront(out _);
+                    var gameInFront = frontPid == gamePid || frontPid == ownPid || sidebarFront || !RealWindowInFront(out var _frontNote);
                     // Multi display mode off: like Lossless Scaling, the output goes away while another window is in front.
                     presenter.SetVisible(!panelOpen && (gameInFront || multiDisplay));
                     if (presenter.Hidden != lastHidden)
