@@ -220,6 +220,8 @@ internal sealed class LsController : IDisposable
         }
         if (generation != _generation || !_ours || _stopping || game == IntPtr.Zero || !IsWindow(game)) return;
         if (!ReadHotkey(out var key, out var modifiers)) { Log.Info("[lossless] no picture and no scale hotkey found in its settings"); return; }
+        // Never while the panel is out: bringing the game to the front would push the panel away.
+        if (PanelIsOpen) return;
         SetForegroundWindow(game);
         Thread.Sleep(150);
         PressHotkey(key, modifiers);
@@ -285,13 +287,16 @@ internal sealed class LsController : IDisposable
         static INPUT Key(ushort vk, bool up) => new() { type = 1 /* KEYBOARD */, ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u /* KEYUP */ : 0 } };
     }
 
-    private static void GiveFocusBack(IntPtr game)
+    private bool PanelIsOpen { get { lock (_gate) return _panelOpen; } }
+
+    private void GiveFocusBack(IntPtr game)
     {
         if (game == IntPtr.Zero) return;
         var until = DateTime.UtcNow.AddSeconds(4);
         while (DateTime.UtcNow < until)
         {
             Thread.Sleep(100);
+            if (PanelIsOpen) return; // the panel has the focus now: leave it there
             var front = GetForegroundWindow();
             GetWindowThreadProcessId(front, out var pid);
             string? name = null;

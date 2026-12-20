@@ -24,6 +24,7 @@ internal static class Launcher
     /// <summary>Runs in place of the app when Sidebar was started without elevation.</summary>
     public static int Run(string[] args)
     {
+        if (args.Contains("--autostart")) return StartTask() ? 0 : 1; // Windows start: never opens the panel
         if (Signal(OpenEventName)) return 0; // already running: open its panel
 
         if (StartTask())

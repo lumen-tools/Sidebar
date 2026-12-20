@@ -70,7 +70,8 @@ public sealed class App : Application
         _single = new Mutex(true, MutexName, out var first);
         if (!first)
         {
-            Launcher.Signal(OpenEventName);
+            // Only a start by the user opens the panel; the autostart task finding Sidebar already running does not.
+            if (!args.Contains("--autostart")) Launcher.Signal(OpenEventName);
             Shutdown();
             return;
         }
