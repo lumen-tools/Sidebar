@@ -100,6 +100,13 @@ begin
   end;
 end;
 
+function InstalledBySidebar(Service: String): Boolean;
+var
+  Flag: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM64, SetupKey, Service, Flag) and (Flag = 1);
+end;
+
 function NeedRestart(): Boolean;
 begin
   Result := RestartNeeded;
@@ -312,6 +319,12 @@ begin
     SetSigningCertificate(True);
     InstallDriver('ViGEmBus', ExpandConstant('{tmp}\ViGEmBus-Setup.exe'), 'ViGEmBus (virtual controller)');
     InstallDriver('HidHide', ExpandConstant('{tmp}\HidHide-Setup.exe'), 'HidHide (hides the controller from games)');
+    { HidHide's setup puts a shortcut to its configuration app on the desktop: not wanted, removed again. }
+    if InstalledBySidebar('HidHide') then
+    begin
+      DelTree(ExpandConstant('{commondesktop}\HidHide*.lnk'), False, True, False);
+      DelTree(ExpandConstant('{userdesktop}\HidHide*.lnk'), False, True, False);
+    end;
     InstallBroughtPrograms;
     { Missing programs: Sidebar's setup page lists them after the installation (with links), not the installer. }
   end;
@@ -388,12 +401,6 @@ begin
     RunCommand(Command + ' /qn /norestart');
 end;
 
-function InstalledBySidebar(Service: String): Boolean;
-var
-  Flag: Cardinal;
-begin
-  Result := RegQueryDWordValue(HKLM64, SetupKey, Service, Flag) and (Flag = 1);
-end;
 
 var
   RemovedHidHide, RemovedViGEmBus: Boolean;
