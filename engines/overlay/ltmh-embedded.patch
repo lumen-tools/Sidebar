@@ -382,7 +382,7 @@ index febd50e..3ab16fd 100644
      tray_add();
  
 diff --git a/fork/src/app/lt_etw.cpp b/fork/src/app/lt_etw.cpp
-index fcc7d0e..8bc2541 100644
+index fcc7d0e..b7241c7 100644
 --- a/fork/src/app/lt_etw.cpp
 +++ b/fork/src/app/lt_etw.cpp
 @@ -21,6 +21,8 @@
@@ -394,6 +394,28 @@ index fcc7d0e..8bc2541 100644
  namespace {
  struct chain_t {
      uint64_t last_screen = 0;           // QPC of the last frame shown on screen
+@@ -157,8 +159,10 @@ start_result start()
+     });
+ 
+     // ETW delivers real-time events in batches (about once per second), which
+-    // makes the frame-time graph jump. Flush every few ms and hand the
+-    // finished presents over right away.
++    // makes the frame-time graph jump. Flush often and hand the finished
++    // presents over right away - but not too often: every flush hands over one
++    // buffer per CPU core, and with thousands of them per second Windows runs
++    // out of buffers and drops events ("ETW: events lost", wrong frame rates).
+     g_pump_thread = std::thread([] {
+         lt_reserve_crash_stack();
+         while (g_running) {
+@@ -171,7 +175,7 @@ start_result start()
+                 ControlTraceW(s, nullptr, p, EVENT_TRACE_CONTROL_FLUSH);
+             }
+             pump();
+-            Sleep(8);
++            Sleep(20);
+         }
+     });
+     return start_result::ok;
 diff --git a/fork/src/app/lt_etw.h b/fork/src/app/lt_etw.h
 index 0ba27a6..72f0620 100644
 --- a/fork/src/app/lt_etw.h
@@ -409,3 +431,19 @@ index 0ba27a6..72f0620 100644
  start_result start();
  void stop();
  
+diff --git a/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp b/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp
+index 374ff9e..72ce11e 100644
+--- a/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp
++++ b/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp
+@@ -495,9 +495,9 @@ ULONG PMTraceSession::Start(
+         sessionProps.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+         sessionProps.LogFileMode = EVENT_TRACE_REAL_TIME_MODE;      // We have a realtime consumer, not writing to a log file
+         sessionProps.LoggerNameOffset = offsetof(TraceProperties, mSessionName);  // Location of session name; will be written by StartTrace()
+-        sessionProps.BufferSize = 64;                                // Buffer size in KB
++        sessionProps.BufferSize = 16;                                // Buffer size in KB (LT MangoHud: small, it flushes often)
+         sessionProps.MinimumBuffers = 256;                           // Minimum number of buffers allocated for the session's buffer pool
+-        sessionProps.MaximumBuffers = 1024;                             // Maximum number of buffers (0 = no limit)
++        sessionProps.MaximumBuffers = 4096;                             // Maximum number of buffers (0 = no limit)
+ 
+         auto status = StartTraceW(&mSessionHandle, sessionName, &sessionProps);
+         if (status != ERROR_SUCCESS) {
