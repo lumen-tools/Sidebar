@@ -77,9 +77,37 @@ const
 var
   RestartNeeded: Boolean;
 
-function DriverInstalled(Service: String): Boolean;
+{ Finds an installed program by its exact display name; returns its uninstall key. }
+function FindProductKey(RootKey: Integer; Name: String; var Key: String): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  DisplayName: String;
 begin
-  Result := RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + Service);
+  Result := False;
+  if not RegGetSubkeyNames(RootKey, UninstallKey, Names) then exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryStringValue(RootKey, UninstallKey + '\' + Names[I], 'DisplayName', DisplayName) then
+      if Pos(Lowercase(Name), Lowercase(DisplayName)) = 1 then
+      begin
+        Key := Names[I];
+        Result := True;
+        exit;
+      end;
+end;
+
+function DriverName(Service: String): String;
+begin
+  if Service = 'ViGEmBus' then Result := 'ViGEm Bus Driver' else Result := Service;
+end;
+
+{ Installed = its entry in Windows' app list. The driver's service key alone is not enough: after an uninstall it stays
+  until the next restart (1.5.1 took such a leftover for an installation and skipped HidHide). }
+function DriverInstalled(Service: String): Boolean;
+var
+  Key: String;
+begin
+  Result := FindProductKey(HKLM64, DriverName(Service), Key) or FindProductKey(HKLM32, DriverName(Service), Key);
 end;
 
 { Installs a controller driver silently if it is missing and remembers that Sidebar installed it. }
@@ -333,25 +361,6 @@ end;
 function Ask(Text: String): Boolean;
 begin
   Result := MsgBox(Text, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-end;
-
-{ Finds an installed program by its exact display name; returns its uninstall key. }
-function FindProductKey(RootKey: Integer; Name: String; var Key: String): Boolean;
-var
-  Names: TArrayOfString;
-  I: Integer;
-  DisplayName: String;
-begin
-  Result := False;
-  if not RegGetSubkeyNames(RootKey, UninstallKey, Names) then exit;
-  for I := 0 to GetArrayLength(Names) - 1 do
-    if RegQueryStringValue(RootKey, UninstallKey + '\' + Names[I], 'DisplayName', DisplayName) then
-      if Pos(Lowercase(Name), Lowercase(DisplayName)) = 1 then
-      begin
-        Key := Names[I];
-        Result := True;
-        exit;
-      end;
 end;
 
 { Runs a command line (quoted or not) hidden and waits. }

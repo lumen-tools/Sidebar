@@ -50,8 +50,9 @@ internal sealed class ControllerBridge : IDisposable
     /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
     public static void Restore() => ShowAgainAfterCrash();
 
-    public static bool HidHideInstalled() => ServiceExists("HidHide");
-    public static bool ViGEmBusInstalled() => ServiceExists("ViGEmBus");
+    // Installed = in Windows' app list (a driver's service key stays after an uninstall until the next restart).
+    public static bool HidHideInstalled() => AppListed("HidHide");
+    public static bool ViGEmBusInstalled() => AppListed("ViGEm Bus Driver");
 
     public ControllerBridge()
     {
@@ -71,7 +72,13 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             _hidHide = new HidHideControlService();
-            if (!_hidHide.IsInstalled) { Status = "HidHide is not working"; _hidHide = null; return; }
+            if (!_hidHide.IsInstalled)
+            {
+                Status = "HidHide is not working (restart Windows)";
+                Log.Info("[controller] HidHide is installed but its driver does not answer (a restart is pending)");
+                _hidHide = null;
+                return;
+            }
             // Sidebar may look through the cloak (both of its exe names).
             foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
@@ -295,10 +302,20 @@ internal sealed class ControllerBridge : IDisposable
 
     private static void Try(Action a) { try { a(); } catch (Exception ex) { Log.Error("[controller] HidHide entry", ex); } }
 
-    private static bool ServiceExists(string name)
+    private static bool AppListed(string name)
     {
-        using var k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}");
-        return k is not null;
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var apps = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+            if (apps is null) continue;
+            foreach (var sub in apps.GetSubKeyNames())
+            {
+                using var k = apps.OpenSubKey(sub);
+                if (k?.GetValue("DisplayName") is string d && d.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        return false;
     }
 
     [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
