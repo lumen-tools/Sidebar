@@ -106,7 +106,17 @@ internal static class FrameGenHost
                 s.Closed += () => closed = true;
                 return s;
             }
-            var source = OpenSource();
+            // A window that has only just been made (a game rebuilding its window) can have no size yet: Windows then
+            // refuses to capture it ("wrong parameter"). Tried again for up to two seconds before giving up.
+            IFrameSource source;
+            for (var attempt = 1; ; attempt++)
+            {
+                try { source = OpenSource(); break; }
+                catch (ArgumentException) when (attempt < 10 && IsWindow(window))
+                {
+                    Thread.Sleep(200);
+                }
+            }
 
             var scale = scaled ? (options.ScaleMode == "custom" ? options.Factor : AutoScale(presenter, source.Size)) : 1f;
             using var cursor = new CursorControl(B("clip"), B("cursorspeed"), B("hidecursor"), scale);

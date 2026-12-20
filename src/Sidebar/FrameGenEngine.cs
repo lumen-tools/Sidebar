@@ -74,7 +74,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
                 $"cropl={settings.CropLeft}", $"cropt={settings.CropTop}", $"cropr={settings.CropRight}", $"cropb={settings.CropBottom}",
                 $"smode={settings.ScaleMode}",
                 $"factor={settings.ScaleFactor}",
-                $"resize={B(settings.ScaleResize)}",
+                $"resize={B(settings.ScaleResize && !_noResize.Contains(game.Exe))}",
                 $"hdr={B(settings.FgHdr)}",
                 $"gsync={B(settings.FgGsync)}",
                 $"drawfps={B(settings.FgDrawFps)}",
@@ -86,6 +86,22 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             ];
         }
         var want = args is null ? null : string.Join(" ", args);
+        // Some games build a new window when Sidebar resizes theirs (RDR2: a new window every half second, each
+        // one resized again, the engine restarted again and again - the picture twitched and froze, the game
+        // crashed). After two new windows within 6 seconds, Sidebar leaves the size of that game's window alone.
+        if (want is not null && game is not null && settings.ScaleResize && _running is not null && _process is { HasExited: false }
+            && Difference(_running, want) is var diff && diff.StartsWith("changed window=") && diff.Split(' ').Length == 2)
+        {
+            var now = DateTime.UtcNow;
+            _windowSwaps.RemoveAll(t => now - t > TimeSpan.FromSeconds(6));
+            _windowSwaps.Add(now);
+            if (_windowSwaps.Count >= 2 && _noResize.Add(game.Exe))
+            {
+                Log.Info($"[frame-gen] {game.Exe} builds a new window each time it is resized: Sidebar leaves its size alone from now on");
+                Apply(game, settings);
+                return;
+            }
+        }
         if (want is not null && want == _running && _process is { HasExited: false }) return;
         if (want is null && _running is null) return;
 
@@ -145,7 +161,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
                 };
             }
             _running = want;
-            Status = "";
+            Status = settings.ScaleResize && _noResize.Contains(game!.Exe) ? $"{game.Name} rebuilds its window when resized: use the game's own borderless mode" : "";
             Log.Info($"[frame-gen] {game!.Exe}: {string.Join(" ", args!.Skip(1).Where(x => !x.StartsWith("dll=")))}");
         }
         catch (Exception ex)
@@ -158,6 +174,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
     private static string B(bool v) => v ? "1" : "0";
 
     private string? _lsDir;
+    private readonly List<DateTime> _windowSwaps = new();
+    private readonly HashSet<string> _noResize = new(StringComparer.OrdinalIgnoreCase);
     private EventWaitHandle? _stop; // set to end an engine started with uiAccess (it has no standard input from Sidebar)
     private int _starts;
 
