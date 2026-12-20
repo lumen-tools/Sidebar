@@ -4,7 +4,7 @@ namespace Sidebar;
 
 /// <summary>
 /// The GPUs for "Preferred GPU", named by their role so that the same choice works on every PC: "Dedicated GPU" and
-/// "Integrated GPU" (with the model in brackets); a second dedicated GPU is "Dedicated GPU 2". Lossless Scaling keeps
+/// "Integrated GPU" (no model names); a second dedicated GPU is "Dedicated GPU 2". Lossless Scaling keeps
 /// the choice as a number (PreferredGpuId): 0 = automatic, then 1, 2 … in the order Windows lists the GPUs from the
 /// most powerful down (checked on a laptop: 1 = RTX 5070 Ti, 2 = the integrated Intel GPU).
 /// </summary>
@@ -49,13 +49,13 @@ internal static class GpuList
             {
                 n++;
                 value = n == 1 ? "integrated" : $"integrated{n}";
-                label = (integrated > 1 ? $"Integrated GPU {n}" : "Integrated GPU") + $" ({name})";
+                label = integrated > 1 ? $"Integrated GPU {n}" : "Integrated GPU";
             }
             else
             {
                 d++;
                 value = d == 1 ? "dedicated" : $"dedicated{d}";
-                label = (dedicated > 1 ? $"Dedicated GPU {d}" : "Dedicated GPU") + $" ({name})";
+                label = dedicated > 1 ? $"Dedicated GPU {d}" : "Dedicated GPU";
             }
             list.Add(new Gpu(value, label, name, i + 1, isIntegrated));
         }
