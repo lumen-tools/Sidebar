@@ -70,7 +70,25 @@ public sealed class PanelWindow : Window
             Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
             if (_excludedFromCapture) SetCaptureExcluded(true);
         };
-        Deactivated += (_, _) => { if (_open && !_slidingIn && !_dialogOpen && !StayOpen) Close(returnFocus: false); };
+        Deactivated += (_, _) =>
+        {
+            if (!_open || _slidingIn || _dialogOpen || StayOpen) return;
+            // Decided a moment later, once Windows has set the new foreground window.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+            {
+                if (!_open || IsActive) return;
+                var helper = HelperInFront();
+                if (helper is not null)
+                {
+                    // One of Sidebar's own helpers (HWiNFO, RTSS, Lossless Scaling, an engine) starting up took the
+                    // focus: that is not the user leaving the panel.
+                    Log.Info($"[panel] focus taken by {helper} (Sidebar's own): panel stays");
+                    TakeFocus();
+                    return;
+                }
+                Close(returnFocus: false);
+            });
+        };
         Closing += (_, e) => { if (!_closingForGood) { e.Cancel = true; Close(returnFocus: true); } };
     }
 
@@ -256,6 +274,30 @@ public sealed class PanelWindow : Window
     /// (strictly so in Xbox mode), so the panel joins the input of the window in front for a moment.
     /// The controller and the mouse work either way: Sidebar reads the controller itself.
     /// </summary>
+    private static readonly string[] Helpers =
+        { "HWiNFO64", "HWiNFO32", "RTSS", "EncoderServer", "EncoderServer64", "RTSSHooksLoader", "RTSSHooksLoader64", "LosslessScaling", "LTMangoHudWindows", "WinGlass" };
+
+    /// <summary>The process of the window in front if it is one Sidebar runs itself (or nothing is in front).</summary>
+    private static string? HelperInFront()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front == IntPtr.Zero) return "no window";
+        Native.GetWindowThreadProcessId(front, out var pid);
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            if (p.Id == Environment.ProcessId) return null;
+            if (Helpers.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase)) return p.ProcessName;
+            string? path = null;
+            try { path = p.MainModule?.FileName; } catch { }
+            if (path is not null && (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) ||
+                                     path.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase)))
+                return p.ProcessName;
+        }
+        catch { }
+        return null;
+    }
+
     private void TakeFocus()
     {
         Activate();
