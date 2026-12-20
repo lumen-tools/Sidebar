@@ -167,6 +167,7 @@ internal static class FrameGenHost
             LsfgPipeline? pipeline = null;
             Img? plain = null; // the captured frame, without frame generation
             TimeSpan? lastTime = null;
+            var showAt = 0.0; // when the last frame was shown (seconds on the clock)
             double interval = 1.0 / 60; // seconds between real frames, smoothed
             double fractionCarry = 0;
             var clock = Stopwatch.StartNew();
@@ -335,15 +336,12 @@ internal static class FrameGenHost
                 diagLastFrame = clock.ElapsedMilliseconds;
                 var (w, h) = source.Size;
 
-                var frameDt = interval; // this frame's own distance to the last one
                 if (lastTime is { } lt)
                 {
+                    // The game's average frame distance, slowly: single frames come 12 to 50 ms apart in a windowed
+                    // game at a steady 40 fps, and the output must not follow that.
                     var dt = (frame.Time - lt).TotalSeconds;
-                    if (dt > 0.002 && dt < 0.25)
-                    {
-                        interval = 0.8 * interval + 0.2 * dt;
-                        frameDt = dt;
-                    }
+                    if (dt > 0.002 && dt < 0.25) interval = 0.95 * interval + 0.05 * dt;
                 }
                 lastTime = frame.Time;
                 presenter.CountRealFrame(frame.Time);
@@ -394,22 +392,23 @@ internal static class FrameGenHost
                 var ready = pipeline.Process();
                 var fps = (1 / interval, (1 / interval) * (pipeline.Generated + 1));
 
-                var start = clock.Elapsed.TotalSeconds;
-                if (ready)
+                // Shown on a steady clock, as Lossless Scaling does: every frame (generated or real) one step after
+                // the one before, step = the game's average frame distance / frames per real frame. Until 1.4.9 the
+                // frames went out as soon as a game frame came in, and in a windowed game they come unevenly
+                // (RDR2 at 40 fps: 12 to 50 ms apart), so the shown frames were 0.4 to 41 ms apart instead of a
+                // steady 12.5 - the picture twitched. The clock only follows the game slowly: it catches up when it
+                // falls more than a step behind; a game frame that comes early waits for its turn (the capture holds one more).
+                var now = clock.Elapsed.TotalSeconds;
+                var count = ready ? pipeline.Generated + 1 : 1;
+                var step = interval / count;
+                if (showAt < now - step) showAt = now - step;
+                if (showAt > now) showAt = now;
+                for (var i = 0; i < count; i++)
                 {
-                    // The frames in between are spaced over this frame's own distance to the last one, not over the
-                    // average: in a windowed game the frames come unevenly (RDR2: 17, 33, 50 ms at 40 fps on
-                    // average), and evenly spaced in-between frames sat at the wrong moment - the picture twitched
-                    // as soon as the camera moved.
-                    var step = Math.Clamp(frameDt, interval * 0.4, interval * 2.5) / (pipeline.Generated + 1);
-                    for (var i = 0; i < pipeline.Generated; i++)
-                    {
-                        WaitUntil(clock, start + i * step);
-                        presenter.Show(pipeline.Outputs[i].Srv, w, h, window, capture, fps);
-                    }
-                    WaitUntil(clock, start + pipeline.Generated * step);
+                    showAt += step;
+                    WaitUntil(clock, showAt);
+                    presenter.Show(i < count - 1 ? pipeline.Outputs[i].Srv : newest.Srv, w, h, window, capture, fps);
                 }
-                presenter.Show(newest.Srv, w, h, window, capture, fps);
 
                 if (clock.ElapsedMilliseconds - lastLog > 10000)
                 {
