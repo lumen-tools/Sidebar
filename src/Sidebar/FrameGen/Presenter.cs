@@ -83,9 +83,13 @@ internal sealed class Presenter : IDisposable
         var real = _realFrames - first.Real;
         if (_intervals.Count >= 3 && real > 0)
         {
+            // Typical distance: the mean of the distances near the median. The game's frame times are in steps of the
+            // screen's refresh (40 fps on 144 Hz: 21 and 28 ms in turn), so the median alone could show 48 instead of
+            // 40; frames left out (twice the distance) or handed over twice (almost none) are not counted.
             var sorted = _intervals.Select(i => i.Seconds).OrderBy(x => x).ToArray();
             var median = sorted[sorted.Length / 2];
-            var fps = 1 / median;
+            var near = sorted.Where(x => x > median * 0.55 && x < median * 1.6).ToArray();
+            var fps = 1 / (near.Length > 0 ? near.Average() : median);
             var perReal = Math.Round((double)(_shownFrames - first.Shown) / real * 20) / 20; // frames shown per real frame
             _fpsNow = (Math.Round(fps), Math.Round(fps * perReal));
         }

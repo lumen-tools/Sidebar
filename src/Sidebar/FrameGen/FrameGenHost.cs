@@ -83,8 +83,8 @@ internal static class FrameGenHost
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
             // Without scaling ("Off") the window is made as large as the screen: borderless, as in Lossless Scaling.
-            // While Sidebar's panel is out, nothing is scaled or generated: the window keeps (or gets back) its own
-            // size and is resized only once the panel has gone.
+            // While Sidebar's panel is out, nothing is scaled or generated; the window is resized only once the panel
+            // has gone (not back and forth with every opening: games may build a new window on each resize).
             var scaled = options.Scaling != "none";
             var wantResize = options.ScaleMode == "custom" && B("resize");
             void Resize()
@@ -93,15 +93,11 @@ internal static class FrameGenHost
                 var mon = presenter.Monitor;
                 var factor = scaled ? options.Factor : 1f;
                 var (rw, rh) = ((int)Math.Round(mon.Width / factor), (int)Math.Round(mon.Height / factor));
-                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh, borderless: !scaled);
-                Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (borderless, no scaling)")}");
-            }
-            void UndoResize()
-            {
-                if (resized is not { } r) return;
-                if (IsWindow(window)) WindowGeometry.Restore(window, r);
-                resized = null;
-                Log.Info("[frame-gen] game window back to its own size while the panel is out");
+                // The window keeps its frame and style: only its inside is placed on the screen (the frame lies off
+                // the screen, behind the picture anyway). Taking the frame away made RDR2 build a new window, with
+                // its frame again, each time - the picture was too tall or had bars, then Sidebar gave up resizing.
+                resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh, borderless: false);
+                Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (no scaling)")}");
             }
             if (!presenter.PanelOut()) Resize();
 
@@ -273,7 +269,6 @@ internal static class FrameGenHost
                         {
                             panelPause = true;
                             presenter.SetVisible(false);
-                            UndoResize();
                             Log.Info("[frame-gen] paused: Sidebar's panel is out");
                         }
                     }

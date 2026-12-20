@@ -95,7 +95,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
             var now = DateTime.UtcNow;
             _windowSwaps.RemoveAll(t => now - t > TimeSpan.FromSeconds(6));
             _windowSwaps.Add(now);
-            if (_windowSwaps.Count >= 2 && _noResize.Add(game.Exe))
+            if (_windowSwaps.Count >= 3 && _noResize.Add(game.Exe))
             {
                 Log.Info($"[frame-gen] {game.Exe} builds a new window each time it is resized: Sidebar leaves its size alone from now on");
                 Apply(game, settings);
