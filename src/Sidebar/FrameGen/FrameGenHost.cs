@@ -419,7 +419,10 @@ internal static class FrameGenHost
                 for (var i = 0; i < count; i++)
                 {
                     showAt += step;
-                    WaitUntil(clock, showAt);
+                    // Handed over half a refresh before the screen blank nearest to its time, so it is shown at exactly that
+                    // blank (handed over by the clock alone, frames landed one blank early or late).
+                    var qpcOffset = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - clock.Elapsed.TotalSeconds;
+                    WaitUntil(clock, presenter.HandOverFor(showAt + qpcOffset) - qpcOffset);
                     presenter.Show(i < count - 1 ? pipeline.Outputs[i].Srv : newest.Srv, w, h, window, capture, fps);
                 }
 

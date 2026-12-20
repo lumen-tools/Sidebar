@@ -221,6 +221,7 @@ internal sealed class Presenter : IDisposable
                 Flags = _tearing ? SwapChainFlags.AllowTearing : SwapChainFlags.None,
             });
             factory.MakeWindowAssociation(_hwnd, WindowAssociationFlags.IgnoreAll);
+            StartVBlankClock();
             Description = $"window swapchain, sync {options.Sync}{(options.Gsync ? " + G-Sync" : "")}, tearing {(_tearing ? "allowed" : "off")}, max latency {options.MaxLatency}";
         }
         catch (Exception ex)
@@ -506,8 +507,68 @@ internal sealed class Presenter : IDisposable
         return r;
     }
 
+    // The screen's vertical blanks, measured (IDXGIOutput::WaitForVBlank on the swapchain's screen), so each frame can
+    // be handed over half a refresh before the blank it is meant for. PresentMon showed on 20.12.2026 that frames
+    // handed over a steady 8.3 ms apart reached a 240 Hz screen 4, 8 or 12 ms apart (1, 2 or 3 blanks, only half of
+    // them at the right one): the hand-over moment fell near a blank and slipped to either side of it.
+    private long _vblankQpc;      // the last blank, Stopwatch ticks
+    private double _vblankPeriod; // seconds, 0 = not known yet
+    private volatile bool _vblankStop;
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetContainingOutputFn(IntPtr self, out IntPtr output);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int WaitForVBlankFn(IntPtr self);
+
+    private void StartVBlankClock()
+    {
+        if (_tearing || _hwnd == IntPtr.Zero) return; // tearing / G-Sync: no blank to meet
+        new Thread(() =>
+        {
+            IntPtr output = IntPtr.Zero;
+            try
+            {
+                var vt = Marshal.ReadIntPtr(_swap.NativePointer);
+                var getOutput = Marshal.GetDelegateForFunctionPointer<GetContainingOutputFn>(Marshal.ReadIntPtr(vt, 15 * IntPtr.Size));
+                if (getOutput(_swap.NativePointer, out output) != 0 || output == IntPtr.Zero) return;
+                var wait = Marshal.GetDelegateForFunctionPointer<WaitForVBlankFn>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(output), 10 * IntPtr.Size));
+                long last = 0;
+                while (!_vblankStop)
+                {
+                    if (wait(output) != 0) { Thread.Sleep(100); last = 0; continue; }
+                    var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (last != 0)
+                    {
+                        var p = (now - last) / (double)System.Diagnostics.Stopwatch.Frequency;
+                        // a blank left out (busy thread) shows as twice the period: count it as two
+                        var n = Math.Max(1, Math.Round(p / (_vblankPeriod > 0 ? _vblankPeriod : p)));
+                        p /= n;
+                        if (p > 0.002 && p < 0.05) _vblankPeriod = _vblankPeriod > 0 ? 0.98 * _vblankPeriod + 0.02 * p : p;
+                    }
+                    Interlocked.Exchange(ref _vblankQpc, now);
+                    last = now;
+                }
+            }
+            catch (Exception ex) { Log.Info($"[frame-gen] screen blanks not measurable ({ex.GetType().Name}): frames handed over by the clock only"); }
+            finally { if (output != IntPtr.Zero) Marshal.Release(output); }
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "vblank" }.Start();
+    }
+
+    /// <summary>
+    /// When to hand a frame over so that it is shown at the screen blank nearest to the wanted time: half a refresh
+    /// before that blank (seconds on the same Stopwatch time base as Stopwatch.GetTimestamp). Returns the wanted
+    /// time itself while the blanks are not known.
+    /// </summary>
+    public double HandOverFor(double wantedQpcSeconds)
+    {
+        var period = _vblankPeriod;
+        var last = Interlocked.Read(ref _vblankQpc);
+        if (period <= 0 || last == 0) return wantedQpcSeconds;
+        var lastSec = last / (double)System.Diagnostics.Stopwatch.Frequency;
+        var blank = lastSec + Math.Round((wantedQpcSeconds - lastSec) / period) * period;
+        return blank - period * 0.5;
+    }
+
     public void Dispose()
     {
+        _vblankStop = true;
         _painter.Dispose();
         _scaler.Dispose();
         _rtv.Dispose();
