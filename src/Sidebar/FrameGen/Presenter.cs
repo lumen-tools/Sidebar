@@ -39,6 +39,7 @@ internal sealed class Presenter : IDisposable
     private readonly WndProc _proc; // kept alive for the window's lifetime
     private IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
+    private int _lastPresent = int.MinValue;
 
     /// <summary>For the log: is the picture window shown, and does it lie above the game window?</summary>
     public string Placement(IntPtr game)
@@ -319,7 +320,13 @@ internal sealed class Presenter : IDisposable
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
         if (_o.DrawFps && fps is { } f2) _painter.Fps(_rtv, Width, Height, f2.Real, f2.Shown);
-        _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
+        var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
+        // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).
+        if (result.Code != _lastPresent)
+        {
+            _lastPresent = result.Code;
+            Log.Info($"[frame-gen] present: 0x{result.Code:X8}{(result.Code == 0 ? " (ok)" : result.Code == 0x087A0001 ? " (occluded: Windows does not show the picture)" : "")}");
+        }
     }
 
     public Painter Painter => _painter;

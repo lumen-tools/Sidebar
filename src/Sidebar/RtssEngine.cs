@@ -549,6 +549,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
             RemoveGameProfiles(); // a game profile would hide the global limit from that game
+            ExcludeOwnProcesses();
             _globalLimit = null;
             _osdOn = null;
             PrepareOverlayConfig();
@@ -598,6 +599,34 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _process = null;
         // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
+    }
+
+    /// <summary>
+    /// RTSS stays out of Sidebar's own processes: profiles of their own (copies of the global one, as RTSS makes them)
+    /// with hooking, limit and OSD off, written before RTSS starts. The limit lives in the global profile, so RTSS
+    /// hooked the frame generation window too and held the generated frames at the game's limit. "EnableHooking"
+    /// cannot be set through RTSS's profile functions, so the files are written directly.
+    /// </summary>
+    private void ExcludeOwnProcesses()
+    {
+        try
+        {
+            var dir = Path.Combine(_copyDir, "Profiles");
+            var global = Path.Combine(dir, "Global");
+            if (!File.Exists(global)) global = Path.Combine(_copyDir, "ProfileTemplates", "Global");
+            if (!File.Exists(global)) { Log.Error("[fps-limit] RTSS has no global profile to copy for Sidebar's own processes"); return; }
+            Directory.CreateDirectory(dir);
+            foreach (var exe in new[] { "Sidebar.exe", "SidebarStart.exe" })
+            {
+                var file = Path.Combine(dir, exe + ".cfg");
+                File.Copy(global, file, overwrite: true);
+                Ini.Write(file, "Hooking", "EnableHooking", "0");
+                Ini.Write(file, "OSD", "EnableOSD", "0");
+                Ini.Write(file, "Framerate", "Limit", "0");
+            }
+            Log.Info("[fps-limit] RTSS stays out of Sidebar and its frame generation window (own profiles: no hooks, no limit, no OSD)");
+        }
+        catch (Exception ex) { Log.Error("[fps-limit] RTSS profiles for Sidebar's own processes could not be written", ex); }
     }
 
     /// <summary>Removes per-game profiles of Sidebar's RTSS (earlier versions made them); only Global stays.</summary>
@@ -650,13 +679,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // RTSS stays out of Sidebar's own processes. The limit lives in the global profile, so RTSS hooked the
             // frame generation window too and held it at the game's limit (40 fps game, 40 fps shown: frame
             // generation without any effect). Lossless Scaling's own window is not limited either.
-            foreach (var exe in new[] { "SidebarStart.exe", "Sidebar.exe" })
-            {
-                _hooks.SetApp(exe, "EnableHooking", 0);
-                _hooks.SetApp(exe, "FramerateLimit", 0);
-                _hooks.SetApp(exe, "EnableOSD", 0);
-            }
-            Log.Info("[fps-limit] RTSS stays out of Sidebar and its frame generation window (no limit, no hooks)");
+
             if (detection is null or < 1)
             {
                 _hooks.SetGlobal("AppDetectionLevel", 1);
