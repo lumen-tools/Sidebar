@@ -77,6 +77,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
                 $"display={settings.FgDisplay}",
                 $"multidisplay={B(settings.FgMultiDisplay)}",
                 $"sidebar={Environment.ProcessId}",
+                $"uiaccess={(UiAccess.Active() ? 1 : 0)}",
             ];
         }
         var want = args is null ? null : string.Join(" ", args);

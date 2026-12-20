@@ -303,6 +303,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     private void Stop()
     {
         if (_shadingDesktop) SetDesktopShading(false);
+        if (_runningFor is not null) Log.Info("[shader] off");
         _runningFor = null;
         _loadedLook = null;
         if (_process is null) return;

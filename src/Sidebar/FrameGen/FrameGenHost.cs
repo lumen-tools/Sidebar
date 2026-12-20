@@ -66,6 +66,7 @@ internal static class FrameGenHost
                 Ls1Performance: Get("ls1", "quality") == "performance");
             var multiDisplay = B("multidisplay");
             var sidebarPid = (uint)I("sidebar", 0);
+            var panelInOwnBand = I("uiaccess", 0) != 0;
             Log.Info($"[frame-gen] start: {string.Join(" ", args.Skip(1).Where(x => !x.StartsWith("dll=")))}");
 
             timeBeginPeriod(1);
@@ -75,7 +76,7 @@ internal static class FrameGenHost
             using var _ = device;
             using var __ = context;
 
-            using var presenter = new Presenter(device, window, options) { SidebarPid = sidebarPid };
+            using var presenter = new Presenter(device, window, options) { SidebarPid = sidebarPid, PanelInOwnBand = panelInOwnBand };
             Log.Info($"[frame-gen] output: {presenter.Description}");
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.

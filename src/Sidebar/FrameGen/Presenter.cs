@@ -164,6 +164,12 @@ internal sealed class Presenter : IDisposable
     public uint SidebarPid { get; set; }
 
     /// <summary>
+    /// Sidebar runs with uiAccess: its panel lives in a band above all normal windows, so the picture needs no place
+    /// below it. Inserting it "below" a window of another band put it somewhere under the game instead.
+    /// </summary>
+    public bool PanelInOwnBand { get; set; }
+
+    /// <summary>
     /// Stays topmost, but below the LT MangoHud overlay (the numbers are drawn above the frames) and below Sidebar's
     /// panel: re-raising itself to the very top a few times a second put the picture over the panel, which then
     /// seemed not to open.
@@ -171,7 +177,7 @@ internal sealed class Presenter : IDisposable
     public void KeepBelowOverlay()
     {
         var overlay = FindWindowW("SidebarOverlayWindow", null);
-        var above = overlay != IntPtr.Zero ? overlay : PanelWindow();
+        var above = overlay != IntPtr.Zero ? overlay : PanelInOwnBand ? IntPtr.Zero : PanelWindow();
         SetWindowPos(_hwnd, above != IntPtr.Zero ? above : new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
             0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
