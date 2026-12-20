@@ -231,6 +231,8 @@ internal sealed class LsController : IDisposable
             if (PictureShown()) { Log.Info("[lossless] scaling (hotkey)"); return; }
         }
         Log.Info("[lossless] still no picture after the hotkey");
+        // Shown on the Lossless Scaling page: the game could not be scaled with these settings.
+        if (generation == _generation && _ours) SetStatus("Could not scale. Try to change settings");
     }
 
     /// <summary>Seconds after the start before Sidebar presses the hotkey: the auto scale delay plus a margin.</summary>
