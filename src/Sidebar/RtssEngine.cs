@@ -548,8 +548,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         try
         {
             // RTSS's system-wide entries (registry, Vulkan layer, autostart) are saved and put back afterwards.
-            RemoveGameProfiles(); // a game profile would hide the global limit from that game
-            ExcludeOwnProcesses();
+            RemoveGameProfiles(); // a game profile would hide the global limit from that game (and removes the
+                                  // profiles for Sidebar's own processes that 1.2.24 and 1.2.25 wrote: RTSS ended with them)
             _globalLimit = null;
             _osdOn = null;
             PrepareOverlayConfig();
@@ -599,34 +599,6 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         _process = null;
         // Sidebar's RTSS has ended: the desktop RTSS gets its entries back.
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("[fps-limit] restore failed", ex); }
-    }
-
-    /// <summary>
-    /// RTSS stays out of Sidebar's own processes: profiles of their own (copies of the global one, as RTSS makes them)
-    /// with hooking, limit and OSD off, written before RTSS starts. The limit lives in the global profile, so RTSS
-    /// hooked the frame generation window too and held the generated frames at the game's limit. "EnableHooking"
-    /// cannot be set through RTSS's profile functions, so the files are written directly.
-    /// </summary>
-    private void ExcludeOwnProcesses()
-    {
-        try
-        {
-            var dir = Path.Combine(_copyDir, "Profiles");
-            var global = Path.Combine(dir, "Global");
-            if (!File.Exists(global)) global = Path.Combine(_copyDir, "ProfileTemplates", "Global");
-            if (!File.Exists(global)) { Log.Error("[fps-limit] RTSS has no global profile to copy for Sidebar's own processes"); return; }
-            Directory.CreateDirectory(dir);
-            foreach (var exe in new[] { "Sidebar.exe", "SidebarStart.exe" })
-            {
-                var file = Path.Combine(dir, exe + ".cfg");
-                File.Copy(global, file, overwrite: true);
-                Ini.Write(file, "Hooking", "EnableHooking", "0");
-                Ini.Write(file, "OSD", "EnableOSD", "0");
-                Ini.Write(file, "Framerate", "Limit", "0");
-            }
-            Log.Info("[fps-limit] RTSS stays out of Sidebar and its frame generation window (own profiles: no hooks, no limit, no OSD)");
-        }
-        catch (Exception ex) { Log.Error("[fps-limit] RTSS profiles for Sidebar's own processes could not be written", ex); }
     }
 
     /// <summary>Removes per-game profiles of Sidebar's RTSS (earlier versions made them); only Global stays.</summary>
