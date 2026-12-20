@@ -70,7 +70,7 @@ internal sealed class Presenter : IDisposable
             if (dt > 0.001 && dt < 0.5) _intervals.Enqueue((_fpsClock.Elapsed.TotalSeconds, dt));
         }
         _lastGameTime = gameTime;
-        while (_intervals.Count > 0 && _fpsClock.Elapsed.TotalSeconds - _intervals.Peek().At > 1.0) _intervals.Dequeue();
+        while (_intervals.Count > 0 && _fpsClock.Elapsed.TotalSeconds - _intervals.Peek().At > 2.0) _intervals.Dequeue();
     }
 
     private TimeSpan? _lastGameTime;
@@ -78,7 +78,7 @@ internal sealed class Presenter : IDisposable
 
     /// <summary>
     /// The counter as Lossless Scaling shows it, steady at a steady frame rate. The real frame rate comes from the
-    /// game's frame rate in RTSS (else from its own frame times over the last second), not from counting by the clock. The
+    /// game's own frame times over the last two seconds (frames / time from the first to the last), not from counting by the clock. The
     /// second number is the real one times the frames actually shown per real frame. Updated twice a second.
     /// </summary>
     private (double Real, double Shown) MeasuredFps()
@@ -94,51 +94,15 @@ internal sealed class Presenter : IDisposable
         {
             // The game's frames over the last second, by their own frame times: (frames - 1) / (time from the first to
             // the last). Counting by the clock made both numbers jump; leaving out long distances (1.4.5) showed 50
-            // instead of 40 when a windowed game delivered its frames unevenly.
+            // instead of 40 when a windowed game delivered its frames unevenly. Two seconds: over one, where the first and
+            // last frame fall (up to a frame early or late in a windowed game) moved the number by 1 to 2.
             var seconds = _intervals.Sum(i => i.Seconds);
             var fps = seconds > 0 ? _intervals.Count / seconds : 0;
-            // The game's frame rate as RTSS counts it (Sidebar's RTSS sits in the game): the same number as RTSS's
-            // overlay. Counted from the captured frames only when RTSS does not know the game.
-            if (RtssFps(_gamePid) is { } rtss) fps = rtss;
             var perReal = Math.Round((double)(_shownFrames - first.Shown) / real * 20) / 20; // frames shown per real frame
             _fpsNow = (Math.Round(fps), Math.Round(fps * perReal));
         }
         return _fpsNow;
     }
-    private IntPtr _gameWindow;
-    private uint _gamePid;
-
-    /// <summary>
-    /// The frame rate RTSS measures for a process, from RTSS's shared memory (application entries: process id,
-    /// name, flags, time0, time1, frames; frame rate = frames * 1000 / (time1 - time0), as RTSS shows it).
-    /// </summary>
-    private static double? RtssFps(uint pid)
-    {
-        if (pid == 0) return null;
-        try
-        {
-            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
-            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
-            if (view.ReadUInt32(0) != 0x52545353) return null;
-            var entrySize = view.ReadUInt32(8);
-            var arrOffset = view.ReadUInt32(12);
-            var arrSize = view.ReadUInt32(16);
-            for (uint i = 0; i < arrSize; i++)
-            {
-                long at = arrOffset + i * (long)entrySize;
-                if (view.ReadUInt32(at) != pid) continue;
-                var time0 = view.ReadUInt32(at + 268);
-                var time1 = view.ReadUInt32(at + 272);
-                var frames = view.ReadUInt32(at + 276);
-                var span = unchecked(time1 - time0);
-                if (span < 200 || span > 5000 || frames == 0) return null;
-                return frames * 1000.0 / span;
-            }
-        }
-        catch { }
-        return null;
-    }
-
     private int _lastPresent = int.MinValue;
     public int LastPresent => _lastPresent;
 
@@ -396,7 +360,6 @@ internal sealed class Presenter : IDisposable
     /// </summary>
     public void Show(ID3D11ShaderResourceView frame, int sw, int sh, IntPtr gameWindow, CaptureOptions capture, (double Real, double Shown)? fps = null)
     {
-        if (gameWindow != _gameWindow) { _gameWindow = gameWindow; GetWindowThreadProcessId(gameWindow, out _gamePid); }
         int x, y, w, h;
         if (_scaler.Method == "none")
         {
