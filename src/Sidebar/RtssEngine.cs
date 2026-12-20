@@ -91,6 +91,17 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                         if (report.Hooked)
                         {
                             Log.Info($"[fps-limit] {exe} ({waited} s later): {report.Text}");
+                            // RTSS only got into the game now: the limit set before is put in once more, so the
+                            // game takes it (it did only after switching the limit off and on again).
+                            try
+                            {
+                                if (_globalLimit == limit && IsOurRtssRunning())
+                                {
+                                    _hooks?.SetGlobal("FramerateLimit", limit);
+                                    Log.Info($"[fps-limit] {exe}: {limit} fps set again now that RTSS is in the game");
+                                }
+                            }
+                            catch (Exception ex) { Log.Error("[fps-limit] limit could not be set again", ex); }
                             if (Status == note) { Status = ""; StatusChanged?.Invoke(); }
                             return;
                         }

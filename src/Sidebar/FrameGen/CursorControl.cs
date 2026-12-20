@@ -68,9 +68,21 @@ internal sealed class CursorControl : IDisposable
 
     private void ShowAgain()
     {
-        SystemParametersInfoW(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0);
+        // Back from copies of the user's own pointers. SPI_SETCURSORS (Windows reloads every pointer from the
+        // registry) ran each time Sidebar's panel came in or went with Lossless Scaling on, and the screen
+        // flickered for about a second; it is only used once at the end (Dispose), to be exact.
+        if (_byId.Count == StandardIds.Length)
+            foreach (var (id, copy) in _byId)
+            {
+                var again = CopyIcon(copy);
+                if (again != IntPtr.Zero) SetSystemCursor(again, id);
+            }
+        else SystemParametersInfoW(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0);
         _hidden = false;
     }
+
+    // The user's pointers by id, copied before the first hiding.
+    private readonly Dictionary<uint, IntPtr> _byId = new();
 
     private void Hide()
     {
@@ -81,6 +93,7 @@ internal sealed class CursorControl : IDisposable
             {
                 var system = LoadCursorW(IntPtr.Zero, new IntPtr(id));
                 if (system != IntPtr.Zero && !_originals.ContainsKey(system)) _originals[system] = CopyIcon(system);
+                if (system != IntPtr.Zero) _byId[id] = CopyIcon(system);
             }
         var andMask = Enumerable.Repeat((byte)0xFF, 32 * 4).ToArray();
         var xorMask = new byte[32 * 4];
@@ -101,9 +114,12 @@ internal sealed class CursorControl : IDisposable
     {
         if (_clipped) ClipCursor(IntPtr.Zero);
         if (_slowed) SystemParametersInfoW(0x0071, 0, new IntPtr(_originalSpeed), 0);
-        if (_hidden) ShowAgain();
+        if (_hidden) SystemParametersInfoW(0x0057 /* SPI_SETCURSORS */, 0, IntPtr.Zero, 0); // exactly as set by the user
+        _hidden = false;
         foreach (var copy in _originals.Values) if (copy != IntPtr.Zero) DestroyIcon(copy);
         _originals.Clear();
+        foreach (var copy in _byId.Values) if (copy != IntPtr.Zero) DestroyIcon(copy);
+        _byId.Clear();
         try { File.Delete(StateFile); } catch { }
     }
 

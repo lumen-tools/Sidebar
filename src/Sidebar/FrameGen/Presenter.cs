@@ -177,30 +177,8 @@ internal sealed class Presenter : IDisposable
         // Hidden from screen capture (and from DXGI capture, so Sidebar never captures its own frames), as Lossless Scaling does.
         if (options.ExcludeFromCapture) SetWindowDisplayAffinity(_hwnd, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
         ShowWindow(_hwnd, 4 /* SW_SHOWNOACTIVATE */);
-        _pin = CreatePin();
         KeepBelowOverlay();
     }
-
-    /// <summary>
-    /// A single, almost invisible pixel (alpha 1 of 255) in the screen's corner, right above the picture. Windows hands
-    /// a window that covers the whole screen straight to the display, and puts it back through the compositor as soon
-    /// as anything lies over it: each time Sidebar's panel slid in or out, the picture switched between the two ways
-    /// and the screen flickered for about a second. With this pixel always above it, the picture always goes through
-    /// the compositor, as a picture with an overlay on it does anyway, and nothing switches.
-    /// </summary>
-    private IntPtr CreatePin()
-    {
-        uint ex = 0x8 /* TOPMOST */ | 0x80000 /* LAYERED */ | 0x20 /* TRANSPARENT */ | 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */;
-        var pin = CreateWindowExW(ex, ClassName, "Sidebar Frame Generation pin", 0x80000000 /* POPUP */,
-            _monitor.Left, _monitor.Top, 1, 1, IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
-        if (pin == IntPtr.Zero) { Log.Error("[frame-gen] compositor pin could not be created"); return IntPtr.Zero; }
-        SetLayeredWindowAttributes(pin, 0, 1, 2 /* LWA_ALPHA */);
-        SetWindowDisplayAffinity(pin, 0x11 /* WDA_EXCLUDEFROMCAPTURE */);
-        ShowWindow(pin, 4 /* SW_SHOWNOACTIVATE */);
-        return pin;
-    }
-
-    private IntPtr _pin;
 
     private int Width => _monitor.Right - _monitor.Left;
     private int Height => _monitor.Bottom - _monitor.Top;
@@ -240,14 +218,8 @@ internal sealed class Presenter : IDisposable
     {
         var overlay = FindWindowW("SidebarOverlayWindow", null);
         var above = overlay != IntPtr.Zero ? overlay : PanelInOwnBand ? IntPtr.Zero : PanelWindow();
-        var after = above != IntPtr.Zero ? above : new IntPtr(-1) /* HWND_TOPMOST */;
-        if (_pin != IntPtr.Zero)
-        {
-            // The pixel right where the picture would go, the picture right below it.
-            SetWindowPos(_pin, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
-            after = _pin;
-        }
-        SetWindowPos(_hwnd, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
+        SetWindowPos(_hwnd, above != IntPtr.Zero ? above : new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0,
+            0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
     /// <summary>Sidebar's panel: a visible topmost window of Sidebar's process.</summary>
@@ -301,7 +273,6 @@ internal sealed class Presenter : IDisposable
         if (m.Left == _monitor.Left && m.Top == _monitor.Top && m.Right == _monitor.Right && m.Bottom == _monitor.Bottom) return;
         _monitor = m;
         SetWindowPos(_hwnd, IntPtr.Zero, m.Left, m.Top, Width, Height, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
-        if (_pin != IntPtr.Zero) SetWindowPos(_pin, IntPtr.Zero, m.Left, m.Top, 1, 1, 0x0004 | 0x0010 /* NOZORDER | NOACTIVATE */);
         _rtv.Dispose();
         _swap.ResizeBuffers(0, (uint)Width, (uint)Height, Format.Unknown, _tearing ? SwapChainFlags.AllowTearing : SwapChainFlags.None);
         _rtv = CreateRtv();
@@ -433,7 +404,6 @@ internal sealed class Presenter : IDisposable
         _target?.Dispose();
         _dcomp?.Dispose();
         _swap.Dispose();
-        if (_pin != IntPtr.Zero) DestroyWindow(_pin);
         DestroyWindow(_hwnd);
     }
 
