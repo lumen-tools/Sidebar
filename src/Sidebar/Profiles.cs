@@ -59,10 +59,11 @@ public sealed class PanelSettings
     public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
     public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down (Decky Glass)
-    // WinGlass's presentation options (its "Advanced" and "FPS" menus); changing one restarts the shader.
-    public bool ShaderFlipMode { get; set; } = true;
-    public bool ShaderTearing { get; set; } = true;
-    public bool ShaderMaxCaptureRate { get; set; } = true;
+    // WinGlass's presentation options (its "Advanced" and "FPS" menus), with WinGlass's defaults; changing one restarts
+    // the shader.
+    public bool ShaderFlipMode { get; set; }
+    public bool ShaderTearing { get; set; }
+    public bool ShaderMaxCaptureRate { get; set; }
     public bool ShaderHdr { get; set; }
     public string ShaderFps { get; set; } = "1";            // 1 = 100% (VSync), n = 1/n
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset

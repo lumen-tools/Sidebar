@@ -51,7 +51,7 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 ## Shader presentation
 
-The Shader page has WinGlass's presentation options (its *Advanced* and *FPS* menus): **FPS** (100 % VSync or 1/2 … 1/20), **Use Flip Mode**, **Allow Tearing**, **Max Capture Rate** (all three on by default) and **Use HDR** (turns Flip Mode on). They are per game like everything else; changing one restarts the shader.
+The Shader page has WinGlass's presentation options (its *Advanced* and *FPS* menus): **FPS** (100 % VSync or 1/2 … 1/20), **Use Flip Mode**, **Allow Tearing**, **Max Capture Rate** and **Use HDR** (turns Flip Mode on), with WinGlass's defaults (100 %, all off). They are per game like everything else; changing one restarts the shader.
 
 ## Shader save states
 
