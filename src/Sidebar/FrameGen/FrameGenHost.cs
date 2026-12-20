@@ -335,10 +335,15 @@ internal static class FrameGenHost
                 diagLastFrame = clock.ElapsedMilliseconds;
                 var (w, h) = source.Size;
 
+                var frameDt = interval; // this frame's own distance to the last one
                 if (lastTime is { } lt)
                 {
                     var dt = (frame.Time - lt).TotalSeconds;
-                    if (dt > 0.002 && dt < 0.25) interval = 0.8 * interval + 0.2 * dt;
+                    if (dt > 0.002 && dt < 0.25)
+                    {
+                        interval = 0.8 * interval + 0.2 * dt;
+                        frameDt = dt;
+                    }
                 }
                 lastTime = frame.Time;
                 presenter.CountRealFrame(frame.Time);
@@ -392,7 +397,11 @@ internal static class FrameGenHost
                 var start = clock.Elapsed.TotalSeconds;
                 if (ready)
                 {
-                    var step = interval / (pipeline.Generated + 1);
+                    // The frames in between are spaced over this frame's own distance to the last one, not over the
+                    // average: in a windowed game the frames come unevenly (RDR2: 17, 33, 50 ms at 40 fps on
+                    // average), and evenly spaced in-between frames sat at the wrong moment - the picture twitched
+                    // as soon as the camera moved.
+                    var step = Math.Clamp(frameDt, interval * 0.4, interval * 2.5) / (pipeline.Generated + 1);
                     for (var i = 0; i < pipeline.Generated; i++)
                     {
                         WaitUntil(clock, start + i * step);

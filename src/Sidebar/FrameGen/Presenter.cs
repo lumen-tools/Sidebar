@@ -78,10 +78,8 @@ internal sealed class Presenter : IDisposable
 
     /// <summary>
     /// The counter as Lossless Scaling shows it, steady at a steady frame rate. The real frame rate comes from the
-    /// typical (median) distance between the game's own frame times over the last second: Windows hands the captured
-    /// frames over unevenly (now and then two at once, or one left out), and counting them made both numbers jump
-    /// although the game ran at a steady 60. The second number is the real one times the frames actually shown per
-    /// real frame. Updated twice a second.
+    /// game's own frame times over the last second (their average distance), not from counting by the clock. The
+    /// second number is the real one times the frames actually shown per real frame. Updated twice a second.
     /// </summary>
     private (double Real, double Shown) MeasuredFps()
     {
@@ -94,13 +92,11 @@ internal sealed class Presenter : IDisposable
         var real = _realFrames - first.Real;
         if (_intervals.Count >= 3 && real > 0)
         {
-            // Typical distance: the mean of the distances near the median. The game's frame times are in steps of the
-            // screen's refresh (40 fps on 144 Hz: 21 and 28 ms in turn), so the median alone could show 48 instead of
-            // 40; frames left out (twice the distance) or handed over twice (almost none) are not counted.
-            var sorted = _intervals.Select(i => i.Seconds).OrderBy(x => x).ToArray();
-            var median = sorted[sorted.Length / 2];
-            var near = sorted.Where(x => x > median * 0.55 && x < median * 1.6).ToArray();
-            var fps = 1 / (near.Length > 0 ? near.Average() : median);
+            // The game's frames over the last second, by their own frame times: (frames - 1) / (time from the first to
+            // the last). Counting by the clock made both numbers jump; leaving out long distances (1.4.5) showed 50
+            // instead of 40 when a windowed game delivered its frames unevenly.
+            var seconds = _intervals.Sum(i => i.Seconds);
+            var fps = seconds > 0 ? _intervals.Count / seconds : 0;
             var perReal = Math.Round((double)(_shownFrames - first.Shown) / real * 20) / 20; // frames shown per real frame
             _fpsNow = (Math.Round(fps), Math.Round(fps * perReal));
         }
