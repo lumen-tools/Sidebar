@@ -48,6 +48,7 @@ public sealed class EngineHost : IDisposable
         ];
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
+        _frameGen.StatusChanged += () => StatusChanged?.Invoke();
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -71,6 +72,9 @@ public sealed class EngineHost : IDisposable
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
     public bool FrameGenActive => _frameGen.Active;
+
+    /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
+    public void PanelChanged(bool open) => _frameGen.PanelChanged(open);
 
     public Dictionary<string, string> Status() => new()
     {
