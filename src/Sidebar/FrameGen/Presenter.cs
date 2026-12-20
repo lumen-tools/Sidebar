@@ -49,7 +49,7 @@ internal sealed class Presenter : IDisposable
         for (var h = GetWindow(game, 3 /* GW_HWNDPREV */); h != IntPtr.Zero; h = GetWindow(h, 3))
             if (h == _hwnd) { above = true; break; }
         GetWindowRect(_hwnd, out var r);
-        return $"{(visible ? "shown" : "NOT shown")}, {(above ? "above" : "BELOW")} the game, {r.Right - r.Left}x{r.Bottom - r.Top} at {r.Left},{r.Top}, alpha {(_hidden ? 0 : 255)}";
+        return $"{(visible ? "shown" : "NOT shown")}, {(above ? "above" : "BELOW")} the game, {r.Right - r.Left}x{r.Bottom - r.Top} at {r.Left},{r.Top}, {(_hidden ? "behind other windows" : "on top")}";
     }
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     private IDXGISwapChain1 _swap = null!;
@@ -250,11 +250,11 @@ internal sealed class Presenter : IDisposable
     {
         if (visible == !_hidden) return;
         _hidden = !visible;
-        // Faded out instead of hidden: since 1.2.13 the picture was hidden while the panel was open, and once shown
-        // again it did not come back over the game (the game ran without frame generation). As in 1.2.12 the window
-        // stays shown and keeps presenting; it only becomes fully see-through (it never takes clicks anyway).
-        SetLayeredWindowAttributes(_hwnd, 0, (byte)(visible ? 255 : 0), 2 /* LWA_ALPHA */);
+        // Never hidden or faded: once the window was hidden (1.2.13) or made see-through (1.2.21), Windows did not
+        // show its frames again (the FPS counter showed for a second, then only the game). The window stays as it
+        // is and only changes its place: behind every window while another program is in front, back on top after.
         if (visible) KeepBelowOverlay();
+        else SetWindowPos(_hwnd, new IntPtr(1) /* HWND_BOTTOM */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
     public bool Hidden => _hidden;
