@@ -83,8 +83,9 @@ internal static class FrameGenHost
 
             // Resize before scaling (Custom mode): the game window is made smaller by the factor, then scaled back up.
             // Without scaling ("Off") the window is made as large as the screen: borderless, as in Lossless Scaling.
-            // While Sidebar's panel is out, nothing is scaled or generated; the window is resized only once the panel
-            // has gone (not back and forth with every opening: games may build a new window on each resize).
+            // While Sidebar's panel is out, Lossless Scaling is off altogether: nothing is generated or scaled and the
+            // game window has its own size; once the panel has gone, the window is resized again. (The frame stays,
+            // so games like RDR2 do not build a new window for it.)
             var scaled = options.Scaling != "none";
             var wantResize = options.ScaleMode == "custom" && B("resize");
             void Resize()
@@ -98,6 +99,13 @@ internal static class FrameGenHost
                 // its frame again, each time - the picture was too tall or had bars, then Sidebar gave up resizing.
                 resized = WindowGeometry.ResizeClient(window, mon.Left, mon.Top, rw, rh, borderless: false);
                 Log.Info($"[frame-gen] game window resized to {rw}x{rh}{(scaled ? "" : " (no scaling)")}");
+            }
+            void UndoResize()
+            {
+                if (resized is not { } r) return;
+                if (IsWindow(window)) WindowGeometry.Restore(window, r);
+                resized = null;
+                Log.Info("[frame-gen] game window back to its own size while the panel is out");
             }
             if (!presenter.PanelOut()) Resize();
 
@@ -269,6 +277,7 @@ internal static class FrameGenHost
                         {
                             panelPause = true;
                             presenter.SetVisible(false);
+                            UndoResize();
                             Log.Info("[frame-gen] paused: Sidebar's panel is out");
                         }
                     }
