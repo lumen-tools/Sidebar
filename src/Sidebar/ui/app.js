@@ -678,7 +678,21 @@ function paintHints() {
   if (pager) pager.hidden = !PLUGINS.includes(page);
 }
 
+// While a slider is dragged with the mouse the page is not redrawn: a redraw replaces the slider under the pointer and
+// the drag stops ("stuck" sliders). The redraw waits until the button is released.
+let sliderDrag = false;
+let renderPending = false;
+function endSliderDrag() {
+  if (!sliderDrag) return;
+  sliderDrag = false;
+  if (renderPending) { renderPending = false; render(); }
+}
+window.addEventListener("pointerup", endSliderDrag, true);
+window.addEventListener("pointercancel", endSliderDrag, true);
+window.addEventListener("blur", endSliderDrag);
+
 function render() {
+  if (sliderDrag) { renderPending = true; return; }
   paintHints();
   document.getElementById("gameName").textContent = state.game ? state.game.name : "Desktop";
   document.getElementById("gameSub").textContent = state.game
@@ -731,6 +745,7 @@ function render() {
       input.min = row.min; input.max = row.max; input.step = row.step; input.value = row.value;
       input.disabled = !!row.disabled;
       input.tabIndex = -1;
+      input.addEventListener("pointerdown", () => { if (!input.disabled) sliderDrag = true; });
       let label;
       if (row.editable) {
         // A number field to type the value in (mouse and keyboard); empty or below the range means Off.
