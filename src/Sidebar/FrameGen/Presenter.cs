@@ -436,7 +436,7 @@ internal sealed class Presenter : IDisposable
         if (_lastShow > 0) { var gap = nowShow - _lastShow; _showMin = Math.Min(_showMin, gap); _showMax = Math.Max(_showMax, gap); _showCount++; }
         _lastShow = nowShow;
         if (_o.DrawFps && fps is not null) { var (real, shown) = MeasuredFps(); if (real > 0) _painter.Fps(_rtv, Width, Height, real, shown); }
-        var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
+        var result = _swap.Present(SyncOverride ?? _interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
         TrackScreen();
         // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).
         if (result.Code != _lastPresent)
@@ -556,6 +556,14 @@ internal sealed class Presenter : IDisposable
     /// before that blank (seconds on the same Stopwatch time base as Stopwatch.GetTimestamp). Returns the wanted
     /// time itself while the blanks are not known.
     /// </summary>
+    /// <summary>Screen refreshes per second as measured, 0 while not known.</summary>
+    public double RefreshRate => _vblankPeriod > 0 ? 1 / _vblankPeriod : 0;
+
+    /// <summary>When set, frames are queued with this many screen refreshes each (Windows paces them).</summary>
+    public uint? SyncOverride { get; set; }
+
+    public bool Tearing => _tearing;
+
     public double HandOverFor(double wantedQpcSeconds)
     {
         var period = _vblankPeriod;

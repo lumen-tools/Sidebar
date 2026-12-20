@@ -416,6 +416,23 @@ internal static class FrameGenHost
                 end += 0.1 * (due - end);
                 if (end < now + step) end = now + step;
                 step = (end - showAt) / count;
+                // Queued on the screen's refreshes, when the shown frame rate fits them evenly (40 fps x3 = 120 on
+                // 240 Hz: every 2nd refresh): each frame is handed to Windows with "show it N refreshes after the last
+                // one", ahead of time, and Windows paces them. PresentMon (20.12.2026, 1.4.16) showed why handing over
+                // by our own clock cannot work here: the first in-between frame after Lossless.dll starts on a new game
+                // frame needs ~10 ms of GPU time (the game shares the GPU), more than the 8.3 ms until its turn, so it
+                // always reached the screen one refresh late and the next one early: 12.5 / 4.2 / 8.3 ms, every game frame.
+                var refresh = presenter.RefreshRate;
+                var perFrame = refresh > 0 ? refresh * interval / count : 0; // refreshes per shown frame
+                var queued = !presenter.Tearing && perFrame >= 0.9 && Math.Abs(perFrame - Math.Round(perFrame)) < 0.12;
+                presenter.SyncOverride = queued ? (uint)Math.Round(perFrame) : null;
+                if (queued)
+                {
+                    for (var i = 0; i < count; i++)
+                        presenter.Show(i < count - 1 ? pipeline.Outputs[i].Srv : newest.Srv, w, h, window, capture, fps);
+                    showAt = clock.Elapsed.TotalSeconds;
+                }
+                else
                 for (var i = 0; i < count; i++)
                 {
                     showAt += step;
