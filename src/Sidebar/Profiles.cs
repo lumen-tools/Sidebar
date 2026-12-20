@@ -20,12 +20,12 @@ public sealed class PanelSettings
     public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
     public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
     public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
-    public string FgQueue { get; set; } = "1";          // capture queue target 0–2
+    public string FgQueue { get; set; } = "0";          // capture queue target 0–2 (Lossless Scaling's default: 0)
     public bool LsEnabled { get; set; }                         // the Lossless Scaling switch: Frame Gen and scaling run only while on
     public bool CursorClip { get; set; } = true;               // keep the pointer inside the game
-    public bool CursorSpeed { get; set; } = true;              // slower pointer by the scale factor
-    public bool CursorHide { get; set; } = true;               // hide the pointer (on, as in Lossless Scaling)
-    public bool CursorScale { get; set; } = true;              // the pointer is part of the scaled picture
+    public bool CursorSpeed { get; set; }                      // slower pointer by the scale factor (off, as in Lossless Scaling)
+    public bool CursorHide { get; set; }                       // hide the pointer (off, as in Lossless Scaling)
+    public bool CursorScale { get; set; }                      // the pointer is part of the scaled picture (off, as in Lossless Scaling)
     public string CropLeft { get; set; } = "0";         // crop input, pixels from each edge
     public string CropTop { get; set; } = "0";
     public string CropRight { get; set; } = "0";
@@ -34,13 +34,14 @@ public sealed class PanelSettings
     public string ScaleFactor { get; set; } = "1.5";    // custom mode: 1.0–10.0
     public bool ScaleResize { get; set; }               // custom mode: resize the game window before scaling
     public bool FgHdr { get; set; }                     // HDR support
-    public bool FgGsync { get; set; }                   // G-Sync / FreeSync support
+    public bool FgGsync { get; set; } = true;           // G-Sync / FreeSync support (on, as in Lossless Scaling)
     public bool FgDrawFps { get; set; } = true;         // frame-rate counter at the top right
     public string FgGpu { get; set; } = "";             // preferred GPU by name, "" = default
     public string FgDisplay { get; set; } = "";         // output display (\\.\DISPLAYn), "" = the game's monitor
     public bool FgMultiDisplay { get; set; }            // keep showing while another window is in front
     public string FlowScale { get; set; } = "100";      // 25–100 (% of the resolution used for motion)
-    public string FgCapture { get; set; } = "wgc";      // wgc, dxgi
+    // wgc, dxgi. Lossless Scaling's default: WGC from Windows 11 24H2 (build 26100), DXGI before.
+    public string FgCapture { get; set; } = Environment.OSVersion.Version.Build >= 26100 ? "wgc" : "dxgi";
     public string FgSync { get; set; } = "default";     // off (allow tearing), default, vsync, vsync2 (half), vsync3 (third)
     public string FgLatency { get; set; } = "3";        // max frame latency 1–10
     public string Scaling { get; set; } = "none";       // none, ls1, fsr, nis, sgsr, bicubic, sharpbilinear, bilinear, integer, nearest

@@ -8,9 +8,9 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 let state = {
   game: null,
   perGame: false,
-  settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "1", cursorClip: true, cursorSpeed: true, cursorHide: true, cursorScale: true,
+  settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: false, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderScope: "game", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -657,8 +657,8 @@ function losslessRows() {
     { heading: "Capture" },
     { kind: "seg", id: "fgCapture", label: "Capture API", value: s.fgCapture, options: [["wgc", "WGC"], ["dxgi", "DXGI"]],
       sub: s.fgCapture === "dxgi" ? "Desktop Duplication of the game's monitor" : "Windows Graphics Capture of the game window" },
-    { kind: "seg", id: "fgQueue", label: "Queue target", value: s.fgQueue || "1", options: [["0", "0"], ["1", "1"], ["2", "2"]],
-      sub: { "0": "Lowest latency, may stutter", "1": "Balanced (recommended)", "2": "For unsteady capture" }[s.fgQueue || "1"] },
+    { kind: "seg", id: "fgQueue", label: "Queue target", value: s.fgQueue || "0", options: [["0", "0"], ["1", "1"], ["2", "2"]],
+      sub: { "0": "Lowest latency, may stutter", "1": "Balanced", "2": "For unsteady capture" }[s.fgQueue || "0"] },
 
     { heading: "Cursor" },
     { kind: "switch", id: "cursorClip", label: "Clip cursor", value: s.cursorClip, sub: "Keeps the pointer inside the game" },
