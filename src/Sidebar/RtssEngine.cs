@@ -570,6 +570,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 WorkingDirectory = _copyDir,
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
+            ChildProcesses.Add(_process, "RTSS");
             Log.Info("[fps-limit] RTSS copy started");
             StartTrayHider(_process!);
             var started = _process!;

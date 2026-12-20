@@ -131,6 +131,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable, IDesktopCounterpart
                 foreach (var arg in args!) psi.ArgumentList.Add(arg);
                 _process = Process.Start(psi);
             }
+            ChildProcesses.Add(_process, "frame generation");
             if (_process is not null)
             {
                 _process.EnableRaisingEvents = true;

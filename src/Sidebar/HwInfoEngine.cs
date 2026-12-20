@@ -73,6 +73,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
                 WindowStyle = ProcessWindowStyle.Minimized,
             });
             if (_process is null) return;
+            ChildProcesses.Add(_process, "HWiNFO");
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
             var started = _process;
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();

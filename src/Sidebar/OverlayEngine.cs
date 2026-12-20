@@ -93,6 +93,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
                 CreateNoWindow = true,
                 WorkingDirectory = Path.GetDirectoryName(_exe)!,
             });
+            ChildProcesses.Add(_process, "LT MangoHud");
             // Wait until its message window exists (normally well under a second).
             for (var i = 0; i < 50 && FindEngineWindow() == IntPtr.Zero; i++) Thread.Sleep(40);
             Log.Info("[overlay] engine started");
@@ -111,7 +112,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         var wnd = FindEngineWindow();
         if (wnd != IntPtr.Zero) PostMessage(wnd, WM_APP_EXIT, IntPtr.Zero, IntPtr.Zero);
-        try { _process?.WaitForExit(3000); } catch { }
+        try { if (_process is { } p && !p.WaitForExit(3000)) p.Kill(); } catch { }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

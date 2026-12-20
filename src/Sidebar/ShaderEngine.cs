@@ -165,6 +165,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
                 WorkingDirectory = Path.GetDirectoryName(_exe)!,
                 ArgumentList = { "-embedded", _dataDir, "-fullscreen", profile },
             });
+            ChildProcesses.Add(_process, "WinGlass");
             _runningFor = key;
             _loadedLook = look;
             _sentParams = new Dictionary<string, double>(settings.ShaderParams);
