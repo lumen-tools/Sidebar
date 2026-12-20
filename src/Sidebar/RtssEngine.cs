@@ -850,6 +850,7 @@ internal static class TrayHider
     {
         var firstTry = DateTime.UtcNow + within;
         var logged = false;
+        (IntPtr Hwnd, uint Id)? wideId = null;
         while (!process.HasExited)
         {
             var removed = 0;
@@ -867,8 +868,21 @@ internal static class TrayHider
             if (removed > 0) { Log.Info($"[{what}] tray icon removed"); logged = true; }
             else if (!logged && DateTime.UtcNow > firstTry)
             {
-                Log.Info($"[{what}] tray icon not found yet ({windows.Count} windows tried)");
+                // Not one of the usual ids (HWiNFO): every id up to 4095 is tried once, on every window of the program.
+                // The id found is then tried first from now on (the icon comes back when Explorer restarts).
+                foreach (var hwnd in windows)
+                    for (uint id = 32; id < 4096 && wideId is null; id++)
+                    {
+                        var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = hwnd, uID = id, szTip = "", szInfo = "", szInfoTitle = "" };
+                        if (Shell_NotifyIcon(NIM_DELETE, ref nid)) { wideId = (hwnd, id); removed++; }
+                    }
+                Log.Info(wideId is { } w ? $"[{what}] tray icon removed (id {w.Id})" : $"[{what}] tray icon not found ({windows.Count} windows, ids up to 4095 tried)");
                 logged = true;
+            }
+            if (wideId is { } known)
+            {
+                var nid = new NOTIFYICONDATA { cbSize = Marshal.SizeOf<NOTIFYICONDATA>(), hWnd = known.Hwnd, uID = known.Id, szTip = "", szInfo = "", szInfoTitle = "" };
+                Shell_NotifyIcon(NIM_DELETE, ref nid);
             }
             Thread.Sleep(removed > 0 || DateTime.UtcNow > firstTry ? 5000 : 500);
         }

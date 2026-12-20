@@ -42,6 +42,7 @@ internal sealed class LsController : IDisposable
     // What runs.
     private string? _written;  // the profile as last written
     private bool _ours;        // Sidebar started the running Lossless Scaling with its profile
+    private DateTime _startedAt;
 
     public bool Active => _ours;
     public string Status { get; private set; } = "";
@@ -95,7 +96,7 @@ internal sealed class LsController : IDisposable
             return;
         }
         var text = string.Join(";", profile!.Select(kv => kv.Key + "=" + kv.Value));
-        if (_ours && running && text == _written) return;
+        if (_ours && text == _written && (running || DateTime.UtcNow < _startedAt.AddSeconds(20))) return; // still starting (Steam)
 
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
         CloseAll();
@@ -104,7 +105,10 @@ internal sealed class LsController : IDisposable
         _written = text;
         try
         {
+            // Always LosslessScaling.exe itself, never through Steam. Sidebar gives it 20 seconds to come up before it
+            // checks again (1.4.3/1.4.4 checked every 2 seconds and started it again while it was still starting).
             Process.Start(new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! });
+            _startedAt = DateTime.UtcNow;
             _ours = true;
             SetStatus("");
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
@@ -219,7 +223,14 @@ internal sealed class LsController : IDisposable
                 foreach (var p in Process.GetProcessesByName(ProcessName))
                 {
                     foreach (var hwnd in WindowsOf((uint)p.Id))
-                        if (IsWindowVisible(hwnd)) ShowWindow(hwnd, 0 /* SW_HIDE */);
+                        if (IsWindowVisible(hwnd) && IsUiWindow(hwnd)) ShowWindow(hwnd, 0 /* SW_HIDE */);
+                    // Its tray icon goes too, as with Sidebar's RTSS and HWiNFO (one watcher per Lossless Scaling).
+                    if (_trayWatched.Add(p.Id))
+                    {
+                        var watched = p;
+                        new Thread(() => TrayHider.HideIconsOf(watched, TimeSpan.FromSeconds(5), "lossless")) { IsBackground = true, Name = "Lossless Scaling tray" }.Start();
+                        continue; // the watcher keeps the process object
+                    }
                     p.Dispose();
                 }
             }
@@ -227,6 +238,24 @@ internal sealed class LsController : IDisposable
             Thread.Sleep(50);
         }
     }
+
+    private readonly HashSet<int> _trayWatched = new();
+
+    /// <summary>
+    /// Lossless Scaling's own windows (main window, dialogs) - not the window it shows the scaled picture and the FPS
+    /// counter in. 1.4.3/1.4.4 hid every window of Lossless Scaling, its picture too: it only flashed up now and then,
+    /// the game was seen without it (cut off at the top, no counter). The picture window is see-through for the mouse,
+    /// cannot be activated or lies on top of everything, and has no title; the program's windows have one.
+    /// </summary>
+    private static bool IsUiWindow(IntPtr hwnd)
+    {
+        var ex = GetWindowLongW(hwnd, -20 /* GWL_EXSTYLE */);
+        if ((ex & (0x20 /* TRANSPARENT */ | 0x08000000 /* NOACTIVATE */ | 0x8 /* TOPMOST */)) != 0) return false;
+        return GetWindowTextLengthW(hwnd) > 0;
+    }
+
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern int GetWindowTextLengthW(IntPtr hwnd);
 
     private void SetStatus(string text)
     {
