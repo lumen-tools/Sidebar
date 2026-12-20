@@ -39,6 +39,32 @@ internal sealed class Presenter : IDisposable
     private readonly WndProc _proc; // kept alive for the window's lifetime
     private IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
+
+    // The FPS counter as in Lossless Scaling: frames really counted over the last second (real frames from the
+    // game, frames shown), the numbers updated twice a second. Worked out from each frame's distance to the last
+    // one, both numbers twitched with every small variation although the frame rate was steady.
+    private readonly System.Diagnostics.Stopwatch _fpsClock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly Queue<(double Time, long Real, long Shown)> _fpsSamples = new();
+    private long _realFrames, _shownFrames;
+    private double _fpsNextUpdate;
+    private (double Real, double Shown) _fpsNow;
+
+    /// <summary>One real frame arrived from the game (for the FPS counter).</summary>
+    public void CountRealFrame() => _realFrames++;
+
+    private (double Real, double Shown) MeasuredFps()
+    {
+        var t = _fpsClock.Elapsed.TotalSeconds;
+        if (t < _fpsNextUpdate) return _fpsNow;
+        _fpsNextUpdate = t + 0.5;
+        _fpsSamples.Enqueue((t, _realFrames, _shownFrames));
+        while (_fpsSamples.Count > 1 && t - _fpsSamples.Peek().Time > 1.05) _fpsSamples.Dequeue();
+        var first = _fpsSamples.Peek();
+        var span = t - first.Time;
+        if (span >= 0.45)
+            _fpsNow = (Math.Round((_realFrames - first.Real) / span), Math.Round((_shownFrames - first.Shown) / span));
+        return _fpsNow;
+    }
     private int _lastPresent = int.MinValue;
 
     /// <summary>For the log: is the picture window shown, and does it lie above the game window?</summary>
@@ -297,7 +323,8 @@ internal sealed class Presenter : IDisposable
 
         _c.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _scaler.Draw(frame, sw, sh, _rtv, x, y, w, h);
-        if (_o.DrawFps && fps is { } f2) _painter.Fps(_rtv, Width, Height, f2.Real, f2.Shown);
+        _shownFrames++;
+        if (_o.DrawFps && fps is not null) { var (real, shown) = MeasuredFps(); if (real > 0) _painter.Fps(_rtv, Width, Height, real, shown); }
         var result = _swap.Present(_interval, _tearing ? PresentFlags.AllowTearing : PresentFlags.None);
         // For the log: a picture that never reaches the screen shows up here (occluded, device lost, refused).
         if (result.Code != _lastPresent)

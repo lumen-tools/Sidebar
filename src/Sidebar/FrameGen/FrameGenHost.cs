@@ -227,6 +227,7 @@ internal static class FrameGenHost
                     if (dt > 0.002 && dt < 0.25) interval = 0.8 * interval + 0.2 * dt;
                 }
                 lastTime = frame.Time;
+                presenter.CountRealFrame();
 
                 var box = new Vortice.Mathematics.Box(frame.X, frame.Y, 0, frame.X + w, frame.Y + h, 1);
                 var ownPointer = pointerOn ? pointerPainter.Current(content.Left, content.Top, w, h) : null;
