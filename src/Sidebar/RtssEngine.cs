@@ -587,6 +587,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var started = _process!;
             ThreadPool.QueueUserWorkItem(_ => DialogDismisser.Watch(started, TimeSpan.FromSeconds(30)));
             ResetGlobalProfile();
+            ReassertOsdLater(started);
             return true;
         }
         catch (Exception ex)
@@ -671,6 +672,29 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// Sidebar keeps the limit in the global profile so it changes live. "Low" is RTSS's own default. The values found
     /// are logged, to tell apart a game RTSS missed at its start from a profile that keeps RTSS out.
     /// </summary>
+    /// <summary>
+    /// RTSS reads and writes back its global profile while it starts, so an overlay switched on in the first moments
+    /// could end up off again (the 1.3.4 log: "EnableOSD 0" when the game came, no overlay). A few seconds after the
+    /// start the switch is checked again and set as wanted.
+    /// </summary>
+    private void ReassertOsdLater(Process started) => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        foreach (var wait in new[] { 3000, 5000, 10000 })
+        {
+            Thread.Sleep(wait);
+            try
+            {
+                if (!ReferenceEquals(_process, started) || started.HasExited) return;
+                var osd = _hooks?.GetGlobal("EnableOSD");
+                if (osd is null || osd == (_wantOsd ? 1 : 0)) continue;
+                _osdOn = null;
+                SetOsd(_wantOsd);
+                Log.Info($"[overlay] RTSS had the OSD {(osd == 1 ? "on" : "off")} after its start; set {(_wantOsd ? "on" : "off")} again");
+            }
+            catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be checked after the start", ex); }
+        }
+    });
+
     private void ResetGlobalProfile()
     {
         try
