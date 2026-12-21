@@ -11,7 +11,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -41,7 +41,7 @@ let components = [];
 let switchingUntil = 0;  // right after switching surround Sidebar changes the Windows output itself: no warning meanwhile
 let chainProblem = null; // the chain's formats differ (from the app, once a second while the panel is open)
 let roomNote = ""; // result of the last HeSuVi import, shown under the import row
-let output = { device: "", problem: null, fix: null }; // the output check (as in Virtual Surround Host)
+let output = { device: "", problem: null, fix: null, switching: false }; // the output check (as in Virtual Surround Host)
 let shaderParams = { preset: null, items: [] }; // parameters of the current preset, from the app
 let componentsTimer = null;
 
@@ -54,10 +54,25 @@ function openPage(p) {
   render();
 }
 
-function surroundSub(s) {
-  return (state.status || {}).surround || (s.surround && (state.status || {}).surroundDevice) ||
-    ({ headphones: "Headphones \u00b7 virtual 7.1", speakers51: "Speakers \u00b7 5.1 via ASIO", speakers71: "Speakers \u00b7 7.1 via ASIO" }[s.surroundMode] || "");
+// The Sound page's mode: Normal (Windows plays as usual), Virtual Surround (headphones), Real Surround (ASIO).
+function soundMode(s) { return !s.surround ? "normal" : s.surroundMode === "headphones" ? "virtual" : "real"; }
+const MODE_NAMES = { normal: "Normal", virtual: "Virtual Surround", real: "Real Surround" };
+
+// The Output's name: the ASIO driver for Real Surround, else the Windows device.
+function outputName(s) {
+  if (soundMode(s) === "real") return s.surroundAsio || state.asioDriver || "";
+  const id = s.surroundDevice || (soundMode(s) === "virtual" ? state.headphonesDevice : null);
+  const d = (state.headphoneDevices || []).find((x) => x.id === id);
+  return d ? d.name : soundMode(s) === "normal" ? output.device : "";
 }
+
+function surroundSub(s) {
+  const mode = soundMode(s);
+  const name = outputName(s);
+  return MODE_NAMES[mode] + (mode === "real" ? " " + (s.surroundMode === "speakers51" ? "5.1" : "7.1") : "") + (name ? " \u00b7 " + name : "");
+}
+
+function switchingNow() { return Date.now() < switchingUntil || output.switching; }
 
 function homeRows() {
   const s = state.settings;
@@ -74,9 +89,9 @@ function homeRows() {
     { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: missing("lossless") && !s.lsEnabled ? NEEDS.lossless : s.lsEnabled ? ls.sub : "Off" },
     { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
     { kind: "plugin", page: "sound", label: "Sound", muted: missing("hificable"),
-      sub: missing("hificable") ? NEEDS.hificable : Date.now() < switchingUntil ? "Switching output\u2026"
+      sub: missing("hificable") ? NEEDS.hificable : switchingNow() ? "Switching\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
-        : s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
+        : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s) },
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
     { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",
@@ -87,45 +102,64 @@ function homeRows() {
 function soundRows() {
   const s = state.settings;
   const off = !s.surround;
+  const mode = soundMode(s);
+  const set = (key, value) => { state.settings[key] = value; send({ type: "set", key, value }); };
+  const switching = () => { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); };
+  const name = outputName(s);
+  const problem = (state.status || {}).surround; // e.g. the chosen output is not connected
   return [
-    { kind: "switch", id: "surround", label: "Surround", value: s.surround, disabled: missing("hificable") && !s.surround,
-      sub: missing("hificable") ? NEEDS.hificable : s.surround ? surroundSub(s) : "On: Windows plays to Hi-Fi Cable Input. Off: to the headphones" },
-    // A wrong Windows output is shown right under the switch, as long as it lasts (checked when the panel opens,
-    // when surround is switched and once a second while the panel is open).
-    ...(Date.now() < switchingUntil
-      ? [{ kind: "info", label: "Switching output\u2026", sub: s.surround ? "to Hi-Fi Cable Input" : "to the headphones" }]
+    // Output: Windows devices for Normal and Virtual Surround, ASIO drivers for Real Surround.
+    ...(mode === "real"
+      ? [(state.asioDrivers || []).length
+          ? { kind: "cycle", stack: true, id: "surroundAsio", label: "Output", value: s.surroundAsio || state.asioDriver || state.asioDrivers[0],
+              options: state.asioDrivers.map((d) => [d, d]),
+              set: (v) => { switching(); set("surroundAsio", v); render(); } }
+          : { kind: "info", label: "Output", sub: "No ASIO driver found" }]
+      : [(state.headphoneDevices || []).length
+          ? { kind: "cycle", stack: true, id: "surroundDevice", label: "Output",
+              value: s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
+                : ((state.headphoneDevices.find((d) => d.name === output.device) || {}).id || state.headphonesDevice)) || state.headphoneDevices[0].id,
+              options: state.headphoneDevices.map((d) => [d.id, d.name]),
+              set: (v) => { switching(); set("surroundDevice", v); render(); } }
+          : { kind: "info", label: "Output", sub: "No playback device found besides Hi-Fi Cable" }]),
+    { kind: "seg", id: "soundMode", label: "Mode", value: mode, disabled: missing("hificable") && off,
+      options: [["normal", "Normal"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
+      set: (v) => {
+        if (v === mode) return;
+        switching();
+        // The format first, then surround on: one switch instead of two.
+        if (v !== "normal") set("surroundMode", v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71");
+        if (off !== (v === "normal")) set("surround", v !== "normal");
+        render();
+      } },
+    ...(missing("hificable") ? [{ kind: "note", tone: "warn", text: NEEDS.hificable }] : []),
+    // While Sidebar changes the Windows output itself: "Switching ...", never a warning.
+    ...(switchingNow()
+      ? [{ kind: "note", tone: "quiet", text: "Switching\u2026" }]
       : output.problem
       ? [{ kind: "action", id: "fixOutput", warn: true, label: (output.fix || "Fix") + " \u203a", sub: "\u26a0 " + output.problem,
           run: () => send({ type: "fixOutput" }) }]
+      : !off && problem
+      ? [{ kind: "note", tone: "warn", text: problem }]
+      : mode === "virtual"
+      ? [{ kind: "note", tone: "info", text: `Windows shows Hi-Fi Cable Input as its output: Sidebar takes the sound from there and plays it with surround on ${name || "the headphones"}.` }]
+      : mode === "real"
+      ? [{ kind: "note", tone: "info", text: `Windows shows Hi-Fi Cable Input as its output: Sidebar plays the sound as ${s.surroundMode === "speakers51" ? "5.1" : "7.1"} through ${name || "the ASIO driver"}.` }]
       : []),
     { kind: "meter" },
     { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
-    // Without surround Windows plays its own sound unchanged: the surround settings stay visible but greyed out.
-    // The output device itself is chosen in Windows; here it is only the format surround turns the sound into.
-    { kind: "seg", id: "surroundMode", label: "Format", value: s.surroundMode, disabled: off,
-      options: [["headphones", "Headphones"], ["speakers51", "5.1"], ["speakers71", "7.1"]] },
-    // Headphones: the device the headphone mix plays on (as in Virtual Surround Host). Windows itself plays to Hi-Fi Cable.
-    ...(s.surroundMode === "headphones"
-      ? [(state.headphoneDevices || []).length
-          ? { kind: "cycle", stack: true, id: "headphonesDevice", label: "Headphones", disabled: off,
-              value: state.headphonesDevice || state.headphoneDevices[0].id,
-              options: state.headphoneDevices.map((d) => [d.id, d.name]), sub: "The device surround plays on",
-              set: (v) => { state.headphonesDevice = v; send({ type: "headphonesDevice", value: v }); render(); } }
-          : { kind: "info", label: "Headphones", sub: "No playback device found besides Hi-Fi Cable", disabled: off }]
+    ...(mode === "virtual" && (state.rooms || []).length
+      ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
-    ...(s.surroundMode !== "speakers51"
-      ? [{ kind: "switch", id: "swapSideRear", label: "Swap side and rear", value: s.swapSideRear, disabled: off,
-          sub: s.swapSideRear ? "Side/Rear swapped · for games that mix up the surround pairs" : "Standard channel routing" }]
+    ...(mode === "real"
+      ? [{ kind: "seg", id: "surroundMode", label: "Format", sub: "Sets Hi-Fi Cable in Windows to match", value: s.surroundMode,
+          options: [["speakers51", "5.1"], ["speakers71", "7.1"]],
+          set: (v) => { if (v === s.surroundMode) return; switching(); set("surroundMode", v); render(); } }]
       : []),
-    ...(s.surroundMode !== "headphones"
-      ? [(state.asioDrivers || []).length
-          ? { kind: "cycle", stack: true, id: "asioDriver", label: "ASIO driver", value: state.asioDriver || state.asioDrivers[0], disabled: off,
-              options: state.asioDrivers.map((d) => [d, d]), sub: "Used for 5.1 and 7.1",
-              set: (v) => { state.asioDriver = v; send({ type: "asioDriver", value: v }); } }
-          : { kind: "info", label: "ASIO driver", sub: "No ASIO driver found", disabled: off }]
-      : []),
-    ...(s.surroundMode === "headphones" && (state.rooms || []).length
-      ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, disabled: off, options: state.rooms.map((r) => [r.id, r.name]) }]
+    // 5.1 has one pair of surround channels: nothing to swap.
+    ...(mode === "virtual" || (mode === "real" && s.surroundMode === "speakers71")
+      ? [{ kind: "switch", id: "swapSideRear", label: "Swap Side/Rear", value: s.swapSideRear,
+          sub: s.swapSideRear ? "Side/Rear swapped \u00b7 for games that mix up the surround pairs" : "Standard channel routing" }]
       : []),
     // As in Virtual Surround Host: volume keys, headphone correction (AutoEq), auto-reconnect.
     { heading: "Output" },
@@ -786,7 +820,7 @@ function render() {
 
   for (const row of rowsFor(page)) {
     if (row.heading) { container.append(el("div", "heading", row.heading)); continue; }
-    if (row.kind === "note") { container.append(el("p", "note", row.text)); continue; }
+    if (row.kind === "note") { container.append(el("p", "note" + (row.tone ? " " + row.tone : ""), row.text)); continue; }
     if (row.kind === "meter") { container.append(meterView()); continue; }
 
     const r = el("div", "row" + (row.disabled ? " disabled" : "") + (row.stack ? " stack" : ""));
@@ -941,7 +975,7 @@ function setValue(row, value) {
   if (row.set) { row.set(value); return; }
   // What is already running wins: the second one stays off until the first is turned off.
   if (row.id === "shader" && value && state.settings.lsEnabled) { render(); return; }
-  if (row.id === "surround") { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); }
+  if (row.id === "surround" || row.id === "swapSideRear" || row.id === "surroundRoom") { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); }
   if (row.id === "lsEnabled" && value && state.settings.shader) { render(); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
   send({ type: "set", key: row.id, value });
@@ -1155,8 +1189,8 @@ if (host) {
         (skipped.length ? ` \u00b7 not a HeSuVi preset: ${skipped.join(", ")}` : "");
       render();
     } else if (msg.type === "outputCheck") {
-      output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null };
-      if (!output.problem) switchingUntil = 0; // switched
+      output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null, switching: !!msg.switching };
+      if (!output.problem && !output.switching) switchingUntil = 0; // switched
       if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);

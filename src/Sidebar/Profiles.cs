@@ -54,6 +54,11 @@ public sealed class PanelSettings
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
+    // The Sound page's Output: the Windows device (Normal, Virtual Surround) and the ASIO driver (Real Surround).
+    // Empty: the one Sidebar picks, as before (the device Windows had, the first ASIO driver).
+    public string SurroundDevice { get; set; } = "";
+    public string SurroundAsio { get; set; } = "";
+    public string SurroundLayout { get; set; } = "7.1"; // Real Surround's last format, kept while the mode is another
     public bool Shader { get; set; }
     public string ShaderScope { get; set; } = "global";   // global (the whole screen, Windows too, as in WinGlass), game (only the game window)
     public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
@@ -179,7 +184,13 @@ public sealed class PanelSettings
             case "flowScale" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 25, 100):
                 FlowScale = value.GetString()!; return true;
             case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
-                SurroundMode = value.GetString()!; return true;
+                SurroundMode = value.GetString()!;
+                if (SurroundMode != "headphones") SurroundLayout = SurroundMode == "speakers51" ? "5.1" : "7.1";
+                return true;
+            case "surroundDevice" when value.ValueKind == JsonValueKind.String && IsDeviceName(value.GetString()):
+                SurroundDevice = value.GetString()!; return true;
+            case "surroundAsio" when value.ValueKind == JsonValueKind.String && IsDeviceName(value.GetString()):
+                SurroundAsio = value.GetString()!; return true;
             case "speakerOrder" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "standard", "straight"):
                 SpeakerOrder = value.GetString()!; return true;
             case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
@@ -240,6 +251,9 @@ public sealed class PanelSettings
         return name.Length > 0 && System.IO.Path.GetFileName(name) == name;
     }
 
+    /// <summary>A Windows device id or an ASIO driver name (empty: Sidebar picks).</summary>
+    private static bool IsDeviceName(string? v) => v is not null && v.Length <= 300 && !v.Any(char.IsControl);
+
     private static bool Allowed(string? v, params string[] options) => v is not null && options.Contains(v);
 
     private static bool Decimal(string? v, double min, double max) =>
@@ -263,7 +277,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 7;
+        public int Version { get; set; } = 8;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
@@ -379,9 +393,19 @@ public sealed class ProfileStore
                         settings.SpeakerOrder = "standard";
                     }
             }
-            if (loaded.Version < 7)
+            if (loaded.Version < 8)
             {
-                loaded.Version = 7;
+                // Version 8: the Sound page has an Output per profile (Normal, Virtual Surround, Real Surround). Older
+                // profiles had none, so surround goes off once everywhere (global and every per-game profile) and is
+                // set again with the new Output; nothing else in the profiles changes.
+                var on = 0;
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null && settings.Surround) { settings.Surround = false; on++; }
+                if (on > 0) Log.Info($"[profiles] surround turned off in {on} profile(s) for the new Output setting");
+            }
+            if (loaded.Version < 8)
+            {
+                loaded.Version = 8;
                 _model = loaded;
                 Save();
                 return;

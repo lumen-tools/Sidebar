@@ -60,7 +60,7 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
     public (string[] Names, float[] Levels)? Meter() => _surround.TakeMeter();
-    public (string Device, string? Problem, string? Fix) OutputStatus() => _surround.OutputStatus();
+    public (string Device, string? Problem, string? Fix, bool Switching) OutputStatus() => _surround.OutputStatus();
     public void ResetSettings() => _surround.ResetConfig();
     public string? SurroundChainProblem() => _surround.ChainProblem();
     public void FixSurroundChain() => _surround.FixChain();
@@ -121,8 +121,13 @@ public sealed class EngineHost : IDisposable
         finally { Volatile.Write(ref _closing, 0); }
     }
 
+    private string? _lastSound;
+
     public void Apply(GameInfo? game, PanelSettings settings)
     {
+        // The sound settings changed: Sidebar is about to change the Windows output itself (no warning meanwhile).
+        var sound = $"{settings.Surround}|{settings.SurroundMode}|{settings.SurroundDevice}|{settings.SurroundAsio}|{settings.SurroundRoom}|{settings.SwapSideRear}";
+        if (sound != _lastSound) { _lastSound = sound; _surround.ExpectSwitch(); }
         lock (_gate) _pending = (game, settings.Clone());
         if (_worker is null)
         {

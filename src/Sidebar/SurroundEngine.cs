@@ -53,6 +53,16 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private volatile bool _stopping;   // streams are being stopped on purpose: their "stopped" events are no failures
     private DateTime _lastReconnect;
     private string? _lastStartError;
+    // The Output chosen on the Sound page (empty: Sidebar picks, as before).
+    private string _device = "", _asio = "";
+    private string? _normalApplied;      // Normal: the device last made the Windows output
+    private string? _waitingFor;         // the chosen output is not connected: its name (surround waits for it)
+    private long _switchMark;            // when Sidebar last changed the Windows output itself (or is about to)
+    private const int SwitchGraceMs = 4000;
+
+    /// <summary>Sidebar is about to change the Windows output (settings or game changed): no warning meanwhile.</summary>
+    public void ExpectSwitch() => Interlocked.Exchange(ref _switchMark, Environment.TickCount64);
+    private bool Switching => Environment.TickCount64 - Interlocked.Read(ref _switchMark) < SwitchGraceMs;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
     private readonly object _meterLock = new();
@@ -119,7 +129,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// Surround on: games must play to Hi-Fi Cable Input with the right number of channels.
     /// Surround off: Hi-Fi Cable Input must not be the output, or nothing is heard.
     /// </summary>
-    public (string Device, string? Problem, string? Fix) OutputStatus()
+    public (string Device, string? Problem, string? Fix, bool Switching) OutputStatus()
+    {
+        var (device, problem, fix) = CheckOutput();
+        // While Sidebar changes the output itself, what Windows shows is not wrong yet: "Switching ..." instead.
+        if (problem is not null && Switching) return (device, null, null, true);
+        return (device, problem, fix, false);
+    }
+
+    private (string Device, string? Problem, string? Fix) CheckOutput()
     {
         var running = _running;
         try
@@ -127,6 +145,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             using var e = new MMDeviceEnumerator();
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             var isCable = IsCable(current);
+            // The chosen output is not connected: Windows plays as usual until it is; the panel says so itself.
+            if (running is not null && _waitingFor is not null) return (current.FriendlyName, null, null);
             if (running is null)
                 return isCable
                     ? (current.FriendlyName, "Surround is off, but Windows still plays to Hi-Fi Cable Input: there is no sound", "Use my speakers / headphones")
@@ -161,7 +181,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (running is null)
                 {
                     // Surround off: back to the device the user had before Hi-Fi Cable (or any other active output).
-                    var back = _config.PreviousDefaultId ?? _config.HeadphonesDeviceId;
+                    var back = _device != "" ? _device : _config.PreviousDefaultId ?? _config.HeadphonesDeviceId;
                     MMDevice? target = null;
                     if (back is not null) { try { target = e.GetDevice(back); } catch { } }
                     if (target is null || target.State != DeviceState.Active)
@@ -337,7 +357,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// </summary>
     private void Watchdog()
     {
-        if (!_config.AutoReconnect || _running is null || _stopping) return;
+        if (_running is null || _stopping) return;
+        if (_waitingFor is not null)
+        {
+            // The chosen output is not connected: surround starts as soon as it is (whatever auto-reconnect says).
+            if (OutputPresent()) _audio.BeginInvoke(() => { _lastReconnect = default; Reconnect(); });
+            return;
+        }
+        if (!_config.AutoReconnect) return;
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
         _audio.BeginInvoke(Reconnect);
     }
@@ -674,17 +701,82 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             : settings.SurroundMode;
         // Side/Rear swap (7.1 only: 5.1 has one pair of surround channels).
         if (want is not null && settings.SwapSideRear && settings.SurroundMode != "speakers51") want += "|swap";
-        if (want == _running) return;
-        _audio.Invoke(() => Switch(want, game is not null));
+        var device = settings.SurroundDevice ?? "";
+        var asio = settings.SurroundAsio ?? "";
+        var outputChanged = device != _device || asio != _asio;
+        _device = device;
+        _asio = asio;
+        if (want is null)
+        {
+            // Normal: Windows plays to the chosen device (set when the choice or the profile changes, never forced
+            // again: a device chosen in Windows afterwards stays).
+            if (_running is not null) { _audio.Invoke(() => Switch(null, game is not null)); _normalApplied = device; return; }
+            if (device != "" && device != _normalApplied) _audio.Invoke(() => UseDevice(device));
+            _normalApplied = device;
+            return;
+        }
+        _normalApplied = null;
+        if (want == _running && !outputChanged) return;
+        _audio.Invoke(() => { _running = null; Switch(want, game is not null); });
+    }
+
+    /// <summary>Normal: makes the chosen device the Windows output (if it is connected).</summary>
+    private void UseDevice(string id)
+    {
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            MMDevice? d = null;
+            try { d = e.GetDevice(id); } catch { }
+            if (d is null || d.State != DeviceState.Active || IsCable(d)) { Log.Info("[surround] normal: the chosen output is not connected"); return; }
+            var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (current.ID == d.ID) return;
+            ExpectSwitch();
+            if (PolicyConfig.SetDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
+        }
+        catch (Exception ex) { Log.Error("[surround] output could not be set", ex); }
+    }
+
+    /// <summary>Whether the chosen output (device or ASIO driver) of the wanted surround is there.</summary>
+    private bool OutputPresent()
+    {
+        var running = _running;
+        if (running is null) return true;
+        if (running.StartsWith("speakers")) return _asio == "" || AsioDrivers().Contains(_asio);
+        if (_device == "") return true;
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            return e.GetDevice(_device).State == DeviceState.Active;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>The name of a chosen device that is not connected (from Windows' list of all devices, or the id).</summary>
+    private static string DeviceName(MMDeviceEnumerator e, string id)
+    {
+        try { return e.GetDevice(id).FriendlyName; } catch { }
+        return "The chosen output";
     }
 
     private void Switch(string? want, bool gameRunning)
     {
+        ExpectSwitch();
+        try { SwitchCore(want, gameRunning); }
+        finally { ExpectSwitch(); } // the grace runs from the end of the switch
+    }
+
+    private void SwitchCore(string? want, bool gameRunning)
+    {
         StopStreams();
+        var wasWaiting = _waitingFor;
+        _waitingFor = null;
         if (want is null)
         {
-            // Surround off: Windows plays to the headphones chosen for surround, so on/off is a direct A/B comparison.
-            if (_running is not null && HeadphonesDevice is { } phones)
+            // Normal: Windows plays to the Output chosen on the Sound page, else to the headphones surround used,
+            // so on/off is a direct A/B comparison.
+            var target = _device != "" ? _device : HeadphonesDevice;
+            if (_running is not null && target is { } phones)
                 try { if (PolicyConfig.SetDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
@@ -706,8 +798,31 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 return;
             }
 
-            // Remember the device the user had, to give it back when surround goes off.
             var current = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+
+            // The chosen output is not connected: Windows keeps playing as usual (not to Hi-Fi Cable, where nothing
+            // would be heard) and surround starts as soon as it is there (the watchdog looks every 3 s).
+            var speakers = !want.StartsWith("headphones");
+            var missing = speakers
+                ? (_asio != "" && !AsioDrivers().Contains(_asio) ? _asio : null)
+                : (_device != "" && !IsActive(enumerator, _device) ? DeviceName(enumerator, _device) : null);
+            if (missing is not null)
+            {
+                if (current.ID == cableOut.ID)
+                {
+                    var back = new[] { _config.PreviousDefaultId, _config.HeadphonesDeviceId }
+                        .Where(id => id is not null && id != _device && IsActive(enumerator, id!)).FirstOrDefault()
+                        ?? enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(d => !IsCable(d))?.ID;
+                    if (back is not null) PolicyConfig.SetDefault(back);
+                }
+                if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected: surround waits for it");
+                _waitingFor = missing;
+                Status = $"{missing} is not connected. Surround starts as soon as it is; until then Windows plays as usual.";
+                _running = want;
+                return;
+            }
+
+            // Remember the device the user had, to give it back when surround goes off.
             if (current.ID != cableOut.ID)
             {
                 // The device in use until now: surround gives it back when it goes off, and plays the
@@ -782,6 +897,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch { return false; }
     }
 
+    private static bool IsActive(MMDeviceEnumerator e, string id)
+    {
+        try { var d = e.GetDevice(id); return d.State == DeviceState.Active && !IsCable(d); }
+        catch { return false; }
+    }
+
     private static MMDevice? Find(MMDeviceEnumerator e, DataFlow flow, string name) =>
         e.EnumerateAudioEndPoints(flow, DeviceState.Active).FirstOrDefault(IsCable);
 
@@ -809,7 +930,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         CloseDesktop();
         MMDevice? phones = null;
-        if (_config.HeadphonesDeviceId is { } id)
+        if ((_device != "" ? _device : _config.HeadphonesDeviceId) is { } id)
             try { phones = enumerator.GetDevice(id); } catch { }
         if (phones is null || phones.State != DeviceState.Active || IsCable(phones))
         {
@@ -924,7 +1045,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var drivers = AsioOut.GetDriverNames();
-        var driver = _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
+        var driver = _asio != "" && drivers.Contains(_asio) ? _asio
+            : _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
         if (driver is null)
         {
             Status = "No ASIO driver found";

@@ -187,7 +187,7 @@ public sealed class App : Application
         _deviceChecking = true;
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            (string Device, string? Problem, string? Fix) output = ("", null, null);
+            (string Device, string? Problem, string? Fix, bool Switching) output = ("", null, null, false);
             string? chain = null;
             try { output = _engines.OutputStatus(); } catch { }
             try { chain = _engines.SurroundChainProblem(); } catch { }
@@ -198,13 +198,16 @@ public sealed class App : Application
                 else if (output.Problem is null) _fixFailed = false;
                 var problem = output.Problem is null ? null
                     : _fixFailed ? output.Problem + ". Sidebar could not change it: set the output in the Windows sound settings." : output.Problem;
-                var key = output.Device + "|" + problem;
+                var key = output.Device + "|" + problem + "|" + output.Switching;
                 if (key != _lastOutputProblem)
                 {
                     _lastOutputProblem = key;
-                    _panel?.Send(new { type = "outputCheck", device = output.Device, problem, fix = output.Fix });
+                    _panel?.Send(new { type = "outputCheck", device = output.Device, problem, fix = output.Fix, switching = output.Switching });
                     if (problem is not null) Log.Info($"[surround] output check: {problem}");
                 }
+                // Switching: look again shortly, so "Switching ..." turns into the result.
+                if (output.Switching)
+                    ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1000); Dispatcher.BeginInvoke(() => CheckDevices()); });
                 if (chain != _lastChainProblem)
                 {
                     _lastChainProblem = chain;
@@ -513,7 +516,7 @@ public sealed class App : Application
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v)) ApplyCurrent();
                 PushState();
                 // Surround switched: check the Windows output once it has been set (the engines switch in the background).
-                if (k.GetString() is "surround" or "surroundMode")
+                if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio")
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         Thread.Sleep(300); Dispatcher.BeginInvoke(() => CheckDevices());

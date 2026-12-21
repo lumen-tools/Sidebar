@@ -54,6 +54,11 @@ button { font: inherit; color: inherit; }
 .action { height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--seg); font-size: 14px; font-weight: 500; cursor: pointer; }
 .action.danger { color: #ff9b9b; }
 .note { font-size: 13px; line-height: 19px; color: var(--muted); margin: 10px 0 0; }
+/* Sound page: a hint (accent), a warning (amber), "Switching ..." (quiet), boxed like a row. */
+.note.info, .note.warn, .note.quiet { border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; }
+.note.info { background: rgba(77, 163, 255, 0.14); color: #8cc4ff; }
+.note.warn { background: rgba(255, 193, 77, 0.16); color: #ffc14d; }
+.note.quiet { background: rgba(255, 255, 255, 0.06); }
 .badge { font-size: 12px; color: var(--quiet); }
 
 .hints { display: flex; justify-content: space-between; font-size: 13px; color: var(--quiet); padding-top: 12px; }
