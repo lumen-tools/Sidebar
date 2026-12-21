@@ -48,52 +48,127 @@ internal sealed class LoopbackSource : IDisposable
         if (startError is not null) { Dispose(); throw new InvalidOperationException("loopback could not start: " + startError.Message, startError); }
     }
 
+    /// <summary>Windows closed the stream: the device's format or layout changed, or its driver restarted.</summary>
+    private const int DeviceInvalidated = unchecked((int)0x88890004);
+
+    /// <summary>One open pair of streams on the device: the silent render stream and the loopback capture.</summary>
+    private sealed class Session : IDisposable
+    {
+        public AudioClient Capture = null!, Render = null!;
+        public AudioCaptureClient CaptureService = null!;
+        public AudioRenderClient RenderService = null!;
+        public int RenderFrames;
+        public SampleFormat Format;
+        public int Channels, SampleRate;
+
+        public void Dispose()
+        {
+            try { Capture?.Stop(); } catch { }
+            try { Render?.Stop(); } catch { }
+            try { Capture?.Dispose(); } catch { }
+            try { Render?.Dispose(); } catch { }
+        }
+    }
+
+    private Session Open(MMDeviceEnumerator enumerator, AutoResetEvent ready)
+    {
+        var session = new Session();
+        try
+        {
+            var device = enumerator.GetDevice(_deviceId);
+            session.Capture = device.AudioClient;
+            session.Render = device.AudioClient;
+            var mix = session.Capture.MixFormat;
+            session.Channels = mix.Channels;
+            session.SampleRate = mix.SampleRate;
+            session.Render.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.EventCallback, 0, 0, mix, Guid.Empty);
+            session.Render.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
+            session.Capture.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback, 2_000_000 /* 200 ms */, 0, mix, Guid.Empty);
+            session.RenderService = session.Render.AudioRenderClient;
+            session.CaptureService = session.Capture.AudioCaptureClient;
+            session.RenderFrames = session.Render.BufferSize;
+            session.RenderService.GetBuffer(session.RenderFrames);
+            session.RenderService.ReleaseBuffer(session.RenderFrames, AudioClientBufferFlags.Silent);
+            session.Render.Start();
+            session.Capture.Start();
+            session.Format = Parse(mix);
+            return session;
+        }
+        catch { session.Dispose(); throw; }
+    }
+
+    /// <summary>
+    /// After Windows closed the stream: opens it again on the same device, right away, as long as the device still
+    /// has the channels and sample rate this source was made for (everything after it is built for those). Then the
+    /// rest of the chain (headphones, ASIO) keeps running and only a few milliseconds are missing. Null if the format
+    /// is different now or the device does not come back within 2 s: then the chain has to be built anew.
+    /// </summary>
+    private Session? Reopen(MMDeviceEnumerator enumerator, AutoResetEvent ready)
+    {
+        var since = DateTime.UtcNow;
+        Exception? last = null;
+        while (!_stop && DateTime.UtcNow - since < TimeSpan.FromSeconds(2))
+        {
+            try
+            {
+                var session = Open(enumerator, ready);
+                if (session.Channels != Channels || session.SampleRate != SampleRate)
+                {
+                    Log.Info($"[surround] Hi-Fi Cable Input changed to {session.Channels} ch, {session.SampleRate} Hz: the chain is built anew");
+                    session.Dispose();
+                    return null;
+                }
+                Log.Info($"[surround] Windows closed the Hi-Fi Cable stream: opened again in {(DateTime.UtcNow - since).TotalMilliseconds:0} ms");
+                return session;
+            }
+            catch (Exception ex) { last = ex; Thread.Sleep(50); }
+        }
+        if (last is not null && !_stop) Log.Info($"[surround] Hi-Fi Cable stream could not be opened again within 2 s: {last.Message}");
+        return null;
+    }
+
     private void Run(ManualResetEventSlim started, Action<Exception> startFailed)
     {
-        AudioClient? capture = null, render = null;
+        Session? session = null;
         using var ready = new AutoResetEvent(false);
         MMDeviceEnumerator? enumerator = null;
         try
         {
             enumerator = new MMDeviceEnumerator();
-            var device = enumerator.GetDevice(_deviceId);
-            capture = device.AudioClient;
-            render = device.AudioClient;
-            var mix = capture.MixFormat;
-            render.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.EventCallback, 0, 0, mix, Guid.Empty);
-            render.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle());
-            capture.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback, 2_000_000 /* 200 ms */, 0, mix, Guid.Empty);
-            var renderService = render.AudioRenderClient;
-            var captureService = capture.AudioCaptureClient;
-            var renderFrames = render.BufferSize;
-            renderService.GetBuffer(renderFrames);
-            renderService.ReleaseBuffer(renderFrames, AudioClientBufferFlags.Silent);
-            render.Start();
-            capture.Start();
-
-            var format = Parse(mix);
+            session = Open(enumerator, ready);
             started.Set();
 
             var samples = new float[Channels * 4096];
             while (!_stop)
             {
-                ready.WaitOne(100);
-                // Keep the silent stream topped up.
-                var padding = render.CurrentPadding;
-                if (renderFrames > padding)
+                try
                 {
-                    renderService.GetBuffer(renderFrames - padding);
-                    renderService.ReleaseBuffer(renderFrames - padding, AudioClientBufferFlags.Silent);
+                    ready.WaitOne(100);
+                    // Keep the silent stream topped up.
+                    var padding = session.Render.CurrentPadding;
+                    if (session.RenderFrames > padding)
+                    {
+                        session.RenderService.GetBuffer(session.RenderFrames - padding);
+                        session.RenderService.ReleaseBuffer(session.RenderFrames - padding, AudioClientBufferFlags.Silent);
+                    }
+                    // Collect every recorded packet.
+                    while (!_stop && session.CaptureService.GetNextPacketSize() > 0)
+                    {
+                        var data = session.CaptureService.GetBuffer(out var frames, out var flags);
+                        if (samples.Length < frames * Channels) samples = new float[frames * Channels];
+                        if ((flags & AudioClientBufferFlags.Silent) != 0 || data == IntPtr.Zero) Array.Clear(samples, 0, frames * Channels);
+                        else Convert(data, frames, session.Format, samples);
+                        session.CaptureService.ReleaseBuffer(frames);
+                        if (frames > 0) Data?.Invoke(samples, frames);
+                    }
                 }
-                // Collect every recorded packet.
-                while (!_stop && captureService.GetNextPacketSize() > 0)
+                catch (COMException ex) when (ex.HResult == DeviceInvalidated && !_stop)
                 {
-                    var data = captureService.GetBuffer(out var frames, out var flags);
-                    if (samples.Length < frames * Channels) samples = new float[frames * Channels];
-                    if ((flags & AudioClientBufferFlags.Silent) != 0 || data == IntPtr.Zero) Array.Clear(samples, 0, frames * Channels);
-                    else Convert(data, frames, format, samples);
-                    captureService.ReleaseBuffer(frames);
-                    if (frames > 0) Data?.Invoke(samples, frames);
+                    // Windows closed the stream (e.g. a while after Hi-Fi Cable's layout changed): open it again in
+                    // place instead of rebuilding the whole chain.
+                    session.Dispose();
+                    session = null;
+                    session = Reopen(enumerator, ready) ?? throw ex;
                 }
             }
         }
@@ -104,15 +179,12 @@ internal sealed class LoopbackSource : IDisposable
         }
         finally
         {
-            try { capture?.Stop(); } catch { }
-            try { render?.Stop(); } catch { }
-            try { capture?.Dispose(); } catch { }
-            try { render?.Dispose(); } catch { }
+            session?.Dispose();
             try { enumerator?.Dispose(); } catch { }
         }
     }
 
-    private readonly record struct SampleFormat(bool Float, int Bytes, int BlockAlign);
+    internal readonly record struct SampleFormat(bool Float, int Bytes, int BlockAlign);
 
     private static SampleFormat Parse(WaveFormat w)
     {
