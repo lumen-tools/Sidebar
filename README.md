@@ -114,7 +114,7 @@ Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and HWiNFO and its ow
 | FPS limit | `RTSS.exe` |
 | Overlay | `LTMangoHudWindows.exe`; `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
 | Shader | `WinGlass.exe` |
-| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Live.Meter.exe` |
+| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe` (Live Meter only measures and may keep running) |
 
 To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossless Scaling is not closed: Sidebar uses your own one (see *Lossless Scaling*); after Sidebar ends you can open it as usual.
 
