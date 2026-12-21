@@ -13,6 +13,9 @@ internal sealed class VolumeFollower : IDisposable
     private readonly string _cableId, _phonesId;
     private readonly System.Threading.Timer _timer;
     private AudioEndpointVolume? _cable, _phones;
+    // The devices are kept as long as their volume controls are used: NAudio frees a device's volume control when
+    // the device itself is collected by .NET, after which every call fails ("COM object separated from its RCW").
+    private MMDevice? _cableDevice, _phonesDevice;
     private DateTime _lastLookup;
     private int _holdTicks;
     private bool _first = true;
@@ -48,16 +51,18 @@ internal sealed class VolumeFollower : IDisposable
             {
                 _lastLookup = DateTime.UtcNow;
                 using var e = new MMDeviceEnumerator();
-                try { _cable ??= e.GetDevice(_cableId).AudioEndpointVolume; } catch { _cable = null; }
+                if (_cable is null)
+                    try { _cableDevice = e.GetDevice(_cableId); _cable = _cableDevice.AudioEndpointVolume; }
+                    catch { _cable = null; _cableDevice = null; }
                 if (_phones is null)
-                    try { _phones = e.GetDevice(_phonesId).AudioEndpointVolume; }
-                    catch { _phones = null; _phonesFailures++; }
+                    try { _phonesDevice = e.GetDevice(_phonesId); _phones = _phonesDevice.AudioEndpointVolume; }
+                    catch { _phones = null; _phonesDevice = null; _phonesFailures++; }
             }
             if (_cable is null) { SoftwareGain = 1f; return; }
 
             float scalar; bool muted; float db;
             try { scalar = _cable.MasterVolumeLevelScalar; muted = _cable.Mute; db = _cable.MasterVolumeLevel; }
-            catch { _cable = null; SoftwareGain = 1f; return; }
+            catch { _cable = null; _cableDevice = null; SoftwareGain = 1f; return; }
 
             // Only while Windows plays into Hi-Fi Cable. Switched to another output (e.g. the headphones directly), the
             // volume keys change that device: copying the cable's volume to it would undo every change.
@@ -120,7 +125,7 @@ internal sealed class VolumeFollower : IDisposable
                 {
                     if (_phonesFailures == 0) Log.Error("[volume] the headphones' volume could not be set: opening them again", ex);
                     _phonesFailures++;
-                    _phones = null;
+                    _phones = null; _phonesDevice = null;
                     _lastLookup = default; // look the headphones up again on the next tick, not in two seconds
                 }
             // Sidebar's own gain only for headphones that really take no volume; meanwhile the sound stays as it is.
@@ -157,6 +162,12 @@ internal sealed class VolumeFollower : IDisposable
     public void Dispose()
     {
         _timer.Dispose();
-        lock (_gate) { _cable = null; _phones = null; }
+        lock (_gate)
+        {
+            _cable = null; _phones = null;
+            try { _cableDevice?.Dispose(); } catch { }
+            try { _phonesDevice?.Dispose(); } catch { }
+            _cableDevice = null; _phonesDevice = null;
+        }
     }
 }
