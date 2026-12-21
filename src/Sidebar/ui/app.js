@@ -79,6 +79,8 @@ function homeRows() {
         : s.surround ? "Surround \u00b7 " + surroundSub(s) : "Surround off" },
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
+    { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",
+      run: () => { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); } },
   ];
 }
 
@@ -245,8 +247,6 @@ function fpsRows() {
 function settingsRows() {
   return [
     { heading: "General" },
-    { kind: "action", id: "openSetup", label: "Check installed programs \u203a", sub: "What comes with Sidebar and what you install yourself",
-      run: () => { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); } },
     { kind: "switch", id: "autostart", label: "Start with Windows", sub: "Runs in the background, no tray icon",
       value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
     { heading: "Open the panel" },
@@ -272,7 +272,7 @@ function setupRows() {
   const rows = [
     { heading: "Setup" },
     // Closing works like "Done"; the page stays under Settings.
-    { kind: "action", id: "setupClose", label: "\u2715  Close", sub: "You find this page again under Settings \u203a Check installed programs",
+    { kind: "action", id: "setupClose", label: "\u2715  Close", sub: "You find this page again under Check installed programs (below Settings)",
       run: () => { send({ type: "setupDone" }); openPage("home"); } },
     { kind: "note", text: "Sidebar brings its own engines. RTSS, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
   ];
@@ -614,9 +614,9 @@ function missing(id) {
   return !!c && !c.found;
 }
 const NEEDS = {
-  rtss: "Needs RTSS \u00b7 install it from Settings \u203a Check installed programs",
-  hificable: "Needs VB-Audio HiFi-Cable \u00b7 install it from Settings \u203a Check installed programs",
-  lossless: "Frame Gen and LS1 need Lossless Scaling (Steam) \u00b7 Settings \u203a Check installed programs",
+  rtss: "Needs RTSS \u00b7 install it from Check installed programs (below Settings)",
+  hificable: "Needs VB-Audio HiFi-Cable \u00b7 install it from Check installed programs (below Settings)",
+  lossless: "Frame Gen and LS1 need Lossless Scaling (Steam) \u00b7 Check installed programs (below Settings)",
 };
 
 function lsSwitchRow(s) {
@@ -648,7 +648,7 @@ function losslessRows() {
     { heading: "Frame generation" },
     { kind: "info", label: "Type", sub: "LSFG 3.1 \u00b7 from your Lossless Scaling" },
     { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, disabled: missing("lossless") && fgMode === "off",
-      sub: missing("lossless") ? "Needs Lossless Scaling (Steam) \u00b7 Settings \u203a Check installed programs" : frameGenSub(s),
+      sub: missing("lossless") ? "Needs Lossless Scaling (Steam) \u00b7 Check installed programs (below Settings)" : frameGenSub(s),
       options: [["off", "Off"], ["fixed", "Fixed"], ["fractional", "Fractional"], ["adaptive", "Adaptive"]],
       set: (v) => setSetting("frameGen", v === "off" ? "off" : v === "fixed" ? `x${fixedN}` : v) },
     ...(fgMode === "fixed"
@@ -1076,7 +1076,7 @@ function nav(key) {
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
       else if (page === "setup" && state.showSetup) { send({ type: "setupDone" }); openPage("home"); } // closed like "Done"
-      else if (page === "setup") openPage("settings");
+      else if (page === "setup") openPage("home");
       else if (page === "autoeq") openPage("sound");
       else if (page === "overlayHidden") openPage("overlay");
       else if (page !== "home") openPage("home");
