@@ -210,6 +210,12 @@ internal sealed class ControllerBridge : IDisposable
             };
             _lastPlug = DateTime.UtcNow;
             try { pad.Connect(); }
+            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 0)
+            {
+                // ViGEmBus reports success as an error ("Der Vorgang wurde erfolgreich beendet"): the controller IS
+                // plugged in. Taken as plugged in; treated as a failure, a second one was plugged in right after.
+                Log.Info("[controller] ViGEmBus reported success as an error: virtual controller kept");
+            }
             catch
             {
                 // ViGEmBus may have plugged it in all the same: unplugged, so no unknown virtual controller stays.
