@@ -211,13 +211,14 @@ internal sealed class ControllerBridge : IDisposable
 
     private IXbox360Controller? Add(int realSlot)
     {
+        var switchedOff = new List<PnPDevice>(); // real controllers switched off for a moment (always switched on again)
         try
         {
             HideRealControllers(); // a controller plugged in after Sidebar started
             _knownReal.Add(realSlot);
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
-            var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see FirstSlot)
+            var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see SwitchRealOff)
             pad.FeedbackReceived += (_, e) =>
             {
                 // Rumble from the game goes to the real controller.
@@ -225,6 +226,11 @@ internal sealed class ControllerBridge : IDisposable
                 Native.XInputSetState((uint)rumbleTo[0], ref v);
             };
             _lastPlug = DateTime.UtcNow;
+            // Windows gives the first free slot. If the real controller holds an earlier one, the virtual controller
+            // would land behind it, where games that read only the first slot never look: the real controller is
+            // switched off while the virtual one is plugged in, and switched on again right after.
+            var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
+            if (firstFree > realSlot) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -239,6 +245,7 @@ internal sealed class ControllerBridge : IDisposable
             {
                 // ViGEmBus may have plugged it in all the same: unplugged, so no unknown virtual controller stays.
                 try { pad.Disconnect(); } catch { }
+                SwitchRealOn(switchedOff);
                 _lastPlug = DateTime.UtcNow;
                 throw;
             }
@@ -267,89 +274,73 @@ internal sealed class ControllerBridge : IDisposable
                 // Cannot be unplugged after a false error (ViGEm takes it for not plugged in): it stays and counts as
                 // the virtual controller, so no second one is plugged in.
                 Log.Info("[controller] virtual controller plugged in, its slot unknown: kept (no second one)");
+                SwitchRealOn(switchedOff);
                 return pad;
             }
             if (!known)
             {
                 // Without its slot the virtual controller would be taken for a real one (and copied again).
                 pad.Disconnect();
+                SwitchRealOn(switchedOff);
                 Log.Info("[controller] virtual controller got no XInput slot: removed");
                 return null;
             }
             var virtualSlot = -1;
             try { virtualSlot = pad.UserIndex; } catch { lock (VirtualSlots) virtualSlot = VirtualSlots.Count > 0 ? VirtualSlots.Max() : -1; }
-            Log.Info($"[controller] virtual controller (slot {virtualSlot + 1}) for the real one in slot {realSlot + 1}");
-            if (virtualSlot > realSlot && !falseError)
+            if (switchedOff.Count > 0)
             {
-                var moved = FirstSlot(pad, realSlot);
-                if (moved is int newReal) { rumbleTo[0] = newReal; _movedTo = newReal; }
+                var newReal = SwitchRealOn(switchedOff, virtualSlot);
+                if (newReal is int moved) { rumbleTo[0] = moved; _movedTo = moved; }
+                Log.Info($"[controller] virtual controller in slot {virtualSlot + 1} (games read it first), real one now in slot {(newReal is int n ? n + 1 : 0)}");
             }
+            else Log.Info($"[controller] virtual controller (slot {virtualSlot + 1}) for the real one in slot {realSlot + 1}");
+            _lastPlug = DateTime.UtcNow;
             return pad;
         }
-        catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); return null; }
+        catch (Exception ex)
+        {
+            Log.Error("[controller] virtual controller could not be added", ex);
+            SwitchRealOn(switchedOff);
+            return null;
+        }
     }
 
     private int? _movedTo; // set by Add when the real controller came back in another slot
 
-    /// <summary>
-    /// Many games only read the first controller slot. Windows gives slots in the order controllers arrive, so the
-    /// virtual controller lands behind the real one, which the games no longer see: they get no input at all. As in
-    /// Handheld Companion, the real controller is switched off for a moment, the virtual one plugged in again (it
-    /// takes the first free slot) and the real one switched on again (it takes the next one). Returns the real
-    /// controller's new slot, or null if that did not work (then everything stays as it was).
-    /// </summary>
-    private int? FirstSlot(IXbox360Controller pad, int realSlot)
+    /// <summary>Switches the real controllers off (their XInput devices) and waits until the slot is free.</summary>
+    private List<PnPDevice> SwitchRealOff(int realSlot)
     {
-        var real = new List<PnPDevice>();
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
-            if (!device.IsVirtual()) real.Add(device);
-        if (real.Count == 0) return null;
-        var disabled = new List<PnPDevice>();
+        var off = new List<PnPDevice>();
         try
         {
-            lock (VirtualSlots) VirtualSlots.Clear();
-            pad.Disconnect();
-            foreach (var d in real)
+            for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
             {
-                try { d.Disable(); disabled.Add(d); }
-                catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched off", ex); }
+                if (device.IsVirtual()) continue;
+                try { device.Disable(); off.Add(device); }
+                catch (Exception ex) { Log.Error($"[controller] {device.InstanceId} could not be switched off", ex); }
             }
-            // Wait until the real controller's slot is free.
-            for (var i = 0; i < 40 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
-            pad.Connect();
-            var vslot = -1;
-            for (var i = 0; i < 40 && vslot < 0; i++)
-            {
-                try { vslot = pad.UserIndex; } catch { Thread.Sleep(50); }
-            }
-            if (vslot >= 0) lock (VirtualSlots) VirtualSlots.Add(vslot);
-            var before = ConnectedSlots();
-            foreach (var d in disabled)
-                try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
-            disabled.Clear();
-            // The real controller's new slot: the one that appears now.
-            for (var i = 0; i < 60; i++)
-            {
-                var added = ConnectedSlots() & ~before;
-                if (vslot >= 0) added &= ~(1 << vslot);
-                if (added != 0)
-                {
-                    var slot = System.Numerics.BitOperations.TrailingZeroCount(added);
-                    Log.Info($"[controller] virtual controller now in slot {vslot + 1} (games read it first), real one in slot {slot + 1}");
-                    return slot;
-                }
-                Thread.Sleep(50);
-            }
-            Log.Info($"[controller] virtual controller now in slot {vslot + 1}; the real one did not come back in time");
-            return null;
+            for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
         }
-        catch (Exception ex)
+        catch (Exception ex) { Log.Error("[controller] real controllers could not be switched off", ex); }
+        return off;
+    }
+
+    /// <summary>Switches the real controllers on again; returns the real controller's new slot (null if unknown).</summary>
+    private static int? SwitchRealOn(List<PnPDevice> off, int virtualSlot = -1)
+    {
+        if (off.Count == 0) return null;
+        var before = ConnectedSlots();
+        foreach (var d in off)
+            try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
+        off.Clear(); // switched on: never twice
+        for (var i = 0; i < 80; i++)
         {
-            Log.Error("[controller] virtual controller could not be moved to the first slot", ex);
-            foreach (var d in disabled) try { d.Enable(); } catch { }
-            try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); } catch { }
-            return null;
+            var added = ConnectedSlots() & ~before;
+            if (virtualSlot >= 0) added &= ~(1 << virtualSlot);
+            if (added != 0) return System.Numerics.BitOperations.TrailingZeroCount(added);
+            Thread.Sleep(50);
         }
+        return null;
     }
 
     private static int ConnectedSlots()
