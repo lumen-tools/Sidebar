@@ -35,6 +35,13 @@ public sealed class EngineHost : IDisposable
     private readonly HwInfoEngine _hwinfo = new();
     private readonly IReadOnlyList<IEngine> _engines;
 
+    /// <summary>Programs the overlay never shows in, for both overlay engines.</summary>
+    public void SetOverlayHidden(IReadOnlyList<string> exes)
+    {
+        _fps.SetHidden(exes);
+        _overlay.SetHidden(exes);
+    }
+
     public EngineHost()
     {
         _engines =

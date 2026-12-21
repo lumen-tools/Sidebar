@@ -27,7 +27,7 @@ let focusIndex = 0;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
-const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "autoeq", "settings", "setup"];
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "settings", "setup"];
 let shaderStates = [];        // save states (Documents\Sidebar\Save States)
 let statesFolder = "";
 let stateName = "";           // the name typed for a new save state
@@ -409,6 +409,7 @@ function rowsFor(p) {
     case "shader": return [...shaderRows(), ...resetRows("shader", "Shader")];
     case "shaderBrowse": return shaderBrowseRows();
     case "shaderStates": return shaderStatesRows();
+    case "overlayHidden": return overlayHiddenRows();
     case "sound": return [...soundRows(), ...resetRows("sound", "Sound")];
     case "autoeq": return autoEqRows();
     case "setup": return setupRows();
@@ -420,6 +421,35 @@ function rowsFor(p) {
 
 const OVERLAY_LEVELS = [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
 const OVERLAY_LEVEL_NOTES = { off: "Hidden", "1": "Frame rate", "2": "Horizontal bar", "3": "Extended", "4": "Detailed" };
+
+function hiddenList() { return Array.isArray(state.overlayHidden) ? state.overlayHidden : []; }
+
+function setHidden(exe, hidden) {
+  const list = hiddenList().filter((e) => e.toLowerCase() !== exe.toLowerCase());
+  if (hidden) list.push(exe);
+  state.overlayHidden = list.sort((a, b) => a.localeCompare(b));
+  send({ type: "overlayHide", exe, hidden });
+  render();
+}
+
+function hideRow() {
+  const app = state.overlayApp;
+  if (!app) return { kind: "switch", id: "overlayHide", label: "Hide in this program", value: false, disabled: true,
+    sub: "Open the panel over a game or program" };
+  const hidden = hiddenList().some((e) => e.toLowerCase() === app.toLowerCase());
+  return { kind: "switch", id: "overlayHide", label: "Hide in " + app, value: hidden,
+    sub: hidden ? "The overlay never shows here" : "The overlay never shows in this program",
+    set: (v) => setHidden(app, v) };
+}
+
+// The programs the overlay is hidden in; A or a click shows it there again.
+function overlayHiddenRows() {
+  const rows = [{ heading: "Overlay hidden in" }];
+  if (!hiddenList().length) rows.push({ kind: "note", text: "No programs. Hide the overlay in a program on the Overlay page." });
+  for (const exe of hiddenList())
+    rows.push({ kind: "action", id: "unhide-" + exe, label: exe, sub: "Show the overlay here again", run: () => setHidden(exe, false) });
+  return rows;
+}
 
 function overlayRows() {
   const s = state.settings;
@@ -442,6 +472,11 @@ function overlayRows() {
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
     ...(rtss ? [] : [{ kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
       options: [["games", "In games"], ["always", "Always"]] }]),
+    // Programs the overlay never shows in (both engines), e.g. ones wrongly taken for games.
+    { heading: "Exceptions" },
+    hideRow(),
+    { kind: "action", id: "overlayHiddenList", label: "Hidden in \u203a",
+      sub: hiddenList().length ? hiddenList().join(", ") : "No programs yet", run: () => openPage("overlayHidden") },
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
     ...(rtss ? [] : [
@@ -1017,6 +1052,7 @@ function nav(key) {
       else if (page === "setup" && state.showSetup) send({ type: "close" }); // first setup: only "Done" ends it
       else if (page === "setup") openPage("settings");
       else if (page === "autoeq") openPage("sound");
+      else if (page === "overlayHidden") openPage("overlay");
       else if (page !== "home") openPage("home");
       else send({ type: "close" });
       break;

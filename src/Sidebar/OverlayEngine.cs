@@ -108,6 +108,26 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private static IntPtr FindEngineWindow() => FindWindow(WindowClass, null);
 
+    /// <summary>
+    /// The programs LT MangoHud never shows in: its own exception list ("Bypass", file names). It reads the list when it
+    /// starts, so a running engine is restarted.
+    /// </summary>
+    public void SetHidden(IReadOnlyList<string> exes)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RegKey);
+            var old = key.GetValue("Bypass") as string[] ?? [];
+            if (old.SequenceEqual(exes, StringComparer.OrdinalIgnoreCase)) return;
+            key.SetValue("Bypass", exes.Count == 0 ? new[] { "" } : exes.ToArray(), Microsoft.Win32.RegistryValueKind.MultiString);
+        }
+        catch (Exception ex) { Log.Error("[overlay] exception list could not be written", ex); return; }
+        if (!IsRunning()) return;
+        Dispose();
+        _process = null;
+        _applied = null; // the next Apply starts it again with the list
+    }
+
     public void Dispose()
     {
         var wnd = FindEngineWindow();

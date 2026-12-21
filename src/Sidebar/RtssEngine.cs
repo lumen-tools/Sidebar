@@ -733,8 +733,52 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// invisible after a restart (Sidebar running, panel "open", nothing on screen), and RTSS asked again and again to
     /// restart Sidebar ("Direct3D9Ex components cannot be hooked right now"). Written before RTSS starts.
     /// </summary>
+    private string[] _hiddenApps = [];
+
+    /// <summary>
+    /// The programs the RTSS overlay never shows in: their RTSS profile gets the OSD off. Taken out of the list, the
+    /// setting is removed from the profile again (the program follows the overlay switch once more).
+    /// </summary>
+    public void SetHidden(IReadOnlyList<string> exes)
+    {
+        var before = _hiddenApps;
+        _hiddenApps = exes.ToArray();
+        try
+        {
+            foreach (var exe in _hiddenApps) WriteOsdOff(exe, true);
+            foreach (var exe in before.Except(_hiddenApps, StringComparer.OrdinalIgnoreCase)) WriteOsdOff(exe, false);
+            if (_hooks is not null && _process is { HasExited: false }) _hooks.Update();
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS exception list could not be written", ex); }
+    }
+
+    private void WriteOsdOff(string exe, bool off)
+    {
+        var file = Path.Combine(_copyDir, "Profiles", exe + ".cfg");
+        if (off)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            if (!File.Exists(file)) File.WriteAllText(file, "");
+            Ini.Write(file, "OSD", "EnableOSD", "0");
+            return;
+        }
+        if (!File.Exists(file)) return;
+        // Only the key goes: other values of the profile (a per-game limit) stay.
+        var lines = File.ReadAllLines(file).ToList();
+        var section = "";
+        lines.RemoveAll(line =>
+        {
+            var t = line.Trim();
+            if (t.StartsWith('[')) { section = t; return false; }
+            return section.Equals("[OSD]", StringComparison.OrdinalIgnoreCase) && t.StartsWith("EnableOSD=", StringComparison.OrdinalIgnoreCase);
+        });
+        File.WriteAllLines(file, lines);
+    }
+
     private void KeepOutOfOwnProcesses()
     {
+        foreach (var exe in _hiddenApps)
+            try { WriteOsdOff(exe, true); } catch (Exception ex) { Log.Error($"[overlay] RTSS profile for {exe} could not be written", ex); }
         foreach (var exe in new[] { "Sidebar.exe", "SidebarStart.exe", "msedgewebview2.exe" })
         {
             try
@@ -853,6 +897,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _save(profile);
             _update();
         }
+
+        /// <summary>RTSS reads the profile files again (after Sidebar changed one directly).</summary>
+        public void Update() => _update();
     }
 }
 

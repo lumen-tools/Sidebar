@@ -143,6 +143,7 @@ public sealed class App : Application
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("controller View+Y"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
+        _engines.SetOverlayHidden(_profiles.OverlayHidden);
         ApplyCurrent();
 
         // First start (or right after installing): show the setup page.
@@ -253,11 +254,30 @@ public sealed class App : Application
         }
         if (_panel is null || _panel.IsOpen) return;
         Log.Info($"[panel] opened by {why}");
+        _frontApp = FrontApp();
         _games?.ForgetIfClosed();
         PushState();
         _panel.SlideDelayMs = _engines.FrameGenActive ? 250 : 0;
         _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
         CheckDevices(); // a wrong output is shown as soon as the panel is there
+    }
+
+    private string? _frontApp;
+
+    /// <summary>The program in front (not Sidebar, not the desktop), by file name.</summary>
+    private static string? FrontApp()
+    {
+        try
+        {
+            var front = Native.GetForegroundWindow();
+            if (front == IntPtr.Zero) return null;
+            Native.GetWindowThreadProcessId(front, out var pid);
+            if (pid == Environment.ProcessId) return null;
+            var path = Native.GetProcessPath(pid);
+            var name = path is null ? null : System.IO.Path.GetFileName(path);
+            return name is null || name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) ? null : name;
+        }
+        catch { return null; }
     }
 
     private void ClosePanel()
@@ -284,6 +304,14 @@ public sealed class App : Application
                 break;
             case "close":
                 ClosePanel();
+                break;
+            case "overlayHide" when msg.TryGetProperty("exe", out var hideExe) && hideExe.GetString() is { Length: > 0 } hx
+                                    && msg.TryGetProperty("hidden", out var hideOn):
+                _profiles.SetOverlayHidden(hx, hideOn.GetBoolean());
+                _engines.SetOverlayHidden(_profiles.OverlayHidden);
+                Log.Info($"[overlay] {(hideOn.GetBoolean() ? "hidden in" : "shown again in")} {hx}");
+                ApplyCurrent();
+                PushState();
                 break;
             case "overlayResetPct":
                 _engines.ResetOnePercentLow();
@@ -507,6 +535,9 @@ public sealed class App : Application
         {
             type = "state",
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
+            // The program the overlay can be hidden in: the game, else the program in front when the panel opened.
+            overlayApp = game?.Exe ?? _frontApp,
+            overlayHidden = _profiles.OverlayHidden,
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),
             status = _engines.Status(),

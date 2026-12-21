@@ -266,6 +266,19 @@ public sealed class ProfileStore
         public int Version { get; set; } = 7;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        // Programs the overlay never shows in (for every overlay engine), by file name.
+        public List<string> OverlayHidden { get; set; } = new();
+    }
+
+    public IReadOnlyList<string> OverlayHidden => _model.OverlayHidden ??= new();
+
+    public void SetOverlayHidden(string exe, bool hidden)
+    {
+        var list = _model.OverlayHidden ??= new();
+        list.RemoveAll(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase));
+        if (hidden) list.Add(exe);
+        list.Sort(StringComparer.OrdinalIgnoreCase);
+        Save();
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
