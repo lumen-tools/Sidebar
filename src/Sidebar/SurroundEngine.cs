@@ -1058,7 +1058,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 _goneDevice = _device;
                 Status = "";
                 _running = want;
-                ThreadPool.QueueUserWorkItem(_ => DevicesChanged?.Invoke());
+                if (wasWaiting != missing) ThreadPool.QueueUserWorkItem(_ => DevicesChanged?.Invoke()); // once, not every retry
                 return;
             }
 

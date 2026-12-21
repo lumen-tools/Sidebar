@@ -602,10 +602,13 @@ public sealed class App : Application
         {
             if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
         }
-        // The device just chosen in Windows is there even if the device list has not caught up yet.
+        // No output chosen yet (a profile from before the Output setting): Windows could still be on Hi-Fi Cable from
+        // the last session, which gives no sound without surround. It gets a real device, like a missing one.
+        else if (s.SurroundDevice == "")
+            missing = "(none chosen yet)";
         // The device just chosen in Windows counts as there for 10 s, until the device list has caught up; one the
         // engine found gone (checked live) is missing even if the list still has it.
-        else if (s.SurroundDevice != "")
+        else
         {
             var justChosen = s.SurroundDevice == _windowsChose && DateTime.UtcNow - _windowsChoseAt < TimeSpan.FromSeconds(10);
             var gone = _engines.GoneSoundDevice == s.SurroundDevice;
