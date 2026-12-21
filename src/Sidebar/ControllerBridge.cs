@@ -176,6 +176,21 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     var pad = _virtual[slot] ??= Add(slot);
                     if (pad is null) continue;
+                    if (_movedTo is int to)
+                    {
+                        // The real controller came back in another slot (the virtual one took the first): its
+                        // virtual controller now belongs to that slot.
+                        _movedTo = null;
+                        if (to != slot)
+                        {
+                            _virtual[slot] = null;
+                            _virtual[to] = pad;
+                            _knownReal.Remove(slot);
+                            _knownReal.Add(to);
+                            _packet[to] = 0;
+                            continue;
+                        }
+                    }
                     if (open)
                     {
                         if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
@@ -202,11 +217,12 @@ internal sealed class ControllerBridge : IDisposable
             _knownReal.Add(realSlot);
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
+            var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see FirstSlot)
             pad.FeedbackReceived += (_, e) =>
             {
                 // Rumble from the game goes to the real controller.
                 var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
-                Native.XInputSetState((uint)realSlot, ref v);
+                Native.XInputSetState((uint)rumbleTo[0], ref v);
             };
             _lastPlug = DateTime.UtcNow;
             var before = ConnectedSlots();
@@ -260,10 +276,80 @@ internal sealed class ControllerBridge : IDisposable
                 Log.Info("[controller] virtual controller got no XInput slot: removed");
                 return null;
             }
-            Log.Info($"[controller] virtual controller for the real one in slot {realSlot + 1}");
+            var virtualSlot = -1;
+            try { virtualSlot = pad.UserIndex; } catch { lock (VirtualSlots) virtualSlot = VirtualSlots.Count > 0 ? VirtualSlots.Max() : -1; }
+            Log.Info($"[controller] virtual controller (slot {virtualSlot + 1}) for the real one in slot {realSlot + 1}");
+            if (virtualSlot > realSlot && !falseError)
+            {
+                var moved = FirstSlot(pad, realSlot);
+                if (moved is int newReal) { rumbleTo[0] = newReal; _movedTo = newReal; }
+            }
             return pad;
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); return null; }
+    }
+
+    private int? _movedTo; // set by Add when the real controller came back in another slot
+
+    /// <summary>
+    /// Many games only read the first controller slot. Windows gives slots in the order controllers arrive, so the
+    /// virtual controller lands behind the real one, which the games no longer see: they get no input at all. As in
+    /// Handheld Companion, the real controller is switched off for a moment, the virtual one plugged in again (it
+    /// takes the first free slot) and the real one switched on again (it takes the next one). Returns the real
+    /// controller's new slot, or null if that did not work (then everything stays as it was).
+    /// </summary>
+    private int? FirstSlot(IXbox360Controller pad, int realSlot)
+    {
+        var real = new List<PnPDevice>();
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
+            if (!device.IsVirtual()) real.Add(device);
+        if (real.Count == 0) return null;
+        var disabled = new List<PnPDevice>();
+        try
+        {
+            lock (VirtualSlots) VirtualSlots.Clear();
+            pad.Disconnect();
+            foreach (var d in real)
+            {
+                try { d.Disable(); disabled.Add(d); }
+                catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched off", ex); }
+            }
+            // Wait until the real controller's slot is free.
+            for (var i = 0; i < 40 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
+            pad.Connect();
+            var vslot = -1;
+            for (var i = 0; i < 40 && vslot < 0; i++)
+            {
+                try { vslot = pad.UserIndex; } catch { Thread.Sleep(50); }
+            }
+            if (vslot >= 0) lock (VirtualSlots) VirtualSlots.Add(vslot);
+            var before = ConnectedSlots();
+            foreach (var d in disabled)
+                try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
+            disabled.Clear();
+            // The real controller's new slot: the one that appears now.
+            for (var i = 0; i < 60; i++)
+            {
+                var added = ConnectedSlots() & ~before;
+                if (vslot >= 0) added &= ~(1 << vslot);
+                if (added != 0)
+                {
+                    var slot = System.Numerics.BitOperations.TrailingZeroCount(added);
+                    Log.Info($"[controller] virtual controller now in slot {vslot + 1} (games read it first), real one in slot {slot + 1}");
+                    return slot;
+                }
+                Thread.Sleep(50);
+            }
+            Log.Info($"[controller] virtual controller now in slot {vslot + 1}; the real one did not come back in time");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[controller] virtual controller could not be moved to the first slot", ex);
+            foreach (var d in disabled) try { d.Enable(); } catch { }
+            try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); } catch { }
+            return null;
+        }
     }
 
     private static int ConnectedSlots()
