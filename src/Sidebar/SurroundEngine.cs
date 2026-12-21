@@ -826,8 +826,24 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private bool _statusWritten;
     private string? _cableName;
 
+    /// <summary>
+    /// The restart notice is about the game that was running when the speaker layout changed: once its window is gone
+    /// (closed or restarted) or another game runs, it is done. Switching to the desktop while it still runs keeps it.
+    /// </summary>
+    private void ClearRestartNotice(GameInfo? game)
+    {
+        if (Status != RestartNotice) return;
+        var was = _restartFor;
+        var closed = was is null || !Native.IsWindow(was.Window);
+        var other = game is not null && was is not null && game.Window != was.Window;
+        if (!closed && !other) return;
+        Status = "";
+        _restartFor = null;
+    }
+
     private void PublishStatus()
     {
+        ClearRestartNotice(_lastGame); // checked every 2 s: a closed game window is not reported as a game change
         try
         {
             var running = _running;
@@ -855,6 +871,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly object _applyGate = new();
     private GameInfo? _lastGame;
     private PanelSettings? _lastSettings;
+    private const string RestartNotice = "Restart the game so it uses the new speaker layout";
+    /// <summary>The game that was running when the speaker layout changed: the restart notice is about it only.</summary>
+    private GameInfo? _restartFor;
 
     /// <summary>"Bose ... is not connected: playing on Internal Speakers", or "" (shown on the Sound page, no warning).</summary>
 
@@ -864,6 +883,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             _lastGame = game;
             _lastSettings = settings;
+            ClearRestartNotice(game);
             ApplyConnected(game, settings); // a missing output is replaced in the profile by the app (ConnectedOutput)
         }
     }
@@ -1109,7 +1129,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 var ok = PolicyConfig.SetSpeakerLayout(cableOut.ID, channels, MaskFor(channels), mix.SampleRate);
                 notice = !ok ? $"Set Hi-Fi Cable Input to {LayoutName(channels)} in the Windows sound settings"
-                    : gameRunning ? "Restart the game so it uses the new speaker layout" : "";
+                    : gameRunning ? RestartNotice : "";
+                if (notice == RestartNotice) _restartFor = _lastGame;
             }
             // The chain's format: Hi-Fi Cable Input gets the sample rate and bit depth chosen on the Sound page; the
             // loopback and the headphones follow it below.
