@@ -93,6 +93,7 @@ public sealed class EngineHost : IDisposable
         ["frameGen"] = _frameGen.Status,
         ["surround"] = _surround.Status,
         ["surroundDevice"] = _surround.Detail,
+        ["surroundFallback"] = _surround.FallbackNote,
     };
 
     // Engines can take a moment (starting a process, copying RTSS), so they run on their own thread.

@@ -372,13 +372,16 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// </summary>
     private void Watchdog()
     {
-        if (_running is null || _stopping) return;
-        if (_waitingFor is not null)
+        if (_stopping) return;
+        // The chosen output came back, or went away while in use: apply the settings again (another output
+        // meanwhile, back to the chosen one once it is there).
+        var last = _lastSettings;
+        if (last is not null && (_fallbackFrom is not null || _waitingFor is not null || ChosenOutputGone(last)))
         {
-            // The chosen output is not connected: surround starts as soon as it is (whatever auto-reconnect says).
-            if (OutputPresent()) _audio.BeginInvoke(() => { _lastReconnect = default; Reconnect(); });
+            try { Apply(_lastGame, last); } catch (Exception ex) { Log.Error("[surround] output change failed", ex); }
             return;
         }
+        if (_running is null) return;
         if (!_config.AutoReconnect) return;
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
         _audio.BeginInvoke(Reconnect);
@@ -786,7 +789,79 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch (Exception ex) { Log.Error("[surround] status for Live Meter could not be written", ex); }
     }
 
+    // The settings last applied: the watchdog applies them again when the chosen output comes or goes.
+    private readonly object _applyGate = new();
+    private GameInfo? _lastGame;
+    private PanelSettings? _lastSettings;
+    private string? _fallbackFrom, _fallbackTo; // the chosen output is not connected: its name, and the device used
+
+    /// <summary>"Bose ... is not connected: playing on Internal Speakers", or "" (shown on the Sound page, no warning).</summary>
+    public string FallbackNote => _fallbackFrom is { } from ? $"{from} is not connected: playing on {_fallbackTo ?? "another output"}" : "";
+
     public void Apply(GameInfo? game, PanelSettings settings)
+    {
+        lock (_applyGate)
+        {
+            _lastGame = game;
+            _lastSettings = settings;
+            ApplyConnected(game, ForConnectedOutput(settings));
+        }
+    }
+
+    /// <summary>
+    /// The settings for an output that is there: if the chosen output (Windows device or ASIO driver) is not
+    /// connected, Sidebar simply uses another one, the device Windows plays to (or the one before Hi-Fi Cable,
+    /// or the first there is), in the mode chosen for that device (Normal if none). No warning; when the chosen
+    /// output is connected again, the watchdog goes back to it.
+    /// </summary>
+    private PanelSettings ForConnectedOutput(PanelSettings settings)
+    {
+        string? missing = null;
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            if (settings.Surround && settings.SurroundMode != "headphones")
+            {
+                if (settings.SurroundAsio != "" && !AsioDrivers().Contains(settings.SurroundAsio)) missing = settings.SurroundAsio;
+            }
+            else if (settings.SurroundDevice != "" && !IsActive(e, settings.SurroundDevice))
+                missing = DeviceName(e, settings.SurroundDevice);
+            if (missing is null)
+            {
+                var wasFallback = _fallbackFrom is not null;
+                if (wasFallback) Log.Info($"[surround] {_fallbackFrom} is connected again: back to it");
+                _fallbackFrom = _fallbackTo = null;
+                if (wasFallback) DevicesChanged?.Invoke(); // the panel drops the note
+                return settings;
+            }
+
+            var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var other = new[] { IsCable(current) ? null : current.ID, _config.PreviousDefaultId, _config.HeadphonesDeviceId }
+                .FirstOrDefault(id => id is not null && id != settings.SurroundDevice && IsActive(e, id!))
+                ?? e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(d => !IsCable(d))?.ID;
+            var copy = settings.Clone();
+            copy.SurroundDevice = other ?? "";
+            string mode;
+            lock (_config) mode = other is not null && (_config.OutputModes ??= new()).TryGetValue(other, out var m) ? m : "normal";
+            copy.Surround = mode == "virtual";
+            if (copy.Surround) copy.SurroundMode = "headphones";
+            var to = other is not null ? DeviceName(e, other) : null;
+            if (_fallbackFrom != missing || _fallbackTo != to)
+                Log.Info($"[surround] {missing} is not connected: playing on {to ?? "Windows' output"} ({(copy.Surround ? "Virtual Surround" : "Normal")})");
+            var changed = _fallbackFrom != missing || _fallbackTo != to;
+            _fallbackFrom = missing;
+            _fallbackTo = to;
+            if (changed) DevicesChanged?.Invoke(); // the panel shows the note
+            return copy;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("[surround] outputs could not be checked", ex);
+            return settings;
+        }
+    }
+
+    private void ApplyConnected(GameInfo? game, PanelSettings settings)
     {
         _statusTimer ??= new System.Threading.Timer(_ => PublishStatus(), null, 0, 2000);
         var want = !settings.Surround ? null
@@ -829,6 +904,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (PolicyConfig.SetDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
         }
         catch (Exception ex) { Log.Error("[surround] output could not be set", ex); }
+    }
+
+    /// <summary>The chosen output was there but is not any more (unplugged while in use).</summary>
+    private bool ChosenOutputGone(PanelSettings s)
+    {
+        if (s.Surround && s.SurroundMode != "headphones") return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
+        if (s.SurroundDevice == "") return false;
+        try { using var e = new MMDeviceEnumerator(); return !IsActive(e, s.SurroundDevice); }
+        catch { return false; }
     }
 
     /// <summary>Whether the chosen output (device or ASIO driver) of the wanted surround is there.</summary>
@@ -911,7 +995,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 }
                 if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected: surround waits for it");
                 _waitingFor = missing;
-                Status = $"{missing} is not connected. Surround starts as soon as it is; until then Windows plays as usual.";
+                Status = ""; // no warning: the watchdog plays on another output meanwhile
                 _running = want;
                 return;
             }
