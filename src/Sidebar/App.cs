@@ -618,6 +618,9 @@ public sealed class App : Application
     /// </summary>
     private void WindowsOutputChanged(string id, bool cable)
     {
+        // "Switching ..." on the Sound page at once while Sidebar follows.
+        _engines.ExpectSoundSwitch();
+        CheckDevices();
         var now = DateTime.UtcNow;
         while (_followed.Count > 0 && now - _followed.Peek() > TimeSpan.FromSeconds(20)) _followed.Dequeue();
         if (_followed.Count >= 4)
@@ -644,6 +647,7 @@ public sealed class App : Application
         if (!devices.Any(d => d.Id == id)) return; // not a device Sidebar knows (yet)
         var mode = _engines.SurroundModeOf(id);
         var same = id == s.SurroundDevice && (mode == "virtual") == (s.Surround && s.SurroundMode == "headphones") && (mode != "normal" || !s.Surround);
+        if (same && mode == "normal") return; // already so: nothing to do
         _followed.Enqueue(now);
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
         _profiles.TrySet(exe, "surroundDevice", el(id));

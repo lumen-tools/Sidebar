@@ -68,6 +68,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     /// <summary>Sidebar is about to change the Windows output (settings or game changed): no warning meanwhile.</summary>
     public void ExpectSwitch() => Interlocked.Exchange(ref _switchMark, Environment.TickCount64);
+    private long _problemSince;
     private bool Switching => Environment.TickCount64 - Interlocked.Read(ref _switchMark) < SwitchGraceMs;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
@@ -138,8 +139,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public (string Device, string? Problem, string? Fix, bool Switching) OutputStatus()
     {
         var (device, problem, fix) = CheckOutput();
-        // While Sidebar changes the output itself, what Windows shows is not wrong yet: "Switching ..." instead.
-        if (problem is not null && Switching) return (device, null, null, true);
+        if (problem is null) { _problemSince = 0; return (device, null, null, false); }
+        // While Sidebar changes the output, and for 3 s after, what Windows shows is not wrong yet: "Switching ..."
+        // instead. A warning only when it really did not work.
+        var now = Environment.TickCount64;
+        if (Switching) { _problemSince = 0; return (device, null, null, true); }
+        if (_problemSince == 0) _problemSince = now;
+        if (now - _problemSince < 3000) return (device, null, null, true);
         return (device, problem, fix, false);
     }
 
@@ -899,12 +905,29 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public void OnPropertyValueChanged(string pwstrDeviceId, NAudio.CoreAudioApi.PropertyKey key) { }
     }
 
+    private string? _lastDefault;
+
     private void DefaultChanged(string id)
     {
-        if (Switching) return; // Sidebar's own change
+        if (Switching)
+        {
+            // Maybe Sidebar's own change, maybe the user's right after one: once the grace is over, Sidebar looks at
+            // what Windows really has and treats that as the choice (Sidebar's own result changes nothing then).
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Thread.Sleep(SwitchGraceMs + 200);
+                try { using var e = new MMDeviceEnumerator(); var now = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID; if (now == id) DefaultChanged(id); }
+                catch { }
+            });
+            return;
+        }
+        if (id == _lastDefault) return; // already handled
         bool cable;
-        try { using var e = new MMDeviceEnumerator(); cable = IsCable(e.GetDevice(id)); }
+        string name;
+        try { using var e = new MMDeviceEnumerator(); var d = e.GetDevice(id); cable = IsCable(d); name = d.FriendlyName; }
         catch { return; }
+        _lastDefault = id;
+        Log.Info($"[surround] Windows output is now {name}");
         RefreshDevices();
         WindowsOutputChanged?.Invoke(id, cable);
     }

@@ -46,10 +46,10 @@ public sealed class EngineHost : IDisposable
     {
         _engines =
         [
+            _surround, // first: a sound switch must not wait for Lossless Scaling or RTSS starting
             _overlay,
             _fps,
             _frameGen,
-            _surround,
             _shader,
             _hwinfo,
         ];
@@ -109,6 +109,7 @@ public sealed class EngineHost : IDisposable
     /// <summary>The output was changed in Windows (device id, whether it is Hi-Fi Cable).</summary>
     public event Action<string, bool>? WindowsOutputChanged;
     public void SetWindowsOutput(string id) => _surround.SetWindowsOutput(id);
+    public void ExpectSoundSwitch() => _surround.ExpectSwitch();
     public string? ReplacementOutput(string? notThis) => _surround.ReplacementOutput(notThis);
     public string SurroundModeOf(string id) => _surround.ModeOf(id);
 
