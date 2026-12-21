@@ -487,9 +487,10 @@ function overlayRows() {
     hideRow(),
     { kind: "action", id: "overlayHidePick", label: "Hide in a program\u2026", sub: "Choose its .exe",
       run: () => send({ type: "overlayHidePick" }) },
-    // Every hidden program right here, each with its own remove button (no need to have it open).
-    ...hiddenList().map((exe) => ({ kind: "remove", id: "unhide-" + exe, label: exe, run: () => setHidden(exe, false) })),
-    ...(hiddenList().length ? [] : [{ kind: "note", text: "No hidden programs yet." }]),
+    // The list is on its own page: each program with a red X to remove it.
+    { kind: "action", id: "overlayHiddenList", label: "Hidden programs \u203a",
+      sub: hiddenList().length ? hiddenList().length + (hiddenList().length === 1 ? " program" : " programs") : "None yet",
+      run: () => openPage("overlayHidden") },
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
     ...(rtss ? [] : [
