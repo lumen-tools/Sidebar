@@ -43,6 +43,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public Dictionary<string, EqChoice> EqOutputs { get; set; } = new();
         // The mode each output was last used with: Windows device id -> "normal" / "virtual", "asio:<driver>" -> "5.1" / "7.1".
         public Dictionary<string, string> OutputModes { get; set; } = new();
+        public bool OutputModesByHand { get; set; } // 1.8.4: only modes chosen by hand are kept (1.8.3 also stored others)
         public bool EqPerOutput { get; set; }
     }
 
@@ -454,7 +455,21 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>The mode each output was last used with (for the Sound page: choosing an output brings its mode back).</summary>
     public Dictionary<string, string> OutputModes
     {
-        get { lock (_config) return new(_config.OutputModes ??= new()); }
+        get
+        {
+            lock (_config)
+            {
+                _config.OutputModes ??= new();
+                if (!_config.OutputModesByHand)
+                {
+                    // Modes stored by 1.8.3 were partly taken over from another output: every output starts at Normal.
+                    _config.OutputModesByHand = true;
+                    _config.OutputModes.Clear();
+                    _audio.BeginInvoke(SaveConfig);
+                }
+                return new(_config.OutputModes);
+            }
+        }
     }
 
     public void SetOutputMode(string output, string mode)

@@ -113,9 +113,6 @@ function soundRows() {
   const deviceId = () => s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
     : ((state.headphoneDevices || []).find((d) => d.name === output.device) || {}).id || state.headphonesDevice) || ((state.headphoneDevices || [])[0] || {}).id;
   const asioName = () => s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0];
-  // What runs now is what the current output has: kept at once (also for outputs set up before this was stored).
-  if (mode === "real") { if (asioName() && !modes["asio:" + asioName()]) remember("asio:" + asioName(), s.surroundMode === "speakers51" ? "5.1" : "7.1"); }
-  else if (deviceId() && modes[deviceId()] !== mode && !switchingNow()) remember(deviceId(), mode);
   // Switches the mode: the format first, then surround on (one switch instead of two).
   const toMode = (v) => {
     if (v === soundMode(s)) return;
@@ -145,12 +142,10 @@ function soundRows() {
                 switching();
                 // The device's own mode; a device never used before keeps the current one (and remembers it).
                 // To Normal: surround off first, so it never starts on the new device for a moment.
-                // The device left keeps the mode it had; the new one gets its own, or Normal if it never had one.
-                if (mode !== "real") remember(deviceId(), mode);
+                // Every output is Normal until its mode is changed on this page; then it keeps that one.
                 const next = modes[v] || "normal";
                 if (next === "normal") { toMode("normal"); set("surroundDevice", v); }
                 else { set("surroundDevice", v); toMode(next); }
-                remember(v, next);
                 render();
               } }
           : { kind: "info", label: "Output", sub: "No playback device found besides Hi-Fi Cable" }]),
