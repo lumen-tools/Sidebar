@@ -1357,7 +1357,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 var wasapi = new WasapiOut(phones!, AudioClientShareMode.Shared, true, outLatencyMs);
                 output = wasapi;
-                wasapi.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+                wasapi.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f, proAudio: true));
             }
             output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("headphones", e.Exception); };
             capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
@@ -1525,8 +1525,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Plays what the drift buffer holds, as 32-bit float at the output's rate.</summary>
-    private sealed class BufferProvider(DriftBuffer buffer, int rate, Func<float>? gain = null) : IWaveProvider
+    private sealed class BufferProvider(DriftBuffer buffer, int rate, Func<float>? gain = null, bool proAudio = false) : IWaveProvider
     {
+        // WASAPI output: its playback thread (NAudio's) gets the "Pro Audio" priority on its first read. Not for ASIO:
+        // the driver's own thread is the driver's business.
+        [ThreadStatic] private static bool _registered;
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
         private float[] _scratch = [];
         private float _gain = 1f;
@@ -1534,6 +1537,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         public int Read(byte[] dest, int offset, int count)
         {
+            if (proAudio && !_registered) { _registered = true; Native.ProAudioThread(); }
             var frames = count / (4 * buffer.Channels);
             var needed = frames * buffer.Channels;
             if (_scratch.Length < needed) _scratch = new float[needed];

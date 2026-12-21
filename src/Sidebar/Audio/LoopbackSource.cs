@@ -132,6 +132,9 @@ internal sealed class LoopbackSource : IDisposable
         Session? session = null;
         using var ready = new AutoResetEvent(false);
         MMDeviceEnumerator? enumerator = null;
+        // The surround (convolution) runs on this thread: real-time priority, so a busy game cannot make it late.
+        var mmcss = Native.ProAudioThread();
+        if (mmcss == IntPtr.Zero) Log.Once("mmcss", $"[surround] Windows did not give the audio thread its \"Pro Audio\" priority ({Marshal.GetLastWin32Error()})");
         try
         {
             enumerator = new MMDeviceEnumerator();
@@ -181,6 +184,7 @@ internal sealed class LoopbackSource : IDisposable
         {
             session?.Dispose();
             try { enumerator?.Dispose(); } catch { }
+            if (mmcss != IntPtr.Zero) Native.AvRevertMmThreadCharacteristics(mmcss);
         }
     }
 

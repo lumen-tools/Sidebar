@@ -6,6 +6,24 @@ namespace Sidebar;
 /// <summary>Win32 functions used by the app. Kept in one place so the rest of the code stays readable.</summary>
 internal static class Native
 {
+    // Audio threads: the multimedia class scheduler (MMCSS) runs a "Pro Audio" thread at real-time priority, so a game
+    // that keeps the CPU busy (loading screens, frame generation) cannot hold it up. JUCE (Virtual Surround Host) does
+    // the same for its audio threads.
+    [DllImport("avrt.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
+    [DllImport("avrt.dll")] public static extern bool AvSetMmThreadPriority(IntPtr handle, int priority);
+    [DllImport("avrt.dll")] public static extern bool AvRevertMmThreadCharacteristics(IntPtr handle);
+    public const int AVRT_PRIORITY_HIGH = 1;
+
+    /// <summary>Registers the calling thread as a "Pro Audio" thread (high priority); IntPtr.Zero if Windows refused.</summary>
+    public static IntPtr ProAudioThread()
+    {
+        uint index = 0;
+        var handle = AvSetMmThreadCharacteristics("Pro Audio", ref index);
+        if (handle != IntPtr.Zero) AvSetMmThreadPriority(handle, AVRT_PRIORITY_HIGH);
+        return handle;
+    }
+
     // Hotkeys
     public const int WM_HOTKEY = 0x0312;
     public const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000;
