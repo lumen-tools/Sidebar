@@ -24,10 +24,10 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var scaling = settings.Scaling;
-        var fg = settings.FrameGen;
-        var borderless = scaling == "none" && settings.ScaleMode == "custom" && settings.ScaleResize;
-        var active = settings.LsEnabled && (fg != "off" || scaling != "none" || borderless) && game is not null && Native.IsWindow(game.Window);
+        // The switch decides: on, Lossless Scaling runs with exactly these settings. Also with Frame Gen and the scaling
+        // type off: Auto + Aspect ratio then shows the window full screen without upscaling (borderless). Sidebar used
+        // to skip that case as "nothing to do".
+        var active = settings.LsEnabled && game is not null && Native.IsWindow(game.Window);
         if (!active || string.IsNullOrEmpty(game!.Path))
         {
             _ls.Want(null, IntPtr.Zero, null);

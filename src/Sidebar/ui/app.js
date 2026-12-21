@@ -621,8 +621,8 @@ function lsSwitchRow(s) {
   const parts = [];
   if (s.frameGen && s.frameGen !== "off") parts.push(frameGenSub(s));
   if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]);
-  else if ((s.scaleMode || "auto") === "custom" && s.scaleResize) parts.push("Borderless");
-  const what = parts.length ? parts.join(" \u00b7 ") : "Set Frame Gen, scaling or borderless first";
+  else parts.push("Borderless \u00b7 no upscaling");
+  const what = parts.join(" \u00b7 ");
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
     sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).frameGen || what) };
 }
