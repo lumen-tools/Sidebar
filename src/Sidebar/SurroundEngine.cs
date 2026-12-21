@@ -220,6 +220,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         LoadConfig();
         _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(), null, 0, 3000);
+        // Windows tells at once when the output is changed (in Windows) or a device comes or goes.
+        try
+        {
+            _notifyEnumerator = new MMDeviceEnumerator();
+            _notify = new DeviceNotifications(this);
+            _notifyEnumerator.RegisterEndpointNotificationCallback(_notify);
+        }
+        catch (Exception ex) { Log.Error("[surround] device notifications could not be set up", ex); }
         _reconnectTimer = new System.Threading.Timer(_ => Watchdog(), null, 5000, 3000);
         Dispatcher? d = null;
         using var ready = new ManualResetEventSlim();
@@ -864,6 +872,43 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _audio.Invoke(() => { _running = null; Switch(want, game is not null); });
     }
 
+    // ---------- the Windows output, changed in Windows ----------
+
+    private MMDeviceEnumerator? _notifyEnumerator;
+    private DeviceNotifications? _notify;
+
+    /// <summary>
+    /// The output was changed in Windows (not by Sidebar): the device id, and whether it is Hi-Fi Cable. Not raised
+    /// while Sidebar changes the output itself (the same grace as for the output warning).
+    /// </summary>
+    public event Action<string, bool>? WindowsOutputChanged;
+
+    private sealed class DeviceNotifications(SurroundEngine owner) : NAudio.CoreAudioApi.Interfaces.IMMNotificationClient
+    {
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
+        {
+            if (flow != DataFlow.Render || role != Role.Multimedia || string.IsNullOrEmpty(defaultDeviceId)) return;
+            ThreadPool.QueueUserWorkItem(_ => owner.DefaultChanged(defaultDeviceId));
+        }
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
+        public void OnDeviceAdded(string pwstrDeviceId) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
+        public void OnDeviceRemoved(string deviceId) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
+        public void OnPropertyValueChanged(string pwstrDeviceId, NAudio.CoreAudioApi.PropertyKey key) { }
+    }
+
+    private void DefaultChanged(string id)
+    {
+        if (Switching) return; // Sidebar's own change
+        bool cable;
+        try { using var e = new MMDeviceEnumerator(); cable = IsCable(e.GetDevice(id)); }
+        catch { return; }
+        RefreshDevices();
+        WindowsOutputChanged?.Invoke(id, cable);
+    }
+
+    /// <summary>Makes this device the Windows output (Normal), as Sidebar's own change.</summary>
+    public void SetWindowsOutput(string id) => _audio.BeginInvoke(() => { _normalApplied = id; UseDevice(id); });
+
     /// <summary>Normal: makes the chosen device the Windows output (if it is connected).</summary>
     private void UseDevice(string id)
     {
@@ -1342,6 +1387,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Dispose()
     {
+        try { if (_notify is not null) _notifyEnumerator?.UnregisterEndpointNotificationCallback(_notify); } catch { }
         _statusTimer?.Dispose();
         try { if (_statusWritten) File.Delete(VshStatusFile); } catch { }
         _devicesTimer?.Dispose();

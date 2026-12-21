@@ -57,6 +57,7 @@ public sealed class EngineHost : IDisposable
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
         _frameGen.StatusChanged += () => StatusChanged?.Invoke();
         _surround.DevicesChanged += () => { StatusChanged?.Invoke(); DevicesChanged?.Invoke(); }; // the device list came or changed
+        _surround.WindowsOutputChanged += (id, cable) => WindowsOutputChanged?.Invoke(id, cable);
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -105,6 +106,9 @@ public sealed class EngineHost : IDisposable
 
     public event Action? StatusChanged;
     public event Action? DevicesChanged;
+    /// <summary>The output was changed in Windows (device id, whether it is Hi-Fi Cable).</summary>
+    public event Action<string, bool>? WindowsOutputChanged;
+    public void SetWindowsOutput(string id) => _surround.SetWindowsOutput(id);
     public string? ReplacementOutput(string? notThis) => _surround.ReplacementOutput(notThis);
     public string SurroundModeOf(string id) => _surround.ModeOf(id);
 

@@ -91,6 +91,7 @@ public sealed class App : Application
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
         // The device list changed (a device came or went): the profile's output is checked and applied again.
         _engines.DevicesChanged += () => Dispatcher.BeginInvoke(() => { if (ConnectedOutput()) ApplyCurrent(); });
+        _engines.WindowsOutputChanged += (id, cable) => Dispatcher.BeginInvoke(() => WindowsOutputChanged(id, cable));
 
         _games = new GameTracker();
         _games.Changed += game =>
@@ -604,6 +605,55 @@ public sealed class App : Application
         Log.Info($"[surround] output not connected ({missing}): changed to {name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
         PushState();
         return true;
+    }
+
+    // Sidebar follows an output chosen in Windows; at most 4 reactions in 20 s (never a loop with another program).
+    private readonly Queue<DateTime> _followed = new();
+    private bool _followPaused;
+
+    /// <summary>
+    /// The output was changed in Windows: a real device becomes the Sound page's output, in its own mode (Virtual
+    /// Surround switches Windows on to Hi-Fi Cable). Hi-Fi Cable chosen by hand while the mode is Normal would give no
+    /// sound: Windows goes back to the profile's output, if one is connected. Nothing else there: left as it is.
+    /// </summary>
+    private void WindowsOutputChanged(string id, bool cable)
+    {
+        var now = DateTime.UtcNow;
+        while (_followed.Count > 0 && now - _followed.Peek() > TimeSpan.FromSeconds(20)) _followed.Dequeue();
+        if (_followed.Count >= 4)
+        {
+            if (!_followPaused) Log.Info("[surround] the Windows output keeps changing: Sidebar stops following it for now");
+            _followPaused = true;
+            return;
+        }
+        _followPaused = false;
+
+        var exe = _games?.Current?.Exe;
+        var s = _profiles.Effective(exe);
+        var devices = _engines.HeadphoneDevices();
+        if (cable)
+        {
+            if (s.Surround) return; // surround: Hi-Fi Cable is right
+            var back = devices.Any(d => d.Id == s.SurroundDevice) ? s.SurroundDevice : _engines.ReplacementOutput(null);
+            if (back is null) return; // only Hi-Fi Cable there: nothing to go back to
+            _followed.Enqueue(now);
+            Log.Info("[surround] Hi-Fi Cable chosen in Windows while the mode is Normal: back to the output");
+            _engines.SetWindowsOutput(back);
+            return;
+        }
+        if (!devices.Any(d => d.Id == id)) return; // not a device Sidebar knows (yet)
+        var mode = _engines.SurroundModeOf(id);
+        var same = id == s.SurroundDevice && (mode == "virtual") == (s.Surround && s.SurroundMode == "headphones") && (mode != "normal" || !s.Surround);
+        _followed.Enqueue(now);
+        var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
+        _profiles.TrySet(exe, "surroundDevice", el(id));
+        if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
+        _profiles.TrySet(exe, "surround", el(mode == "virtual"));
+        var name = devices.First(d => d.Id == id).Name;
+        Log.Info($"[surround] output chosen in Windows: {name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+        if (same && mode == "virtual") _engines.FixOutput(); // already the output: Windows back to Hi-Fi Cable
+        else ApplyCurrent();
+        PushState();
     }
 
     private void ApplyCurrent()
