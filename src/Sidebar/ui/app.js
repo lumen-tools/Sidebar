@@ -457,7 +457,7 @@ function overlayHiddenRows() {
     { kind: "action", id: "overlayHidePick2", label: "Add a program\u2026", sub: "Choose its .exe", run: () => send({ type: "overlayHidePick" }) }];
   if (!hiddenList().length) rows.push({ kind: "note", text: "No programs yet." });
   for (const exe of hiddenList())
-    rows.push({ kind: "action", id: "unhide-" + exe, label: "\u2715  Remove " + exe, sub: "Hidden \u00b7 the overlay shows here again once removed", run: () => setHidden(exe, false) });
+    rows.push({ kind: "remove", id: "unhide-" + exe, label: exe, run: () => setHidden(exe, false) });
   return rows;
 }
 
@@ -488,8 +488,7 @@ function overlayRows() {
     { kind: "action", id: "overlayHidePick", label: "Hide in a program\u2026", sub: "Choose its .exe",
       run: () => send({ type: "overlayHidePick" }) },
     // Every hidden program right here, each with its own remove button (no need to have it open).
-    ...hiddenList().map((exe) => ({ kind: "action", id: "unhide-" + exe, label: "\u2715  Remove " + exe,
-      sub: "Hidden \u00b7 the overlay shows here again once removed", run: () => setHidden(exe, false) })),
+    ...hiddenList().map((exe) => ({ kind: "remove", id: "unhide-" + exe, label: exe, run: () => setHidden(exe, false) })),
     ...(hiddenList().length ? [] : [{ kind: "note", text: "No hidden programs yet." }]),
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
@@ -878,6 +877,14 @@ function render() {
       if (row.muted) r.classList.add("muted");
       r.append(el("span", "chevron", "\u203a"));
       r.addEventListener("click", () => openPage(row.page));
+    } else if (row.kind === "remove") {
+      // An entry with a red X on the right that removes it.
+      const x = el("button", "remove-x", "\u2715");
+      x.type = "button";
+      x.tabIndex = -1;
+      x.setAttribute("aria-label", "Remove " + row.label);
+      x.addEventListener("click", (e) => { e.stopPropagation(); activate(row); });
+      r.append(x);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -1001,7 +1008,7 @@ function activate(row) {
   if (!row || row.disabled) return;
   if (row.kind === "switch") setValue(row, !row.value);
   else if (row.kind === "cycle") openPicker(row);
-  else if (row.kind === "action") row.run();
+  else if (row.kind === "action" || row.kind === "remove") row.run();
   else if (row.kind === "plugin") openPage(row.page);
   else if (row.kind === "search" && row.input) { row.input.focus(); if (row.input.value) row.run(row.input.value); }
 }

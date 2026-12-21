@@ -37,6 +37,8 @@ button { font: inherit; color: inherit; }
 .row-label { font-size: 15px; }
 .row-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .row.disabled .row-label { color: var(--quiet); }
+.remove-x { flex-shrink: 0; width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; color: #e5484d; font-size: 20px; font-weight: 700; cursor: pointer; }
+.remove-x:hover, .row.focus .remove-x { background: rgba(229, 72, 77, 0.15); }
 
 .seg { display: flex; gap: 4px; flex-shrink: 0; }
 .seg button { min-width: 44px; height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--seg); color: var(--seg-text); font-size: 14px; font-weight: 500; cursor: pointer; }
