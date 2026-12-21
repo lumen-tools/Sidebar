@@ -603,7 +603,14 @@ public sealed class App : Application
             if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
         }
         // The device just chosen in Windows is there even if the device list has not caught up yet.
-        else if (s.SurroundDevice != "" && s.SurroundDevice != _windowsChose && !devices.Any(d => d.Id == s.SurroundDevice)) missing = s.SurroundDevice;
+        // The device just chosen in Windows counts as there for 10 s, until the device list has caught up; one the
+        // engine found gone (checked live) is missing even if the list still has it.
+        else if (s.SurroundDevice != "")
+        {
+            var justChosen = s.SurroundDevice == _windowsChose && DateTime.UtcNow - _windowsChoseAt < TimeSpan.FromSeconds(10);
+            var gone = _engines.GoneSoundDevice == s.SurroundDevice;
+            if (gone || (!justChosen && !devices.Any(d => d.Id == s.SurroundDevice))) missing = s.SurroundDevice;
+        }
         if (missing is null) return false;
         var other = _engines.ReplacementOutput(s.SurroundDevice);
         if (other is null) return false; // nothing else there: stays as it is
@@ -621,6 +628,7 @@ public sealed class App : Application
     // Sidebar follows an output chosen in Windows; at most 4 reactions in 20 s (never a loop with another program).
     private readonly Queue<DateTime> _followed = new();
     private string? _windowsChose; // the device last chosen in Windows
+    private DateTime _windowsChoseAt;
     private bool _followPaused;
 
     /// <summary>
@@ -665,6 +673,7 @@ public sealed class App : Application
         // Windows plays to it, so it is there: no need to wait for the device list.
         var device = (Id: id, Name: name);
         _windowsChose = id;
+        _windowsChoseAt = DateTime.UtcNow;
         var mode = _engines.SurroundModeOf(id);
         var current = !s.Surround ? "normal" : s.SurroundMode == "headphones" ? "virtual" : "real";
         if (id == s.SurroundDevice && mode == current && mode == "normal") { Log.Info($"[surround] follow: {device.Name} is already the output"); return; }

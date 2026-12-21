@@ -413,6 +413,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// A device that is not there simply gets opened when it appears.
     /// </summary>
     private bool _goneNotified;
+    private volatile string? _goneDevice;
+
+    /// <summary>The chosen output that the engine found not connected (checked live, in the background), or null.</summary>
+    public string? GoneDevice => _goneDevice;
 
     private void Watchdog()
     {
@@ -422,6 +426,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         // The chosen output went away (unplugged): the app picks another one for the profile and applies it.
         var last = _lastSettings;
         var gone = last is not null && (_waitingFor is not null || ChosenOutputGone(last));
+        _goneDevice = gone && last is not null ? (last.Surround && last.SurroundMode != "headphones" ? last.SurroundAsio : last.SurroundDevice) : null;
         if (gone != _goneNotified)
         {
             _goneNotified = gone; // told once per change, not every 3 s
@@ -1046,17 +1051,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 : (_device != "" && !IsActive(enumerator, _device) ? DeviceName(enumerator, _device) : null);
             if (missing is not null)
             {
-                if (current.ID == cableOut.ID)
-                {
-                    var back = new[] { _config.PreviousDefaultId, _config.HeadphonesDeviceId }
-                        .Where(id => id is not null && id != _device && IsActive(enumerator, id!)).FirstOrDefault()
-                        ?? enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(d => !IsCable(d))?.ID;
-                    if (back is not null) SetOwnDefault(back);
-                }
-                if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected: surround waits for it");
+                // Not changed here: the app changes the profile to another output (in that output's own mode), the
+                // one place that does it, and applies that. The engine only reports it.
+                if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected");
                 _waitingFor = missing;
-                Status = ""; // no warning: the watchdog plays on another output meanwhile
+                _goneDevice = _device;
+                Status = "";
                 _running = want;
+                ThreadPool.QueueUserWorkItem(_ => DevicesChanged?.Invoke());
                 return;
             }
 
