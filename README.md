@@ -14,6 +14,12 @@ Think of it as the Steam Deck's **Quick Access Menu** and **Decky Loader** in on
 What Windows and the Game Bar already do well (volume, brightness, the output device, the refresh rate) stays there:
 Sidebar only adds what they are missing.
 
+> Sidebar is an independent project. It is not affiliated with, endorsed by or connected to Valve (Steam, Steam Deck,
+> SteamOS), Decky Loader or any of its plugins, Lossless Scaling, RivaTuner Statistics Server, MangoHud, HWiNFO,
+> VB-Audio (Hi-Fi Cable), Nefarius (HidHide, ViGEmBus), Handheld Companion, Microsoft (Windows, Xbox, Game Bar) or any
+> other project or company named here. They are mentioned only to describe what Sidebar works with or is modelled on;
+> all names and trademarks belong to their owners.
+
 Every part runs as Sidebar's own instance in the background: no tray icons, no taskbar buttons, no windows.
 Desktop versions of RTSS, LT MangoHud Windows, WinGlass, HWiNFO or Virtual Surround Host are never changed, and none of
 their settings are used. Lossless Scaling is the one exception: Sidebar drives your own Lossless Scaling with a profile
