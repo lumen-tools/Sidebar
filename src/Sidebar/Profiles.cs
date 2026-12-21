@@ -460,28 +460,6 @@ public sealed class ProfileStore
         Log.Info($"[profiles] {plugin} reset ({string.Join(", ", props.Select(p => p.Name))})");
     }
 
-    /// <summary>
-    /// "Borderless window": the Lossless Scaling settings in use (the game's own profile if it has one) start from
-    /// scratch, then the borderless ones are set: a clean instance, nothing left over (a flow scale of 75 stayed
-    /// before). The Lossless Scaling switch itself stays as it is.
-    /// </summary>
-    public void BorderlessPreset(string? exe)
-    {
-        var s = Effective(exe);
-        var defaults = new PanelSettings();
-        var keepOn = s.LsEnabled;
-        foreach (var prop in typeof(PanelSettings).GetProperties().Where(p => p.CanRead && p.CanWrite && LosslessSetting(p.Name)))
-            prop.SetValue(s, prop.GetValue(defaults));
-        s.LsEnabled = keepOn;
-        s.FrameGen = "off";
-        s.Scaling = "none";
-        s.ScaleMode = "custom";
-        s.ScaleFactor = "1";
-        s.ScaleResize = true;
-        Save();
-        Log.Info($"[profiles] borderless window for {exe ?? "all games"}: Lossless Scaling settings reset, then borderless");
-    }
-
     private static bool LosslessSetting(string n) =>
         n is "FrameGen" or "LsEnabled" or "FlowScale" or "Scaling" or "Ls1Performance"
         || n.StartsWith("Fg") || n.StartsWith("Cursor") || n.StartsWith("Crop") || n.StartsWith("Scale");

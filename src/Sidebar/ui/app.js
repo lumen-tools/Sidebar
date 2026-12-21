@@ -738,11 +738,6 @@ function losslessRows() {
       sub: "Lighter on the GPU, slightly less precise" },
 
     { heading: "Scaling" },
-    // One click for Lossless Scaling's "borderless" profile: a normal window stretched to the screen, no upscaling,
-    // so Sidebar can always open over it.
-    { kind: "action", id: "borderlessPreset", label: "Borderless window \u203a",
-      sub: "Starts Lossless Scaling from scratch, then: window to full screen without upscaling (type Off, custom \u00d71, resize)",
-      run: () => send({ type: "borderlessPreset" }) },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
       sub: s.scaling === "ls1" ? "From your Lossless Scaling" : "" },
     ...(sharpened
