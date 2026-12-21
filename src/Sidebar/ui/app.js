@@ -270,6 +270,9 @@ function settingsRows() {
 function setupRows() {
   const rows = [
     { heading: "Setup" },
+    // Closing works like "Done"; the page stays under Settings.
+    { kind: "action", id: "setupClose", label: "\u2715  Close", sub: "You find this page again under Settings \u203a Components and setup",
+      run: () => { send({ type: "setupDone" }); openPage("home"); } },
     { kind: "note", text: "Sidebar brings its own engines. RTSS, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
   ];
   if (components.length === 0) {
@@ -1071,7 +1074,7 @@ function nav(key) {
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
-      else if (page === "setup" && state.showSetup) send({ type: "close" }); // first setup: only "Done" ends it
+      else if (page === "setup" && state.showSetup) { send({ type: "setupDone" }); openPage("home"); } // closed like "Done"
       else if (page === "setup") openPage("settings");
       else if (page === "autoeq") openPage("sound");
       else if (page === "overlayHidden") openPage("overlay");

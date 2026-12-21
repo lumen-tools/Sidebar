@@ -416,83 +416,96 @@ var
 
 { Your settings (per-game profiles, sound, setup) stay unless you say to delete them, so a new version or a
   reinstall starts with them. Kept: Sidebar's --uninstall leaves them in its data folder (marker file). }
-{ A small window with a checkbox, unticked: settings are deleted only if it is ticked on purpose. Continue with the box
-  as it is keeps them; Cancel stops the uninstall. }
-function AskDeleteSettings(var DelSettings: Boolean): Boolean;
+{ Settings stay unless the box is ticked on purpose (it starts unticked). The box is a page of the normal uninstall
+  window, shown before anything is removed (the well-known way to add a page to Inno Setup's uninstaller). A silent
+  uninstall keeps the settings. Kept: Sidebar's --uninstall leaves them in its data folder (marker file). }
 var
-  Form: TSetupForm;
-  Text: TNewStaticText;
-  Box: TNewCheckBox;
-  Ok, Cancel: TNewButton;
+  DeleteSettingsBox: TNewCheckBox;
+
+procedure KeepSettings(Keep: Boolean);
 begin
-  Form := CreateCustomForm(ScaleX(420), ScaleY(170), False, False);
-  try
-    Form.Caption := 'Uninstall Sidebar';
-    Form.Position := poScreenCenter;
-
-    Text := TNewStaticText.Create(Form);
-    Text.Parent := Form;
-    Text.Left := ScaleX(16);
-    Text.Top := ScaleY(16);
-    Text.Width := Form.ClientWidth - ScaleX(32);
-    Text.WordWrap := True;
-    Text.AutoSize := True;
-    Text.Caption := 'Your Sidebar settings (per-game profiles, Lossless Scaling, shader, overlay, sound and the setup) are kept, ' +
-                    'so a new version or a reinstall starts with them. Shader save states in Documents\Sidebar always stay.';
-
-    Box := TNewCheckBox.Create(Form);
-    Box.Parent := Form;
-    Box.Left := ScaleX(16);
-    Box.Top := ScaleY(88);
-    Box.Width := Form.ClientWidth - ScaleX(32);
-    Box.Height := ScaleY(20);
-    Box.Caption := 'Also delete my Sidebar settings';
-    Box.Checked := False;
-
-    Ok := TNewButton.Create(Form);
-    Ok.Parent := Form;
-    Ok.Width := ScaleX(90);
-    Ok.Height := ScaleY(26);
-    Ok.Left := Form.ClientWidth - ScaleX(16 + 90 + 8 + 90);
-    Ok.Top := Form.ClientHeight - ScaleY(16 + 26);
-    Ok.Caption := 'Continue';
-    Ok.ModalResult := mrOk;
-    Ok.Default := True;
-
-    Cancel := TNewButton.Create(Form);
-    Cancel.Parent := Form;
-    Cancel.Width := ScaleX(90);
-    Cancel.Height := ScaleY(26);
-    Cancel.Left := Form.ClientWidth - ScaleX(16 + 90);
-    Cancel.Top := Form.ClientHeight - ScaleY(16 + 26);
-    Cancel.Caption := 'Cancel';
-    Cancel.ModalResult := mrCancel;
-    Cancel.Cancel := True;
-
-    Form.ActiveControl := Ok;
-    Result := Form.ShowModal() = mrOk;
-    DelSettings := Box.Checked;
-  finally
-    Form.Free();
-  end;
-end;
-
-function InitializeUninstall(): Boolean;
-var
-  DelSettings: Boolean;
-begin
-  Result := True;
-  DelSettings := False;
-  if not UninstallSilent then
-    Result := AskDeleteSettings(DelSettings);
-  if not Result then exit;
-  if not DelSettings then
+  if Keep then
   begin
     ForceDirectories(ExpandConstant('{localappdata}\Sidebar'));
     SaveStringToFile(ExpandConstant('{localappdata}\Sidebar\keep-settings'), 'keep', False);
   end
   else
     DeleteFile(ExpandConstant('{localappdata}\Sidebar\keep-settings'));
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  KeepSettings(True);
+end;
+
+procedure InitializeUninstallProgressForm();
+var
+  Page: TNewNotebookPage;
+  Text: TNewStaticText;
+  UninstallButton: TNewButton;
+  PageName, PageDescription: String;
+  CancelEnabled: Boolean;
+  CancelResult: Integer;
+begin
+  if UninstallSilent then exit;
+  PageName := UninstallProgressForm.PageNameLabel.Caption;
+  PageDescription := UninstallProgressForm.PageDescriptionLabel.Caption;
+
+  Page := TNewNotebookPage.Create(UninstallProgressForm);
+  Page.Notebook := UninstallProgressForm.InnerNotebook;
+  Page.Parent := UninstallProgressForm.InnerNotebook;
+  Page.Align := alClient;
+
+  Text := TNewStaticText.Create(UninstallProgressForm);
+  Text.Parent := Page;
+  Text.Top := UninstallProgressForm.StatusLabel.Top;
+  Text.Left := UninstallProgressForm.StatusLabel.Left;
+  Text.Width := UninstallProgressForm.StatusLabel.Width;
+  Text.AutoSize := False;
+  Text.Height := ScaleY(64);
+  Text.WordWrap := True;
+  Text.Caption := 'Your Sidebar settings (per-game profiles, Lossless Scaling, shader, overlay, sound and the setup) are kept, ' +
+                  'so a new version or a reinstall starts with them. Shader save states in Documents\Sidebar always stay.';
+
+  DeleteSettingsBox := TNewCheckBox.Create(UninstallProgressForm);
+  DeleteSettingsBox.Parent := Page;
+  DeleteSettingsBox.Top := Text.Top + Text.Height + ScaleY(8);
+  DeleteSettingsBox.Left := Text.Left;
+  DeleteSettingsBox.Width := Text.Width;
+  DeleteSettingsBox.Height := ScaleY(20);
+  DeleteSettingsBox.Caption := 'Also delete my Sidebar settings';
+  DeleteSettingsBox.Checked := False;
+
+  UninstallProgressForm.InnerNotebook.ActivePage := Page;
+  UninstallProgressForm.PageNameLabel.Caption := 'Your settings';
+  UninstallProgressForm.PageDescriptionLabel.Caption := 'Choose whether Sidebar''s settings are kept.';
+
+  UninstallButton := TNewButton.Create(UninstallProgressForm);
+  UninstallButton.Parent := UninstallProgressForm;
+  UninstallButton.Left := UninstallProgressForm.CancelButton.Left - UninstallProgressForm.CancelButton.Width - ScaleX(10);
+  UninstallButton.Top := UninstallProgressForm.CancelButton.Top;
+  UninstallButton.Width := UninstallProgressForm.CancelButton.Width;
+  UninstallButton.Height := UninstallProgressForm.CancelButton.Height;
+  UninstallButton.Caption := 'Uninstall';
+  UninstallButton.ModalResult := mrOk;
+  UninstallButton.Default := True;
+
+  CancelEnabled := UninstallProgressForm.CancelButton.Enabled;
+  CancelResult := UninstallProgressForm.CancelButton.ModalResult;
+  UninstallProgressForm.CancelButton.Enabled := True;
+  UninstallProgressForm.CancelButton.ModalResult := mrCancel;
+
+  if UninstallProgressForm.ShowModal = mrCancel then Abort;
+
+  KeepSettings(not DeleteSettingsBox.Checked);
+
+  UninstallProgressForm.CancelButton.Enabled := CancelEnabled;
+  UninstallProgressForm.CancelButton.ModalResult := CancelResult;
+  UninstallProgressForm.PageNameLabel.Caption := PageName;
+  UninstallProgressForm.PageDescriptionLabel.Caption := PageDescription;
+  UninstallProgressForm.InnerNotebook.ActivePage := UninstallProgressForm.InstallingPage;
+  UninstallButton.Visible := False;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
