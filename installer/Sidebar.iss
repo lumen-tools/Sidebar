@@ -416,18 +416,79 @@ var
 
 { Your settings (per-game profiles, sound, setup) stay unless you say to delete them, so a new version or a
   reinstall starts with them. Kept: Sidebar's --uninstall leaves them in its data folder (marker file). }
+{ A small window with a checkbox, unticked: settings are deleted only if it is ticked on purpose. Continue with the box
+  as it is keeps them; Cancel stops the uninstall. }
+function AskDeleteSettings(var DelSettings: Boolean): Boolean;
+var
+  Form: TSetupForm;
+  Text: TNewStaticText;
+  Box: TNewCheckBox;
+  Ok, Cancel: TNewButton;
+begin
+  Form := CreateCustomForm();
+  try
+    Form.ClientWidth := ScaleX(420);
+    Form.ClientHeight := ScaleY(170);
+    Form.Caption := 'Uninstall Sidebar';
+    Form.Position := poScreenCenter;
+
+    Text := TNewStaticText.Create(Form);
+    Text.Parent := Form;
+    Text.Left := ScaleX(16);
+    Text.Top := ScaleY(16);
+    Text.Width := Form.ClientWidth - ScaleX(32);
+    Text.WordWrap := True;
+    Text.AutoSize := True;
+    Text.Caption := 'Your Sidebar settings (per-game profiles, Lossless Scaling, shader, overlay, sound and the setup) are kept, ' +
+                    'so a new version or a reinstall starts with them. Shader save states in Documents\Sidebar always stay.';
+
+    Box := TNewCheckBox.Create(Form);
+    Box.Parent := Form;
+    Box.Left := ScaleX(16);
+    Box.Top := ScaleY(88);
+    Box.Width := Form.ClientWidth - ScaleX(32);
+    Box.Height := ScaleY(20);
+    Box.Caption := 'Also delete my Sidebar settings';
+    Box.Checked := False;
+
+    Ok := TNewButton.Create(Form);
+    Ok.Parent := Form;
+    Ok.Width := ScaleX(90);
+    Ok.Height := ScaleY(26);
+    Ok.Left := Form.ClientWidth - ScaleX(16 + 90 + 8 + 90);
+    Ok.Top := Form.ClientHeight - ScaleY(16 + 26);
+    Ok.Caption := 'Continue';
+    Ok.ModalResult := mrOk;
+    Ok.Default := True;
+
+    Cancel := TNewButton.Create(Form);
+    Cancel.Parent := Form;
+    Cancel.Width := ScaleX(90);
+    Cancel.Height := ScaleY(26);
+    Cancel.Left := Form.ClientWidth - ScaleX(16 + 90);
+    Cancel.Top := Form.ClientHeight - ScaleY(16 + 26);
+    Cancel.Caption := 'Cancel';
+    Cancel.ModalResult := mrCancel;
+    Cancel.Cancel := True;
+
+    Form.ActiveControl := Ok;
+    Result := Form.ShowModal() = mrOk;
+    DelSettings := Box.Checked;
+  finally
+    Form.Free();
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 var
-  Keep: Boolean;
+  DelSettings: Boolean;
 begin
   Result := True;
-  Keep := True;
+  DelSettings := False;
   if not UninstallSilent then
-    Keep := MsgBox('Also delete your Sidebar settings?' + #13#10#13#10 +
-                   'Per-game profiles, sound settings and the setup. Keep them if you install Sidebar again ' +
-                   '(for example a new version). Shader save states in Documents\Sidebar always stay.',
-                   mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDNO;
-  if Keep then
+    Result := AskDeleteSettings(DelSettings);
+  if not Result then exit;
+  if not DelSettings then
   begin
     ForceDirectories(ExpandConstant('{localappdata}\Sidebar'));
     SaveStringToFile(ExpandConstant('{localappdata}\Sidebar\keep-settings'), 'keep', False);
