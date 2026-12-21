@@ -282,6 +282,7 @@ public sealed class PanelWindow : Window
         _web.Focus();
         Send(new { type = "shown" });
         _openedAt = DateTime.UtcNow;
+        StartOutsideWatch();
         // Slide once the page has painted (it answers "painted"), at the latest after 120 ms.
         _pendingSlide = true;
         _paintTimeout ??= CreatePaintTimeout();
@@ -377,6 +378,36 @@ public sealed class PanelWindow : Window
         }
         finally { Native.AttachThreadInput(ownThread, frontThread, false); }
         if (Native.GetForegroundWindow() != _hwnd) Log.Info("[panel] Windows kept the focus on the game: keyboard needs a click, controller and mouse work");
+    }
+
+    // Windows does not always give the panel the focus when it opens (another program, e.g. RTSS starting, is in
+    // front). Then it never loses the focus either, and a click on the desktop or another window did not close it.
+    // While the panel is open, a new window in front that is not the panel or one of Sidebar's helpers closes it,
+    // as a click elsewhere does when the panel has the focus.
+    private System.Windows.Threading.DispatcherTimer? _outsideWatch;
+    private IntPtr _lastFront;
+
+    private void StartOutsideWatch()
+    {
+        _lastFront = Native.GetForegroundWindow();
+        if (_outsideWatch is null)
+        {
+            _outsideWatch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            _outsideWatch.Tick += (_, _) => CheckOutside();
+        }
+        _outsideWatch.Start();
+    }
+
+    private void CheckOutside()
+    {
+        if (!_open) { _outsideWatch?.Stop(); return; }
+        var front = Native.GetForegroundWindow();
+        if (front == _lastFront) return;
+        _lastFront = front;
+        if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
+        if (HelperInFront() is not null) return;
+        Log.Info($"[panel] closed: {ForegroundName()} came to the front");
+        Close(returnFocus: false);
     }
 
     public void Close(bool returnFocus)
