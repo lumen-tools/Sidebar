@@ -19,6 +19,10 @@ internal sealed class VolumeFollower : IDisposable
     private bool _cableIsOutput = true;
     private DateTime _lastOutputCheck;
     private readonly object _gate = new();
+    // A change is logged once it has settled (1.5 s without a further change): a run of volume key presses is one line.
+    private float? _phonesFrom, _gainFrom;
+    private float _phonesTo, _gainTo;
+    private DateTime _phonesAt, _gainAt;
 
     /// <summary>The gain Sidebar applies itself (1 while the headphones take the volume).</summary>
     public float SoftwareGain { get; private set; } = 1f;
@@ -93,7 +97,9 @@ internal sealed class VolumeFollower : IDisposable
                     {
                         _phones.MasterVolumeLevelScalar = scalar;
                         // Every real change, so a sudden "quieter" can be told apart from Windows or another program.
-                        if (Math.Abs(before - scalar) > 0.005f) Log.Info($"[volume] headphones {Pct(before)} -> {Pct(scalar)} (Hi-Fi Cable's volume)");
+                        _phonesFrom ??= before;
+                        _phonesTo = scalar;
+                        _phonesAt = DateTime.UtcNow;
                     }
                     if (_phones.Mute != muted)
                     {
@@ -104,11 +110,30 @@ internal sealed class VolumeFollower : IDisposable
                 }
                 catch { _phones = null; }
             var gain = written ? 1f : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
-            if (Math.Abs(gain - SoftwareGain) > 0.05f * Math.Max(gain, SoftwareGain))
-                Log.Info($"[volume] Sidebar's own gain {Pct(SoftwareGain)} -> {Pct(gain)} (headphones without a volume control)");
+            if (gain != SoftwareGain) { _gainFrom ??= SoftwareGain; _gainTo = gain; _gainAt = DateTime.UtcNow; }
             SoftwareGain = gain;
         }
-        finally { Monitor.Exit(_gate); }
+        finally
+        {
+            try { LogSettled(); } catch { }
+            Monitor.Exit(_gate);
+        }
+    }
+
+    private void LogSettled()
+    {
+        var now = DateTime.UtcNow;
+        if (_phonesFrom is { } pf && now - _phonesAt > TimeSpan.FromSeconds(1.5))
+        {
+            if (Math.Abs(pf - _phonesTo) > 0.005f) Log.Info($"[volume] headphones {Pct(pf)} -> {Pct(_phonesTo)} (Hi-Fi Cable's volume)");
+            _phonesFrom = null;
+        }
+        if (_gainFrom is { } gf && now - _gainAt > TimeSpan.FromSeconds(1.5))
+        {
+            if (Math.Abs(gf - _gainTo) > 0.05f * Math.Max(gf, _gainTo))
+                Log.Info($"[volume] Sidebar's own gain {Pct(gf)} -> {Pct(_gainTo)} (headphones without a volume control)");
+            _gainFrom = null;
+        }
     }
 
     private static string Pct(float v) => $"{v * 100:0}%";
