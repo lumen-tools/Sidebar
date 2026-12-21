@@ -425,10 +425,8 @@ var
   Box: TNewCheckBox;
   Ok, Cancel: TNewButton;
 begin
-  Form := CreateCustomForm();
+  Form := CreateCustomForm(ScaleX(420), ScaleY(170), False, False);
   try
-    Form.ClientWidth := ScaleX(420);
-    Form.ClientHeight := ScaleY(170);
     Form.Caption := 'Uninstall Sidebar';
     Form.Position := poScreenCenter;
 
