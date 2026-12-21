@@ -42,6 +42,8 @@ internal sealed class VolumeFollower : IDisposable
     {
         _cableId = cableId;
         _phonesId = phonesId;
+        // An ASIO output starts at Hi-Fi Cable's volume right away (read here, before the first sound), not at 100 %.
+        if (NoPhones) SoftwareGain = CableGain(cableId) ?? 1f;
         _timer = new System.Threading.Timer(_ => Tick(), null, 0, 100);
     }
 
@@ -61,11 +63,12 @@ internal sealed class VolumeFollower : IDisposable
                     try { _phonesDevice = e.GetDevice(_phonesId); _phones = _phonesDevice.AudioEndpointVolume; }
                     catch { _phones = null; _phonesDevice = null; _phonesFailures++; }
             }
-            if (_cable is null) { SoftwareGain = 1f; return; }
+            // An ASIO output keeps its last gain while the cable cannot be read: never suddenly at 100 %.
+            if (_cable is null) { if (!NoPhones) SoftwareGain = 1f; return; }
 
             float scalar; bool muted; float db;
             try { scalar = _cable.MasterVolumeLevelScalar; muted = _cable.Mute; db = _cable.MasterVolumeLevel; }
-            catch { _cable = null; _cableDevice = null; SoftwareGain = 1f; return; }
+            catch { _cable = null; _cableDevice = null; if (!NoPhones) SoftwareGain = 1f; return; }
 
             // Only while Windows plays into Hi-Fi Cable. Switched to another output (e.g. the headphones directly), the
             // volume keys change that device: copying the cable's volume to it would undo every change.
@@ -81,7 +84,7 @@ internal sealed class VolumeFollower : IDisposable
                                       : "[volume] Windows no longer plays to Hi-Fi Cable: the headphones' volume is left alone");
                 _cableIsOutput = isOutput;
             }
-            if (!_cableIsOutput) { SoftwareGain = 1f; return; }
+            if (!_cableIsOutput) { if (!NoPhones) SoftwareGain = 1f; return; }
 
             // An ASIO output has no Windows volume: the volume of Hi-Fi Cable becomes Sidebar's own gain.
             if (NoPhones)
@@ -164,9 +167,23 @@ internal sealed class VolumeFollower : IDisposable
         if (_gainFrom is { } gf && now - _gainAt > TimeSpan.FromSeconds(1.5))
         {
             if (Math.Abs(gf - _gainTo) > 0.05f * Math.Max(gf, _gainTo))
-                Log.Info($"[volume] Sidebar's own gain {Pct(gf)} -> {Pct(_gainTo)} (headphones without a volume control)");
+                Log.Info($"[volume] Sidebar's own gain {Pct(gf)} -> {Pct(_gainTo)} ({(NoPhones ? "Hi-Fi Cable's volume on the ASIO output" : "headphones without a volume control")})");
             _gainFrom = null;
         }
+    }
+
+    /// <summary>Hi-Fi Cable's volume as a gain (0 when muted), read once on the caller's thread; null if unreadable.</summary>
+    private static float? CableGain(string cableId)
+    {
+        try
+        {
+            using var e = new MMDeviceEnumerator();
+            var device = e.GetDevice(cableId);
+            var v = device.AudioEndpointVolume;
+            var gain = v.Mute ? 0f : (float)Math.Pow(10, Math.Max(v.MasterVolumeLevel, -100) / 20);
+            return gain;
+        }
+        catch { return null; }
     }
 
     private static string Pct(float v) => $"{v * 100:0}%";

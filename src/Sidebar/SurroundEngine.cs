@@ -1335,6 +1335,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             if (asioDriver is not null)
             {
+                // No Windows volume on ASIO: Hi-Fi Cable's volume becomes Sidebar's own gain, from the first sound on.
+                if (_config.VolumeKeys) volume = new VolumeFollower(cable.ID, "");
                 var asio = new AsioOut(asioDriver);
                 output = asio;
                 asio.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
@@ -1352,12 +1354,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             output.Play();
             // Only once the chain runs: a follower of a chain that did not start would keep changing the volume.
             // ASIO has no Windows volume: the volume keys become Sidebar's own gain.
-            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones?.ID ?? "") : null;
+            if (asioDriver is null) volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones!.ID) : null;
         }
         catch
         {
             // A chain that did not start leaves nothing running behind.
             StartMeter(0);
+            try { volume?.Dispose(); } catch { }
             try { capture.Dispose(); } catch { }
             try { output?.Dispose(); } catch { }
             throw;
@@ -1398,6 +1401,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         AsioOut? asio = null;
         try
         {
+            // ASIO has no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. Made before playing (it only
+            // reads the cable's volume), so the first sound already has it.
+            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
             asio = new AsioOut(driver);
             asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f));
             asio.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("ASIO output", e.Exception); };
@@ -1405,11 +1411,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             StartMeter(inChannels);
             capture.Start();
             asio.Play();
-            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
         }
         catch
         {
             StartMeter(0);
+            try { volume?.Dispose(); } catch { }
             try { capture.Dispose(); } catch { }
             try { asio?.Dispose(); } catch { }
             throw;
@@ -1469,10 +1475,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             buffer.Write(block, frames);
         };
 
-        try { asio.Init(new BufferProvider(buffer, inRate)); }
+        // Same as Normal and Virtual Surround on an ASIO output: Hi-Fi Cable's volume becomes Sidebar's own gain, so
+        // switching the mode keeps the volume.
+        var volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
+        try { asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f)); }
         catch (Exception ex)
         {
             Log.Error($"[surround] ASIO driver {driver} refused {inRate} Hz / {outChannels} channels", ex);
+            volume?.Dispose();
             asio.Dispose();
             capture.Dispose();
             Status = $"ASIO device refused {inRate / 1000.0:0.#} kHz, the rate of Hi-Fi Cable. Set both to the same rate.";
@@ -1488,10 +1498,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch
         {
             StartMeter(0);
+            try { volume?.Dispose(); } catch { }
             try { capture.Dispose(); } catch { }
             try { asio.Dispose(); } catch { }
             throw;
         }
+        _volume = volume;
         _capture = capture;
         _output = asio;
         _buffer = buffer;
@@ -1506,6 +1518,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
         private float[] _scratch = [];
         private float _gain = 1f;
+        private bool _first = true;
 
         public int Read(byte[] dest, int offset, int count)
         {
@@ -1515,6 +1528,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             buffer.Read(_scratch, 0, frames);
             // Volume keys on headphones without their own volume control: Sidebar turns the signal down (smoothly).
             var target = gain?.Invoke() ?? 1f;
+            if (_first) { _first = false; _gain = target; } // starts at the right volume, not loud for a moment
             if (target != 1f || _gain != 1f)
                 for (var i = 0; i < needed; i++)
                 {
