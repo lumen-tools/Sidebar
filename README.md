@@ -25,6 +25,20 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass, HWiNFO or Virtual Surro
 their settings are used. Lossless Scaling is the one exception: Sidebar drives your own Lossless Scaling with a profile
 of its own, which it removes again when it ends (see *Lossless Scaling* below).
 
+## Quick start
+
+1. Run `Sidebar-Setup-<version>.exe` from a release and restart once if the setup asks (controller drivers).
+2. Sidebar opens on its setup page: install what you want to use from there. **RTSS** for the frame rate limit,
+   **VB-Audio HiFi-Cable** for surround (restart afterwards), **Lossless Scaling** (Steam, start it once) for frame
+   generation. Press **Done**.
+3. Start a game and press **Ctrl + Alt + P** or **View + Y**. The panel shows five plugins; open one with **A** or a
+   click.
+4. Want settings for this game only? Turn on **Per-game profile** at the top of the panel.
+5. Surround: open **Sound**, pick the **Output** (headphones, speakers or an ASIO interface), then the **Mode**
+   (*Normal*, *Virtual Surround*, *Real Surround*). Sidebar sets up Hi-Fi Cable and the Windows output itself.
+
+Something not working? `%LocalAppData%\Sidebar\log.txt` says what each part did.
+
 ## What it does
 
 | Panel | How | Notes |
@@ -32,8 +46,8 @@ of its own, which it removes again when it ends (see *Lossless Scaling* below).
 | Overlay | Two engines with the MangoHud look, switched on the Overlay page. **LT MangoHud:** own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows): levels 1–4, size like Linux (24 px) or the same on every screen, in games or always, 1% low (and starting it over), smooth with frame generation. **RTSS:** the [MangoHud RTSS overlays](https://github.com/lumen-tools/MangoHud-RTSS-Overlays) drawn by Sidebar's RTSS: levels 1–3, 1% low, size like Linux or for the screen's height; Sidebar sets RTSS up as in that repo (benchmark mode, percentile buffer ring, percentile calculation linear, frame time at frame presentation, frame limiter in front edge sync mode, passive waiting off, Overlay editor plugin) in its own copy, never in the desktop RTSS, and the setup installs the Unispace font. Another level, size or 1% low restarts Sidebar's RTSS (its Overlay editor loads a layout only when it starts); turning the overlay on or off is live | `engines/overlay/ltmh-embedded.patch`; the RTSS overlays come from a fixed commit of their repository |
 | FPS limit | Own copy of RTSS, made from the RTSS installed on this PC, with its own profiles and settings: none of the desktop RTSS's profiles or settings files come along. Everything is RTSS's default except what the MangoHud RTSS overlays need and, as on SteamOS, the limiter in front edge sync mode with passive waiting off. RTSS keeps its install path, its Vulkan layer and its start with Windows in system-wide places; Sidebar saves the desktop RTSS's entries before its copy starts, switches the desktop RTSS's Vulkan layer off and puts everything back when its copy ends. Slider from 10 fps up to the monitor's refresh rate, in steps of 1, or typed in. Sidebar's RTSS starts with Sidebar, so games are caught from their start; a new limit applies at once | RTSS is never shipped with Sidebar |
 | Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): pixel size (slider), bilinear filtering and every parameter of the preset as a slider, changed live. *Applies to*: only the game, or global (the whole screen, Windows included, as WinGlass on the desktop); the Sidebar panel never goes through the shader | built with `engines/shader/winglass-embedded.patch` |
-| Surround · headphones | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)), HeSuVi presets found on the PC and your own imported ones; the headphones (the device the mix plays on) are chosen in Sidebar, as in Virtual Surround Host | games play into VB-Audio HiFi-Cable (the Windows output) |
-| Surround · speakers | 5.1 or 7.1 straight to an ASIO device, side/rear swap per game | replaces the VB-Audio ASIO Bridge |
+| Virtual Surround | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)), HeSuVi presets found on the PC and your own imported ones, on any output: headphones in Windows or outputs 1/2 of an ASIO interface | games play into VB-Audio HiFi-Cable (the Windows output) |
+| Real Surround | 5.1 or 7.1 straight to an ASIO interface, side/rear swap per game | replaces the VB-Audio ASIO Bridge |
 | Sound | Channel meter (L, R, C, Lfe, Lss, Rss, Lrs, Rrs) and Side/Rear swap with a routing note, as in Decky Headphone Surround and Live Meter | sample rate, bit depth and buffer size of the chain are chosen on the Sound page (as in Virtual Surround Host): Hi-Fi Cable Input gets them, the headphones follow; the page shows the numbers Hi-Fi Cable runs at in Windows. Sidebar checks the chain once a second while the panel is open: if Hi-Fi Cable Input and the headphones differ, or a chosen format is not possible, the Sound page says so, lists the formats all of them can take and offers to set the chain again. The surround itself is Sidebar's own convolution engine (HeSuVi impulse responses), no Equalizer APO or other plugin. Sidebar takes the sound from Hi-Fi Cable Input by WASAPI loopback, as Virtual Surround Host does: Hi-Fi Cable Output (recording) is not used and can stay turned off |
 | Frame Gen | One Lossless Scaling switch: every setting can be made first, Frame Gen and scaling start when it is on. Fixed (×2 to ×20), Fractional or Adaptive (target FPS), flow scale, performance. Frame generation is LSFG 3 | the real Lossless Scaling, driven by Sidebar (see *Lossless Scaling* below). Fractional has no counterpart in Lossless Scaling: with Sidebar's FPS limit on it becomes Adaptive with the limit × the factor as target (40 fps × 2.5 = 100 fps), otherwise the nearest whole multiplier |
 | Scaling | LS1, AMD FSR, NVIDIA NIS, Snapdragon GSR, bicubic CAS, sharp bilinear, integer, nearest neighbor; sharpness; mode Auto (fullscreen or aspect ratio) or Custom (factor, resize before scaling) | Lossless Scaling's own scalers |
@@ -162,15 +176,93 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 
 ## Surround
 
-- **Windows output**: surround on makes *Hi-Fi Cable Input* the Windows output, surround off the headphones chosen for surround: switching surround is a direct A/B comparison. If the output is changed in Windows while that does not fit, the overview and the Sound page show a warning with a button that switches it back.
-- **On**: Sidebar makes *Hi-Fi Cable Input* the Windows output, sets it to 7.1 (headphones, 7.1 speakers) or 5.1 (5.1 speakers) and takes its sound by loopback. A running game may need a restart to pick up a new layout; the panel says so.
-- **Headphones**: chosen on the Sound page (by default a device Windows knows as headphones).
-- **Speakers**: the chosen ASIO driver. Channel routing (Windows order FL FR FC LFE BL BR SL SR → ASIO outputs) is in `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
-- **Off**: Windows plays to the headphones chosen for surround, so switching surround on and off is a direct A/B comparison.
-- **The chain** works like Virtual Surround Host's "VSH Direct": Hi-Fi Cable Input is recorded by WASAPI loopback, with a silent stream played into it so it keeps delivering audio between songs; the headphones play through a drift-corrected buffer (PI control on the fill level, at most ±0.2 % speed change, more reserve after a dropout, cubic interpolation).
-- **Volume keys control headphones** (on by default): the volume of Hi-Fi Cable Input is copied to the headphones ten times a second; headphones without a volume control get it as a gain in Sidebar. Switching on starts from the headphones' volume, so nothing gets louder.
-- **Headphone correction**: AutoEq profiles (github.com/jaakkopasanen/AutoEq), searched in the database on the Sound page or imported as ParametricEQ.txt; run as RBJ biquads after the surround. Three slots (as in Virtual Surround Host): each keeps its own profile, switch between them on the Sound page.
-- **Auto-reconnect** (on by default): a device that stops is opened again after a moment; one that is missing is opened when it comes back.
+The Sound page works in two steps: first the **Output**, then the **Mode**.
+
+**Output** lists every playback device Windows knows (headphones, speakers, monitors, HDMI) and every ASIO driver,
+marked *(ASIO)*. Hi-Fi Cable itself is not listed: it is only the device the games play into.
+
+**Mode**
+
+| Mode | On a Windows device | On an ASIO interface |
+|---|---|---|
+| **Normal** | Windows plays to the device as usual; Sidebar does nothing to the sound | Hi-Fi Cable runs as stereo (games and Windows mix down themselves) and Sidebar plays it unchanged on outputs 1 and 2: stereo speakers or headphones on the interface |
+| **Virtual Surround** | 7.1 mixed down to binaural stereo for headphones, in the room you choose | the same, on outputs 1 and 2 |
+| **Real Surround** | – (needs an ASIO interface) | 5.1 or 7.1, every channel on its own output of the interface |
+
+- **Every output remembers its own mode.** All outputs start in *Normal*; a mode is stored only when you change it on the
+  Sound page. Choosing an output later brings its mode back. Per-game profiles keep their own output and mode.
+- **Windows output:** for *Virtual Surround*, *Real Surround* and *Normal* on an ASIO interface, Sidebar makes
+  *Hi-Fi Cable Input* the Windows output and sets its speaker layout (stereo, 5.1 or 7.1). For *Normal* on a Windows
+  device, that device becomes the Windows output. You do not need to set anything in the Windows sound settings.
+  While Sidebar switches, the Sound page shows *Switching…*; if the Windows output is wrong afterwards, it shows a
+  warning with a button that sets it again.
+- **Changing the output in Windows** (sound settings, Game Bar, the taskbar) is followed: Sidebar switches to that
+  device in the mode it remembers for it. Choosing Hi-Fi Cable by hand in Windows while in *Normal* is switched back,
+  because nothing would be heard.
+- **An output that is not connected** (headphones unplugged, a USB interface off) is replaced by the device Windows
+  plays to, in that device's mode, without a warning. A device counts as gone only after three seconds, because
+  Windows briefly reports devices as inactive while their format changes.
+- **A running game may need a restart** after the speaker layout changed (it opened Hi-Fi Cable with the old one).
+  The Sound page says so until that game has closed.
+- **Swap Side/Rear** (Virtual Surround and 7.1): for games that send the side and rear surrounds the other way round.
+  [Live Meter](https://github.com/lumen-tools/Live-Meter) shows the routing below its bars.
+- **Real Surround channel order:** Windows order FL FR FC LFE BL BR SL SR → ASIO outputs, set in
+  `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
+
+**Volume**
+
+- **Volume keys control headphones** (on by default; the switch is on the Sound page in Virtual Surround): the volume of Hi-Fi Cable
+  Input (keys, slider, volume pop-up) is copied to the headphones ten times a second. When it starts, Hi-Fi Cable takes
+  the headphones' current volume, so nothing gets louder. Headphones without a volume control of their own get it as a
+  gain in Sidebar.
+- **On an ASIO interface** there is no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. *Normal* and
+  *Real Surround* share one volume per interface, *Virtual Surround* (headphones on the interface) keeps its own.
+  With *Volume keys control headphones* off, the interface plays at full level.
+- The interface's own volume knob works as always, on top.
+
+**Headphone correction** (Virtual Surround): AutoEq profiles, searched in the AutoEq database
+([github.com/jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq), online) or imported as an EqualizerAPO *ParametricEq* file
+from [autoeq.app](https://autoeq.app). Applied after the surround. Each output keeps its own correction; several
+outputs can use the same one. Three slots, as in Virtual Surround Host.
+
+**Format of the chain:** sample rate, bit depth and buffer size. Hi-Fi Cable Input gets them, the headphones are set
+to the same format (so no resampling happens on the way), and the Sound page shows what Hi-Fi Cable runs at in Windows.
+Larger buffers if it crackles.
+
+**How the chain works** (as Virtual Surround Host's *VSH Direct*): Sidebar records Hi-Fi Cable Input by WASAPI
+loopback, with a silent stream played into it so it keeps delivering audio between sounds. *Hi-Fi Cable Output*
+(the recording side) is not used and can stay turned off. The output plays through a drift-corrected buffer (PI control
+on the fill level, at most ±0.2 % speed change, cubic interpolation), because Hi-Fi Cable and the output run on their
+own clocks; without this there would be a click every few minutes. The surround itself is Sidebar's own convolution
+engine with HeSuVi impulse responses: no Equalizer APO, no VST plugin.
+
+**Auto-reconnect** (on by default): if Windows closes the Hi-Fi Cable stream (it does so a while after a speaker
+layout change), Sidebar opens just that stream again at once, and the output keeps playing. A device that stops is
+opened again after a moment; one that is missing is opened when it comes back.
+
+**Good to know**
+
+- **Do not add a second surround.** If Equalizer APO with HeSuVi (or a Windows spatial sound such as Dolby Atmos for
+  Headphones or Windows Sonic) runs on your headphones, the sound gets surround twice. Turn those off for the devices
+  Sidebar plays to.
+- **Virtual Surround Host and the VB-Audio ASIO Bridge** are closed while Sidebar runs (see *Desktop versions*): both
+  would take the same sound from Hi-Fi Cable and play it a second time. Live Meter only measures and may keep running.
+- **The ASIO interface must be free.** Another program holding the ASIO driver (a DAW, the ASIO Bridge) blocks it; the
+  Sound page says *ASIO device is in use*.
+- **Same sample rate for Real Surround:** the ASIO interface runs at Hi-Fi Cable's rate. If it refuses that rate, the
+  Sound page says so; set both to the same rate (e.g. 48 kHz).
+
+| Message on the Sound page | What to do |
+|---|---|
+| *Wrong Windows output* | Press **Use Hi-Fi Cable Input**, or choose the output on the Sound page again. |
+| *… is not connected: playing on …* | Nothing: Sidebar plays on the other device until you choose again. |
+| *Restart the game so it uses the new speaker layout* | Restart the game. |
+| *Set Hi-Fi Cable Input to … in the Windows sound settings* | Windows refused the speaker layout: set it there by hand (*Configure*). |
+| *… cannot take …* / *Hi-Fi Cable Input does not take …* | Choose another sample rate or bit depth under *Format of the chain*. |
+| *ASIO device is in use* | Close the program that holds the ASIO driver. |
+| *ASIO device refused … kHz* | Set the interface and Hi-Fi Cable to the same sample rate. |
+| *No ASIO driver found* | Install your interface's ASIO driver. |
+| *Audio device stopped* | Turn on *Auto-reconnect*, or choose the output again. |
 
 ## Uninstall
 
@@ -187,7 +279,7 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 
 ## Build
 
-GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubuntu), the shader engine (MSVC), the app (.NET 8, self-contained) and the setup (Inno Setup). The engines are built from fixed commits of their repositories with the patches in `engines/`. A tag `v*` creates a **draft** release.
+GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubuntu), the shader engine (MSVC), the app (.NET 8, self-contained) and the setup (Inno Setup). The engines are built from fixed commits of their repositories with the patches in `engines/`. A release is built by starting the workflow by hand with a version (`draft = vX.Y.Z`): it creates a **draft** release with the notes from `release-notes/vX.Y.Z.md`, replaces older drafts of the same version and refuses a version that is already published.
 
 ## Licences
 
