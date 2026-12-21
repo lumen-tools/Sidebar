@@ -19,6 +19,11 @@ internal sealed class VolumeFollower : IDisposable
     private bool _cableIsOutput = true;
     private DateTime _lastOutputCheck;
     private readonly object _gate = new();
+    // Times in a row the headphones' volume could not be read or set. One failure (Windows briefly refusing while
+    // another program opens the device) is no reason for Sidebar's own gain: the headphones are opened again at once.
+    // Only a device that keeps refusing is treated as one without a volume control.
+    private int _phonesFailures;
+    private const int NoVolumeControlAfter = 5;
     // A change is logged once it has settled (1.5 s without a further change): a run of volume key presses is one line.
     private float? _phonesFrom, _gainFrom;
     private float _phonesTo, _gainTo;
@@ -44,7 +49,9 @@ internal sealed class VolumeFollower : IDisposable
                 _lastLookup = DateTime.UtcNow;
                 using var e = new MMDeviceEnumerator();
                 try { _cable ??= e.GetDevice(_cableId).AudioEndpointVolume; } catch { _cable = null; }
-                try { _phones ??= e.GetDevice(_phonesId).AudioEndpointVolume; } catch { _phones = null; }
+                if (_phones is null)
+                    try { _phones = e.GetDevice(_phonesId).AudioEndpointVolume; }
+                    catch { _phones = null; _phonesFailures++; }
             }
             if (_cable is null) { SoftwareGain = 1f; return; }
 
@@ -107,9 +114,18 @@ internal sealed class VolumeFollower : IDisposable
                         Log.Info($"[volume] headphones {(muted ? "muted" : "unmuted")} (as Hi-Fi Cable)");
                     }
                     written = true;
+                    _phonesFailures = 0;
                 }
-                catch { _phones = null; }
-            var gain = written ? 1f : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
+                catch (Exception ex)
+                {
+                    if (_phonesFailures == 0) Log.Error("[volume] the headphones' volume could not be set: opening them again", ex);
+                    _phonesFailures++;
+                    _phones = null;
+                    _lastLookup = default; // look the headphones up again on the next tick, not in two seconds
+                }
+            // Sidebar's own gain only for headphones that really take no volume; meanwhile the sound stays as it is.
+            var gain = written || _phonesFailures < NoVolumeControlAfter ? 1f
+                : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
             if (gain != SoftwareGain) { _gainFrom ??= SoftwareGain; _gainTo = gain; _gainAt = DateTime.UtcNow; }
             SoftwareGain = gain;
         }
