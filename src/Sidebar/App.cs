@@ -166,6 +166,8 @@ public sealed class App : Application
     }
 
     private bool _startupDone;
+    private DateTime _pageReadyAt;
+    private System.Windows.Threading.DispatcherTimer? _settleTimer;
 
     /// <summary>The panel opens only once Sidebar is set up and its page has loaded ("ready").</summary>
     private void OpenIfWaiting()
@@ -257,11 +259,25 @@ public sealed class App : Application
             return;
         }
         if (_panel is null || _panel.IsOpen) return;
+        // Opened the moment the page reported "ready" (a second start from the Start menu right after the first),
+        // the panel stayed empty, also for every later open: the web UI gets two seconds to settle first.
+        var settle = _pageReadyAt + TimeSpan.FromSeconds(2) - DateTime.UtcNow;
+        if (settle > TimeSpan.Zero)
+        {
+            Log.Info($"[panel] {why}: opens in {settle.TotalMilliseconds:0} ms, once the web UI has settled");
+            _settleTimer?.Stop();
+            _settleTimer = new System.Windows.Threading.DispatcherTimer { Interval = settle };
+            _settleTimer.Tick += (_, _) => { _settleTimer?.Stop(); _settleTimer = null; OpenPanel(why); };
+            _settleTimer.Start();
+            return;
+        }
         Log.Info($"[panel] opened by {why}");
         _frontApp = FrontApp();
         _games?.ForgetIfClosed();
         PushState();
         _panel.SlideDelayMs = _engines.FrameGenActive ? 250 : 0;
+        // Started from the Start menu: Windows hands the focus back to the previous window a moment later.
+        if (why.StartsWith("second start") || why.StartsWith("--open")) _panel.StartGrace = TimeSpan.FromSeconds(2);
         _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
         CheckDevices(); // a wrong output is shown as soon as the panel is there
     }
@@ -304,6 +320,7 @@ public sealed class App : Application
                 // A Start menu start asked to open the panel while its page was still loading: opened now. Opened before
                 // the page was there, the panel stayed invisible, also for every later open.
                 _pageReady = true;
+                _pageReadyAt = DateTime.UtcNow;
                 OpenIfWaiting();
                 break;
             case "close":

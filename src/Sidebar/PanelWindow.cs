@@ -77,6 +77,7 @@ public sealed class PanelWindow : Window
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
             {
                 if (!_open || IsActive) return;
+                if (InStartGrace()) return;
                 var helper = HelperInFront();
                 if (helper is not null)
                 {
@@ -91,6 +92,21 @@ public sealed class PanelWindow : Window
             });
         };
         Closing += (_, e) => { if (!_closingForGood) { e.Cancel = true; Close(returnFocus: true); } };
+    }
+
+    // Opened by a start from the Start menu (or the autostart): Windows closes the Start menu only afterwards and
+    // gives the focus back to the window that was in front before (e.g. the browser). That is not the user leaving
+    // the panel: for two seconds the panel takes the focus back instead of closing.
+    public TimeSpan StartGrace { get; set; }
+    private DateTime _graceUntil;
+
+    private bool InStartGrace()
+    {
+        if (DateTime.UtcNow >= _graceUntil) return false;
+        Log.Info($"[panel] focus went to {ForegroundName()} right after the start: panel stays");
+        _lastFront = Native.GetForegroundWindow();
+        TakeFocus();
+        return true;
     }
 
     private bool _excludedFromCapture;
@@ -183,6 +199,13 @@ public sealed class PanelWindow : Window
     {
         var env = await CoreWebView2Environment.CreateAsync(null, folder);
         await _web.EnsureCoreWebView2Async(env);
+        // The part of the web UI that draws the page can stop (driver reset, crash): the panel would stay empty.
+        // It is loaded again instead.
+        _web.CoreWebView2.ProcessFailed += (_, e) =>
+        {
+            Log.Info($"[panel] web UI process failed ({e.ProcessFailedKind}): loading the page again");
+            try { _web.CoreWebView2.Reload(); } catch (Exception ex) { Log.Error("[panel] web UI could not be loaded again", ex); }
+        };
     }
 
     /// <summary>The web UI folders of earlier starts (and the old shared one); a folder still in use is left alone.</summary>
@@ -274,6 +297,8 @@ public sealed class PanelWindow : Window
 
         _open = true;
         _painted = false;
+        _graceUntil = StartGrace > TimeSpan.Zero ? DateTime.UtcNow + StartGrace : default;
+        StartGrace = TimeSpan.Zero;
         _slidingIn = true;
         OpenChanged?.Invoke(true);
         Show();
@@ -406,6 +431,7 @@ public sealed class PanelWindow : Window
         _lastFront = front;
         if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
         if (HelperInFront() is not null) return;
+        if (InStartGrace()) return;
         Log.Info($"[panel] closed: {ForegroundName()} came to the front");
         Close(returnFocus: false);
     }
