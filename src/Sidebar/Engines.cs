@@ -143,13 +143,38 @@ public sealed class EngineHost : IDisposable
         // The sound settings changed: Sidebar is about to change the Windows output itself (no warning meanwhile).
         var sound = $"{settings.Surround}|{settings.SurroundMode}|{settings.SurroundDevice}|{settings.SurroundAsio}|{settings.SurroundRoom}|{settings.SwapSideRear}";
         if (sound != _lastSound) { _lastSound = sound; _surround.ExpectSwitch(); }
-        lock (_gate) _pending = (game, settings.Clone());
+        var copy = settings.Clone();
+        lock (_gate) { _pending = (game, copy); _soundPending = (game, copy); }
         if (_worker is null)
         {
             _worker = new Thread(Work) { IsBackground = true, Name = "Sidebar.Engines" };
             _worker.Start();
+            // Sound on its own thread: a switch of the output never waits behind Lossless Scaling or RTSS starting
+            // (that held a chosen Virtual Surround up for seconds).
+            _soundWorker = new Thread(SoundWork) { IsBackground = true, Name = "Sidebar.Sound" };
+            _soundWorker.Start();
         }
         _wake.Set();
+        _soundWake.Set();
+    }
+
+    private (GameInfo? Game, PanelSettings Settings)? _soundPending;
+    private readonly AutoResetEvent _soundWake = new(false);
+    private Thread? _soundWorker;
+
+    private void SoundWork()
+    {
+        while (!_stopping)
+        {
+            _soundWake.WaitOne();
+            (GameInfo? Game, PanelSettings Settings)? job;
+            lock (_gate) { job = _soundPending; _soundPending = null; }
+            if (job is null || _stopping) continue;
+            var before = _surround.Status + "|" + _surround.Detail;
+            try { _surround.Apply(job.Value.Game, job.Value.Settings); }
+            catch (Exception ex) { Log.Error("engine surround failed", ex); }
+            if (_surround.Status + "|" + _surround.Detail != before) StatusChanged?.Invoke();
+        }
     }
 
     private void Work()
@@ -164,6 +189,7 @@ public sealed class EngineHost : IDisposable
             var before = string.Join("|", Status().Values);
             foreach (var engine in _engines)
             {
+                if (ReferenceEquals(engine, _surround)) continue; // on its own thread (SoundWork)
                 try { engine.Apply(job.Value.Game, job.Value.Settings); }
                 catch (Exception ex) { Log.Error($"engine {engine.Name} failed", ex); }
             }
@@ -176,7 +202,9 @@ public sealed class EngineHost : IDisposable
         _stopping = true;
         _closer?.Dispose();
         _wake.Set();
+        _soundWake.Set();
         _worker?.Join(3000);
+        _soundWorker?.Join(3000);
         _overlay.Dispose();
         _fps.Dispose();
         _shader.Dispose();
