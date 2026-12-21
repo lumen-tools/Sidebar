@@ -209,12 +209,15 @@ internal sealed class ControllerBridge : IDisposable
                 Native.XInputSetState((uint)realSlot, ref v);
             };
             _lastPlug = DateTime.UtcNow;
+            var before = ConnectedSlots();
+            var falseError = false;
             try { pad.Connect(); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 0)
             {
                 // ViGEmBus reports success as an error ("Der Vorgang wurde erfolgreich beendet"): the controller IS
                 // plugged in. Taken as plugged in; treated as a failure, a second one was plugged in right after.
                 Log.Info("[controller] ViGEmBus reported success as an error: virtual controller kept");
+                falseError = true;
             }
             catch
             {
@@ -228,7 +231,27 @@ internal sealed class ControllerBridge : IDisposable
             for (var i = 0; i < 40 && !known; i++)
             {
                 try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); known = true; }
-                catch { Thread.Sleep(50); } // the slot is reported a moment after connecting
+                catch
+                {
+                    // The slot is reported a moment after connecting. After a "success as an error" ViGEm never
+                    // reports it: then the slot that newly appeared is the virtual controller's.
+                    var added = ConnectedSlots() & ~before;
+                    if (falseError && added != 0)
+                    {
+                        var slot = System.Numerics.BitOperations.TrailingZeroCount(added);
+                        lock (VirtualSlots) VirtualSlots.Add(slot);
+                        known = true;
+                        break;
+                    }
+                    Thread.Sleep(50);
+                }
+            }
+            if (!known && falseError)
+            {
+                // Cannot be unplugged after a false error (ViGEm takes it for not plugged in): it stays and counts as
+                // the virtual controller, so no second one is plugged in.
+                Log.Info("[controller] virtual controller plugged in, its slot unknown: kept (no second one)");
+                return pad;
             }
             if (!known)
             {
@@ -241,6 +264,13 @@ internal sealed class ControllerBridge : IDisposable
             return pad;
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); return null; }
+    }
+
+    private static int ConnectedSlots()
+    {
+        var mask = 0;
+        for (var i = 0; i < 4; i++) if (Native.XInputGetState((uint)i, out _) == 0) mask |= 1 << i;
+        return mask;
     }
 
     private void Remove(int slot, IXbox360Controller pad)
