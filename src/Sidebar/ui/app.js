@@ -1220,7 +1220,7 @@ if (host) {
         (skipped.length ? ` \u00b7 not a HeSuVi preset: ${skipped.join(", ")}` : "");
       render();
     } else if (msg.type === "outputCheck") {
-      output = { device: msg.device || "", problem: msg.problem || null, fix: msg.fix || null, switching: !!msg.switching };
+      output = { device: msg.device || output.device || "", problem: msg.problem || null, fix: msg.fix || null, switching: !!msg.switching };
       if (!output.problem && !output.switching) switchingUntil = 0; // switched
       if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {

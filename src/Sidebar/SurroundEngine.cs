@@ -69,7 +69,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>Sidebar is about to change the Windows output (settings or game changed): no warning meanwhile.</summary>
     public void ExpectSwitch() => Interlocked.Exchange(ref _switchMark, Environment.TickCount64);
     private long _problemSince;
-    private bool Switching => Environment.TickCount64 - Interlocked.Read(ref _switchMark) < SwitchGraceMs;
+    private bool Switching => _inSwitch || Environment.TickCount64 - Interlocked.Read(ref _switchMark) < SwitchGraceMs;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
     private readonly object _meterLock = new();
@@ -890,7 +890,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// The output was changed in Windows (not by Sidebar): the device id, and whether it is Hi-Fi Cable. Not raised
     /// while Sidebar changes the output itself (the same grace as for the output warning).
     /// </summary>
-    public event Action<string, bool>? WindowsOutputChanged;
+    public event Action<string, bool, string>? WindowsOutputChanged;
 
     private sealed class DeviceNotifications(SurroundEngine owner) : NAudio.CoreAudioApi.Interfaces.IMMNotificationClient
     {
@@ -932,8 +932,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             return;
         }
         Log.Info($"[surround] Windows output is now {name} (chosen in Windows)");
-        RefreshDevices();
-        WindowsOutputChanged?.Invoke(id, cable);
+        // At once, with what Windows reported: reading the whole device list can take seconds while Windows is
+        // switching devices, so it is refreshed afterwards and nothing waits for it.
+        WindowsOutputChanged?.Invoke(id, cable, name);
+        ThreadPool.QueueUserWorkItem(_ => RefreshDevices());
     }
 
     /// <summary>Makes this device the Windows output (Normal), as Sidebar's own change.</summary>
@@ -950,8 +952,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (d is null || d.State != DeviceState.Active || IsCable(d)) { Log.Info("[surround] normal: the chosen output is not connected"); return; }
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             if (current.ID == d.ID) return;
-            ExpectSwitch();
-            if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
+            SwitchState?.Invoke(true);
+            try { if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}"); }
+            finally { SwitchState?.Invoke(false); }
         }
         catch (Exception ex) { Log.Error("[surround] output could not be set", ex); }
     }
@@ -987,11 +990,18 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         return "The chosen output";
     }
 
+    /// <summary>Sidebar starts (true) or ends (false) changing the output: the panel shows "Switching ..." at once.</summary>
+    public event Action<bool>? SwitchState;
+
+    private volatile bool _inSwitch; // a switch is running (it can take seconds while Windows changes devices)
+
     private void Switch(string? want, bool gameRunning)
     {
         ExpectSwitch();
+        _inSwitch = true;
+        SwitchState?.Invoke(true);
         try { SwitchCore(want, gameRunning); }
-        finally { ExpectSwitch(); } // the grace runs from the end of the switch
+        finally { _inSwitch = false; ExpectSwitch(); SwitchState?.Invoke(false); } // the grace runs from the end of the switch
     }
 
     private void SwitchCore(string? want, bool gameRunning)

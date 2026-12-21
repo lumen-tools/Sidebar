@@ -91,7 +91,17 @@ public sealed class App : Application
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
         // The device list changed (a device came or went): the profile's output is checked and applied again.
         _engines.DevicesChanged += () => Dispatcher.BeginInvoke(() => { if (ConnectedOutput()) ApplyCurrent(); });
-        _engines.WindowsOutputChanged += (id, cable) => Dispatcher.BeginInvoke(() => WindowsOutputChanged(id, cable));
+        _engines.WindowsOutputChanged += (id, cable, name) =>
+        {
+            ShowSwitching(); // at once, before anything else
+            Dispatcher.BeginInvoke(() => WindowsOutputChanged(id, cable, name));
+        };
+        // "Switching ..." for every change of the output, as soon as it starts; the result is checked when it is done.
+        _engines.SoundSwitching += on =>
+        {
+            if (on) ShowSwitching();
+            else ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(300); Dispatcher.BeginInvoke(() => CheckDevices()); });
+        };
 
         _games = new GameTracker();
         _games.Changed += game =>
@@ -592,7 +602,8 @@ public sealed class App : Application
         {
             if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
         }
-        else if (s.SurroundDevice != "" && !devices.Any(d => d.Id == s.SurroundDevice)) missing = s.SurroundDevice;
+        // The device just chosen in Windows is there even if the device list has not caught up yet.
+        else if (s.SurroundDevice != "" && s.SurroundDevice != _windowsChose && !devices.Any(d => d.Id == s.SurroundDevice)) missing = s.SurroundDevice;
         if (missing is null) return false;
         var other = _engines.ReplacementOutput(s.SurroundDevice);
         if (other is null) return false; // nothing else there: stays as it is
@@ -609,6 +620,7 @@ public sealed class App : Application
 
     // Sidebar follows an output chosen in Windows; at most 4 reactions in 20 s (never a loop with another program).
     private readonly Queue<DateTime> _followed = new();
+    private string? _windowsChose; // the device last chosen in Windows
     private bool _followPaused;
 
     /// <summary>
@@ -616,7 +628,14 @@ public sealed class App : Application
     /// Surround switches Windows on to Hi-Fi Cable). Hi-Fi Cable chosen by hand while the mode is Normal would give no
     /// sound: Windows goes back to the profile's output, if one is connected. Nothing else there: left as it is.
     /// </summary>
-    private void WindowsOutputChanged(string id, bool cable)
+    /// <summary>"Switching ..." on the Sound page now, without asking Windows (which can be slow while it switches).</summary>
+    private void ShowSwitching() => Dispatcher.BeginInvoke(() =>
+    {
+        _lastOutputProblem = "switching";
+        _panel?.Send(new { type = "outputCheck", device = "", problem = (string?)null, fix = (string?)null, switching = true });
+    });
+
+    private void WindowsOutputChanged(string id, bool cable, string name)
     {
         var now = DateTime.UtcNow;
         while (_followed.Count > 0 && now - _followed.Peek() > TimeSpan.FromSeconds(20)) _followed.Dequeue();
@@ -643,8 +662,9 @@ public sealed class App : Application
             CheckDevices();
             return;
         }
-        var device = devices.FirstOrDefault(d => d.Id == id);
-        if (device.Id is null) { Log.Info($"[surround] follow: {id} is not in the device list"); return; }
+        // Windows plays to it, so it is there: no need to wait for the device list.
+        var device = (Id: id, Name: name);
+        _windowsChose = id;
         var mode = _engines.SurroundModeOf(id);
         var current = !s.Surround ? "normal" : s.SurroundMode == "headphones" ? "virtual" : "real";
         if (id == s.SurroundDevice && mode == current && mode == "normal") { Log.Info($"[surround] follow: {device.Name} is already the output"); return; }
