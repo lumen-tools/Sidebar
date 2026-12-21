@@ -277,7 +277,15 @@ function setupRows() {
     rows.push({ kind: "note", text: "Checking which programs are installed\u2026" });
     return rows;
   }
-  for (const c of components) {
+  // First what comes with Sidebar, then what you install yourself.
+  const INCLUDED = ["overlay", "shader", "surround-engine", "controller"];
+  const included = components.filter((c) => INCLUDED.includes(c.id));
+  const own = components.filter((c) => !INCLUDED.includes(c.id));
+  const ordered = [];
+  if (included.length) ordered.push({ heading: "Included with Sidebar" }, ...included);
+  if (own.length) ordered.push({ heading: "Install yourself" }, ...own);
+  for (const c of ordered) {
+    if (c.heading) { rows.push(c); continue; }
     if (c.action) {
       rows.push({ kind: "action", id: "get-" + c.id, label: c.actionLabel + " \u00b7 " + c.name, sub: c.purpose, run: () => send({ type: "openComponent", id: c.id }) });
     } else {
