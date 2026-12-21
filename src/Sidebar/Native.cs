@@ -7,20 +7,21 @@ namespace Sidebar;
 internal static class Native
 {
     // Audio threads: the multimedia class scheduler (MMCSS) runs a "Pro Audio" thread at real-time priority, so a game
-    // that keeps the CPU busy (loading screens, frame generation) cannot hold it up. JUCE (Virtual Surround Host) does
-    // the same for its audio threads.
+    // that keeps the CPU busy (loading screens, frame generation) cannot hold it up. JUCE's WASAPI devices, which Virtual
+    // Surround Host Direct uses, do the same for their audio threads.
     [DllImport("avrt.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr AvSetMmThreadCharacteristics(string taskName, ref uint taskIndex);
     [DllImport("avrt.dll")] public static extern bool AvSetMmThreadPriority(IntPtr handle, int priority);
     [DllImport("avrt.dll")] public static extern bool AvRevertMmThreadCharacteristics(IntPtr handle);
-    public const int AVRT_PRIORITY_HIGH = 1;
+    public const int AVRT_PRIORITY_NORMAL = 0;
 
-    /// <summary>Registers the calling thread as a "Pro Audio" thread (high priority); IntPtr.Zero if Windows refused.</summary>
+    /// <summary>Registers the calling thread as a "Pro Audio" thread, exactly as JUCE's WASAPI devices (Virtual Surround
+    /// Host Direct) do; IntPtr.Zero if Windows refused.</summary>
     public static IntPtr ProAudioThread()
     {
         uint index = 0;
         var handle = AvSetMmThreadCharacteristics("Pro Audio", ref index);
-        if (handle != IntPtr.Zero) AvSetMmThreadPriority(handle, AVRT_PRIORITY_HIGH);
+        if (handle != IntPtr.Zero) AvSetMmThreadPriority(handle, AVRT_PRIORITY_NORMAL);
         return handle;
     }
 
