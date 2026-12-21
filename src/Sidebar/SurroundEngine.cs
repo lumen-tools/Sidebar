@@ -627,8 +627,45 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     // ---------- applying ----------
 
+    // ---------- Live Meter ----------
+    // While Virtual Surround Host runs, it tells Live Meter its channel routing and the device it records: a small
+    // text file in its user folder, refreshed every two seconds and deleted when it ends (Live Meter takes a file
+    // older than a few seconds for "not running"). Sidebar's surround does the same, so Live Meter labels the
+    // channels right (Side/Rear swapped or not). Sidebar closes Virtual Surround Host while its surround runs, so
+    // the two never write the file at the same time.
+    private static readonly string VshStatusFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Virtual Surround Host", "status.txt");
+    private System.Threading.Timer? _statusTimer;
+    private bool _statusWritten;
+    private string? _cableName;
+
+    private void PublishStatus()
+    {
+        try
+        {
+            var running = _running;
+            if (running is null || !Active)
+            {
+                if (_statusWritten) { File.Delete(VshStatusFile); _statusWritten = false; }
+                return;
+            }
+            if (_cableName is null)
+            {
+                using var e = new MMDeviceEnumerator();
+                _cableName = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(IsCable)?.FriendlyName;
+            }
+            var text = $"routing={(running.EndsWith("|swap") ? "swapped" : "standard")}\ndevice={_cableName ?? "Hi-Fi Cable Input"}\n";
+            Directory.CreateDirectory(Path.GetDirectoryName(VshStatusFile)!);
+            if (File.Exists(VshStatusFile) && File.ReadAllText(VshStatusFile) == text) File.SetLastWriteTime(VshStatusFile, DateTime.Now);
+            else File.WriteAllText(VshStatusFile, text);
+            _statusWritten = true;
+        }
+        catch (Exception ex) { Log.Error("[surround] status for Live Meter could not be written", ex); }
+    }
+
     public void Apply(GameInfo? game, PanelSettings settings)
     {
+        _statusTimer ??= new System.Threading.Timer(_ => PublishStatus(), null, 0, 2000);
         var want = !settings.Surround ? null
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
             : settings.SurroundMode == "speakers71" ? "speakers71|" + settings.SpeakerOrder
@@ -1024,6 +1061,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Dispose()
     {
+        _statusTimer?.Dispose();
+        try { if (_statusWritten) File.Delete(VshStatusFile); } catch { }
         _devicesTimer?.Dispose();
         _reconnectTimer?.Dispose();
         try
