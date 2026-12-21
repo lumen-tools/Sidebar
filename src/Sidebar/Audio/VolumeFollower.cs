@@ -57,6 +57,9 @@ internal sealed class VolumeFollower : IDisposable
                 try { using var e = new MMDeviceEnumerator(); isOutput = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID == _cableId; }
                 catch { isOutput = _cableIsOutput; }
                 if (isOutput && !_cableIsOutput) _first = true; // back on the cable: it takes the headphones' volume again
+                if (isOutput != _cableIsOutput)
+                    Log.Info(isOutput ? "[volume] Windows plays to Hi-Fi Cable again: the volume keys go to the headphones"
+                                      : "[volume] Windows no longer plays to Hi-Fi Cable: the headphones' volume is left alone");
                 _cableIsOutput = isOutput;
             }
             if (!_cableIsOutput) { SoftwareGain = 1f; return; }
@@ -68,7 +71,10 @@ internal sealed class VolumeFollower : IDisposable
                 if (_phones is not null)
                     try
                     {
-                        _cable.MasterVolumeLevelScalar = _phones.MasterVolumeLevelScalar;
+                        var start = _phones.MasterVolumeLevelScalar;
+                        if (Math.Abs(start - scalar) > 0.005f)
+                            Log.Info($"[volume] Hi-Fi Cable {Pct(scalar)} -> {Pct(start)} (takes the headphones' volume)");
+                        _cable.MasterVolumeLevelScalar = start;
                         _cable.Mute = _phones.Mute;
                         _holdTicks = 5; // Windows may report the new volume a moment later
                         return;
@@ -82,15 +88,30 @@ internal sealed class VolumeFollower : IDisposable
             if (_phones is not null)
                 try
                 {
-                    if (Math.Abs(_phones.MasterVolumeLevelScalar - scalar) > 0.0005f) _phones.MasterVolumeLevelScalar = scalar;
-                    if (_phones.Mute != muted) _phones.Mute = muted;
+                    var before = _phones.MasterVolumeLevelScalar;
+                    if (Math.Abs(before - scalar) > 0.0005f)
+                    {
+                        _phones.MasterVolumeLevelScalar = scalar;
+                        // Every real change, so a sudden "quieter" can be told apart from Windows or another program.
+                        if (Math.Abs(before - scalar) > 0.005f) Log.Info($"[volume] headphones {Pct(before)} -> {Pct(scalar)} (Hi-Fi Cable's volume)");
+                    }
+                    if (_phones.Mute != muted)
+                    {
+                        _phones.Mute = muted;
+                        Log.Info($"[volume] headphones {(muted ? "muted" : "unmuted")} (as Hi-Fi Cable)");
+                    }
                     written = true;
                 }
                 catch { _phones = null; }
-            SoftwareGain = written ? 1f : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
+            var gain = written ? 1f : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
+            if (Math.Abs(gain - SoftwareGain) > 0.05f * Math.Max(gain, SoftwareGain))
+                Log.Info($"[volume] Sidebar's own gain {Pct(SoftwareGain)} -> {Pct(gain)} (headphones without a volume control)");
+            SoftwareGain = gain;
         }
         finally { Monitor.Exit(_gate); }
     }
+
+    private static string Pct(float v) => $"{v * 100:0}%";
 
     public void Dispose()
     {
