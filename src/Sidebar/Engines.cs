@@ -56,6 +56,7 @@ public sealed class EngineHost : IDisposable
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
         _frameGen.StatusChanged += () => StatusChanged?.Invoke();
+        _surround.DevicesChanged += () => StatusChanged?.Invoke(); // the device list came or changed
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -69,6 +70,7 @@ public sealed class EngineHost : IDisposable
     public void SetAsioDriver(string name) => _surround.SetAsioDriver(name);
     public string? HeadphonesDevice => _surround.HeadphonesDevice;
     public List<(string Id, string Name)> HeadphoneDevices() => _surround.HeadphoneDevices();
+    public bool DevicesKnown => _surround.DevicesKnown;
     public (int Rate, int Bits, int BufferSamples) SurroundFormat => _surround.ChainFormat;
     public (int Rate, int Bits)? CableFormat => _surround.CableFormat;
     public (bool VolumeKeys, bool AutoReconnect, bool EqEnabled, string? EqName, int EqSlot, string?[] EqSlotNames) SurroundOptions => _surround.Options;

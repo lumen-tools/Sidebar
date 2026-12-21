@@ -293,6 +293,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // and must never hold up the panel. The panel only reads this cache.
     private readonly object _devicesGate = new();
     private List<(string Id, string Name)> _devices = [];
+    private bool _devicesKnown;   // false until the first look: the panel then says "Looking for devices ..."
+    public event Action? DevicesChanged;
+    public bool DevicesKnown { get { lock (_devicesGate) return _devicesKnown; } }
     private string? _autoHeadphones;
     private (int Rate, int Bits)? _cableFormat; // Hi-Fi Cable Input's format in Windows (from the background cache) // what Sidebar picks when none is chosen (a device Windows knows as headphones)
     private System.Threading.Timer? _devicesTimer, _reconnectTimer;
@@ -308,7 +311,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // The format Hi-Fi Cable Input runs at in Windows now: the panel shows these numbers.
             var cable = Find(e, DataFlow.Render, "Hi-Fi Cable");
             var cableFormat = cable is null ? null : PolicyConfig.GetDeviceFormat(cable.ID);
-            lock (_devicesGate) { _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; }
+            bool first;
+            lock (_devicesGate)
+            {
+                first = !_devicesKnown || !_devices.SequenceEqual(devices);
+                _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; _devicesKnown = true;
+            }
+            if (first) DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
         }
         catch (Exception ex) { Log.Error("[surround] playback devices could not be listed", ex); }
     }

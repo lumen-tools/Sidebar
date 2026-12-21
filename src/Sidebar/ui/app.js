@@ -151,7 +151,7 @@ function soundRows() {
                 setMany({ surroundDevice: v, ...modeValues(next) });
                 render();
               } }
-          : { kind: "info", label: "Output", sub: "No playback device found besides Hi-Fi Cable" }]),
+          : { kind: "info", label: "Output", sub: state.headphoneDevices == null ? "Looking for devices\u2026" : "No playback device found besides Hi-Fi Cable" }]),
     { kind: "seg", id: "soundMode", label: "Mode", value: mode, disabled: missing("hificable") && off,
       options: [["normal", "Normal"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
       set: (v) => {

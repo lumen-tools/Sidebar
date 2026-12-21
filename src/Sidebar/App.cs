@@ -584,7 +584,8 @@ public sealed class App : Application
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             asioDrivers = SurroundEngine.AsioDrivers(),
             asioDriver = _engines.AsioDriver,
-            headphoneDevices = _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
+            // null until Sidebar has looked once (right after the start): the panel says "Looking for devices ..."
+            headphoneDevices = _engines.DevicesKnown ? _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray() : null,
             headphonesDevice = _engines.HeadphonesDevice,
             outputModes = _engines.OutputModes,
             surroundOptions = new { volumeKeys = _engines.SurroundOptions.VolumeKeys, autoReconnect = _engines.SurroundOptions.AutoReconnect,
