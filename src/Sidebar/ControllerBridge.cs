@@ -34,6 +34,26 @@ internal sealed class ControllerBridge : IDisposable
     /// <summary>True while the panel is out: the game gets "nothing pressed".</summary>
     public volatile bool PanelOpen;
 
+    // Rumble commands from games since the panel last opened, and how many could not be sent: one line per panel
+    // opening (only if there were any), so a lost rumble shows whether the game stopped sending or the controller refused.
+    private static int _rumbleCommands, _rumbleFailed;
+
+    /// <summary>Called when the panel opens: logs the rumble since the last opening.</summary>
+    public static void LogRumble()
+    {
+        var sent = Interlocked.Exchange(ref _rumbleCommands, 0);
+        var failed = Interlocked.Exchange(ref _rumbleFailed, 0);
+        if (sent > 0) Log.Info($"[controller] rumble since the panel was last open: {sent} commands from the game{(failed > 0 ? $", {failed} not accepted by the controller" : "")}");
+    }
+
+    /// <summary>A connected real (not virtual) controller's slot other than <paramref name="not"/>, or null.</summary>
+    private static int? RealSlot(int not)
+    {
+        for (var i = 0; i < 4; i++)
+            if (i != not && !IsVirtual(i) && Native.XInputGetState((uint)i, out _) == 0) return i;
+        return null;
+    }
+
     public string Status { get; private set; } = "";
 
     private readonly HidHideControlService? _hidHide;
@@ -222,8 +242,26 @@ internal sealed class ControllerBridge : IDisposable
             pad.FeedbackReceived += (_, e) =>
             {
                 // Rumble from the game goes to the real controller.
+                Interlocked.Increment(ref _rumbleCommands);
                 var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
-                Native.XInputSetState((uint)rumbleTo[0], ref v);
+                var result = Native.XInputSetState((uint)rumbleTo[0], ref v);
+                if (result != 0)
+                {
+                    // The real controller is not where it was (it reconnected in another slot): found again and sent there.
+                    var other = RealSlot(rumbleTo[0]);
+                    if (other is int to && Native.XInputSetState((uint)to, ref v) == 0)
+                    {
+                        Log.Info($"[controller] rumble: the real controller moved from slot {rumbleTo[0] + 1} to {to + 1}, sent there");
+                        rumbleTo[0] = to;
+                        result = 0;
+                    }
+                }
+                if (result != 0) { Interlocked.Increment(ref _rumbleFailed); Log.Once("rumble-fail", $"[controller] rumble could not be sent to slot {rumbleTo[0] + 1} (0x{result:X}), logged once"); }
+                else
+                {
+                    Log.Clear("rumble-fail");
+                    Log.Once("rumble", $"[controller] rumble from the game reaches the real controller (slot {rumbleTo[0] + 1})");
+                }
             };
             _lastPlug = DateTime.UtcNow;
             // Windows gives the first free slot. If the real controller holds an earlier one, the virtual controller

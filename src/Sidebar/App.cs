@@ -126,6 +126,7 @@ public sealed class App : Application
         {
             _controller.PanelOpen = open;
             _bridge.PanelOpen = open;
+            if (open) ControllerBridge.LogRumble();
             _engines.PanelChanged(open);
             // Channel meter: only measured for the panel while it is open (20 times a second).
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
