@@ -457,7 +457,7 @@ function overlayHiddenRows() {
     { kind: "action", id: "overlayHidePick2", label: "Add a program\u2026", sub: "Choose its .exe", run: () => send({ type: "overlayHidePick" }) }];
   if (!hiddenList().length) rows.push({ kind: "note", text: "No programs yet." });
   for (const exe of hiddenList())
-    rows.push({ kind: "action", id: "unhide-" + exe, label: exe, sub: "Show the overlay here again", run: () => setHidden(exe, false) });
+    rows.push({ kind: "action", id: "unhide-" + exe, label: "\u2715  Remove " + exe, sub: "Hidden \u00b7 the overlay shows here again once removed", run: () => setHidden(exe, false) });
   return rows;
 }
 
@@ -487,8 +487,10 @@ function overlayRows() {
     hideRow(),
     { kind: "action", id: "overlayHidePick", label: "Hide in a program\u2026", sub: "Choose its .exe",
       run: () => send({ type: "overlayHidePick" }) },
-    { kind: "action", id: "overlayHiddenList", label: "Hidden in \u203a",
-      sub: hiddenList().length ? hiddenList().join(", ") : "No programs yet", run: () => openPage("overlayHidden") },
+    // Every hidden program right here, each with its own remove button (no need to have it open).
+    ...hiddenList().map((exe) => ({ kind: "action", id: "unhide-" + exe, label: "\u2715  Remove " + exe,
+      sub: "Hidden \u00b7 the overlay shows here again once removed", run: () => setHidden(exe, false) })),
+    ...(hiddenList().length ? [] : [{ kind: "note", text: "No hidden programs yet." }]),
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
     ...(rtss ? [] : [
