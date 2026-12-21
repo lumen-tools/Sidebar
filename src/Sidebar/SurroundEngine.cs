@@ -796,6 +796,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private string? _fallbackFrom, _fallbackTo; // the chosen output is not connected: its name, and the device used
 
     /// <summary>"Bose ... is not connected: playing on Internal Speakers", or "" (shown on the Sound page, no warning).</summary>
+    /// <summary>The chosen output is not connected: Sidebar changes to this device (id) in this mode.</summary>
+    public event Action<string, string>? OutputReplaced;
+
     public string FallbackNote => _fallbackFrom is { } from ? $"{from} is not connected: playing on {_fallbackTo ?? "another output"}" : "";
 
     public void Apply(GameInfo? game, PanelSettings settings)
@@ -829,7 +832,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (missing is null)
             {
                 var wasFallback = _fallbackFrom is not null;
-                if (wasFallback) Log.Info($"[surround] {_fallbackFrom} is connected again: back to it");
+                // The profile now has the replacement as its output (or the chosen one is back): nothing to replace.
                 _fallbackFrom = _fallbackTo = null;
                 if (wasFallback) DevicesChanged?.Invoke(); // the panel drops the note
                 return settings;
@@ -851,7 +854,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var changed = _fallbackFrom != missing || _fallbackTo != to;
             _fallbackFrom = missing;
             _fallbackTo = to;
-            if (changed) DevicesChanged?.Invoke(); // the panel shows the note
+            // Sidebar really changes to that output: the Sound page then shows it with its own mode, and a mode
+            // chosen there belongs to it.
+            if (changed && other is not null) OutputReplaced?.Invoke(other, mode);
             return copy;
         }
         catch (Exception ex)

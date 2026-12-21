@@ -89,6 +89,19 @@ public sealed class App : Application
         // Windows shuts down or signs out: stop the engines cleanly (RTSS entries, audio device).
         SessionEnding += (_, _) => { Log.Info("Windows session ends"); Quit(); };
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
+        // The chosen sound output is not connected: the profile changes to another one, in that one's own mode
+        // (Normal if it never had one), as if it had been chosen on the Sound page.
+        _engines.OutputReplaced += (device, mode) => Dispatcher.BeginInvoke(() =>
+        {
+            var exe = _games?.Current?.Exe;
+            var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
+            _profiles.TrySet(exe, "surroundDevice", el(device));
+            if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
+            _profiles.TrySet(exe, "surround", el(mode == "virtual"));
+            Log.Info($"[surround] output changed to {device} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+            ApplyCurrent();
+            PushState();
+        });
 
         _games = new GameTracker();
         _games.Changed += game =>

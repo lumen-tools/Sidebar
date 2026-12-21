@@ -57,6 +57,7 @@ public sealed class EngineHost : IDisposable
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
         _frameGen.StatusChanged += () => StatusChanged?.Invoke();
         _surround.DevicesChanged += () => StatusChanged?.Invoke(); // the device list came or changed
+        _surround.OutputReplaced += (device, mode) => OutputReplaced?.Invoke(device, mode);
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -105,6 +106,8 @@ public sealed class EngineHost : IDisposable
     private volatile bool _stopping;
 
     public event Action? StatusChanged;
+    /// <summary>The chosen sound output is not connected: this device (in this mode) takes its place.</summary>
+    public event Action<string, string>? OutputReplaced;
 
     // As long as Sidebar runs, the desktop versions of its programs are closed (after AppCloser), whether or not
     // Sidebar's own copy is working at the moment: they never run side by side.
