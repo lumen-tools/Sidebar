@@ -305,6 +305,20 @@ public sealed class App : Application
             case "close":
                 ClosePanel();
                 break;
+            case "overlayHidePick":
+            {
+                // The user picks the program's .exe; the overlay never shows in it.
+                var picked = _panel?.PickFiles("Hide the overlay in", "Programs (*.exe)|*.exe");
+                if (picked is { Length: > 0 })
+                {
+                    foreach (var file in picked) _profiles.SetOverlayHidden(System.IO.Path.GetFileName(file), true);
+                    _engines.SetOverlayHidden(_profiles.OverlayHidden);
+                    Log.Info($"[overlay] hidden in {string.Join(", ", picked.Select(System.IO.Path.GetFileName))}");
+                    ApplyCurrent();
+                }
+                PushState();
+                break;
+            }
             case "overlayHide" when msg.TryGetProperty("exe", out var hideExe) && hideExe.GetString() is { Length: > 0 } hx
                                     && msg.TryGetProperty("hidden", out var hideOn):
                 _profiles.SetOverlayHidden(hx, hideOn.GetBoolean());
