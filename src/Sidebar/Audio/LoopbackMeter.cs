@@ -6,6 +6,9 @@ namespace Sidebar.Audio;
 /// <summary>
 /// The channel meter while surround is off, as in Live Meter: records what Windows plays to its default output
 /// (WASAPI loopback) and keeps the peak of every channel. Runs only while the panel is open.
+/// Everything that talks to the audio devices runs on the meter's own thread: while Windows changes its output,
+/// those calls can take seconds, and on the panel's thread they held up everything else (following an output
+/// chosen in Windows came 10 to 18 s late). The panel's thread only reads the peaks.
 /// </summary>
 internal sealed class LoopbackMeter : IDisposable
 {
@@ -15,23 +18,51 @@ internal sealed class LoopbackMeter : IDisposable
     private float[] _peaks = new float[8];
     private int _channels;
     private uint _mask;
-    private DateTime _lastDeviceCheck;
 
     public string Device { get; private set; } = "";
-    public bool Running => _capture is not null;
+    public bool Running => _wanted;
 
-    private DateTime _retryAfter;
+    private volatile bool _wanted;
+    private Thread? _worker;
+    private readonly AutoResetEvent _wake = new(false);
 
+    /// <summary>Measuring wanted (panel open, surround off): the meter's thread opens the output.</summary>
     public void Start()
     {
-        if (_capture is null && DateTime.UtcNow < _retryAfter) return; // no output to measure: try again in a moment
-        _retryAfter = DateTime.UtcNow.AddSeconds(2);
+        _wanted = true;
+        if (_worker is null)
+        {
+            _worker = new Thread(Loop) { IsBackground = true, Name = "Sidebar.Meter" };
+            _worker.Start();
+        }
+        _wake.Set();
+    }
+
+    /// <summary>Not wanted any more: the meter's thread closes the output.</summary>
+    public void Stop()
+    {
+        _wanted = false;
+        _wake.Set();
+    }
+
+    // Once a second: follows a new default output (or tries again when there was none).
+    private void Loop()
+    {
+        while (true)
+        {
+            if (_wanted) Open(); else Close();
+            _wake.WaitOne(1000);
+        }
+    }
+
+    private void Open()
+    {
         try
         {
             using var e = new MMDeviceEnumerator();
             var device = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             if (_capture is not null && device.ID == _deviceId) return;
-            Stop();
+            Close();
             var capture = new WasapiLoopbackCapture(device);
             var format = capture.WaveFormat;
             if (format.Encoding != WaveFormatEncoding.IeeeFloat && format is not WaveFormatExtensible) { capture.Dispose(); return; }
@@ -62,7 +93,6 @@ internal sealed class LoopbackMeter : IDisposable
             _deviceId = device.ID;
             Device = device.FriendlyName;
             Log.Clear("meter");
-            _lastDeviceCheck = DateTime.UtcNow;
         }
         catch (Exception ex)
         {
@@ -74,11 +104,6 @@ internal sealed class LoopbackMeter : IDisposable
     public (string[] Names, float[] Levels)? Take()
     {
         if (_capture is null) return null;
-        if ((DateTime.UtcNow - _lastDeviceCheck).TotalSeconds > 1)
-        {
-            _lastDeviceCheck = DateTime.UtcNow;
-            Start(); // switches to a new default output, if there is one
-        }
         int channels; uint mask; float[] peaks;
         lock (_lock)
         {
@@ -113,7 +138,7 @@ internal sealed class LoopbackMeter : IDisposable
         catch { return 0; }
     }
 
-    public void Stop()
+    private void Close()
     {
         var capture = _capture;
         _capture = null;
@@ -124,4 +149,5 @@ internal sealed class LoopbackMeter : IDisposable
     }
 
     public void Dispose() => Stop();
+
 }
