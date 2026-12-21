@@ -1,6 +1,6 @@
 # Sidebar
 
-A SteamOS-style quick access sidebar for Windows that works over any game, from any launcher.
+A SteamOS-style quick access menu for Windows that works over any game, from any launcher.
 Press **Ctrl + Alt + P** or **View + Y** on the controller and the panel slides in from the right.
 
 Think of it as the Steam Deck's **Quick Access Menu** and **Decky Loader** in one, with the plugins already installed:
