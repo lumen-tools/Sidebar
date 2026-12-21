@@ -3,6 +3,17 @@
 A SteamOS-style quick access sidebar for Windows that works over any game, from any launcher.
 Press **Ctrl + Alt + P** or **View + Y** on the controller and the panel slides in from the right.
 
+Think of it as the Steam Deck's **Quick Access Menu** and **Decky Loader** in one, with the plugins already installed:
+
+- **What SteamOS has built in**, from the Performance tab of the Quick Access Menu: the performance overlay with its
+  levels (MangoHud), a frame rate limit and per-game profiles.
+- **What Decky plugins add on top**: Lossless Scaling frame generation (as Decky LSFG-VK), virtual surround for
+  headphones (as Decky Headphone Surround) and shaders over the game.
+- **All with the controller**, over borderless and most fullscreen games, without opening five programs first.
+
+What Windows and the Game Bar already do well (volume, brightness, the output device, the refresh rate) stays there:
+Sidebar only adds what they are missing.
+
 Every part runs as Sidebar's own instance in the background: no tray icons, no taskbar buttons, no windows.
 Desktop versions of RTSS, LT MangoHud Windows, WinGlass, HWiNFO or Virtual Surround Host are never changed, and none of
 their settings are used. Lossless Scaling is the one exception: Sidebar drives your own Lossless Scaling with a profile
