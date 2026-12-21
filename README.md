@@ -87,7 +87,7 @@ Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows 
 
 Newer versions work too: only the beginning of the file names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`), and subfolders of `Programs` are searched as well.
 
-The installer asks nothing about them. After installing, Sidebar opens on its setup page: what you already have and what is still missing, with download buttons. It stays there (also after hiding and showing the panel) until you press **Done** or **Continue without them**. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Settings › Components and setup** shows everything with its buttons and ticks a program off as soon as it is there.
+The installer asks nothing about them. After installing, Sidebar opens on its setup page: what you already have and what is still missing, with download buttons. Close it with **✕ Close**, **Done** or B. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Settings › Check installed programs** shows everything with its buttons and ticks a program off as soon as it is there.
 
 ## Shader presentation
 
