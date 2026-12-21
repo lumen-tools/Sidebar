@@ -603,9 +603,14 @@ public sealed class App : Application
         var s = _profiles.Effective(exe);
         var devices = _engines.HeadphoneDevices();
         string? missing = null;
-        if (s.Surround && s.SurroundMode != "headphones")
+        if (s.Surround && s.SurroundMode.StartsWith("speakers"))
         {
             if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
+        }
+        // An ASIO driver as the output (Normal or Virtual Surround through it): there if Windows lists the driver.
+        else if (s.SurroundDevice.StartsWith("asio:"))
+        {
+            if (!SurroundEngine.AsioDrivers().Contains(s.SurroundDevice["asio:".Length..])) missing = s.SurroundDevice;
         }
         // No output chosen yet (a profile from before the Output setting): Windows could still be on Hi-Fi Cable from
         // the last session, which gives no sound without surround. It gets a real device, like a missing one.
@@ -619,7 +624,25 @@ public sealed class App : Application
             var gone = _engines.GoneSoundDevice == s.SurroundDevice;
             if (gone || (!justChosen && !devices.Any(d => d.Id == s.SurroundDevice))) missing = s.SurroundDevice;
         }
-        if (missing is null) return false;
+        if (missing is null) { _missingId = null; return false; }
+        // Missing for 3 s in a row before it is replaced: while Sidebar sets the headphones' format for surround,
+        // Windows reports them as not active for a moment (that replaced connected headphones).
+        if (s.SurroundDevice != "" || (s.Surround && s.SurroundMode.StartsWith("speakers")))
+        {
+            var now = DateTime.UtcNow;
+            if (_missingId != missing) { _missingId = missing; _missingAt = now; }
+            var wait = _missingAt + TimeSpan.FromSeconds(3) - now;
+            if (wait > TimeSpan.Zero)
+            {
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Thread.Sleep(wait + TimeSpan.FromMilliseconds(200));
+                    Dispatcher.BeginInvoke(() => { if (ConnectedOutput()) ApplyCurrent(); });
+                });
+                return false;
+            }
+        }
+        _missingId = null;
         var other = _engines.ReplacementOutput(s.SurroundDevice);
         if (other is null) return false; // nothing else there: stays as it is
         var mode = _engines.SurroundModeOf(other);
@@ -636,6 +659,8 @@ public sealed class App : Application
     // Sidebar follows an output chosen in Windows; at most 4 reactions in 20 s (never a loop with another program).
     private readonly Queue<DateTime> _followed = new();
     private string? _windowsChose; // the device last chosen in Windows
+    private string? _missingId;    // the output found missing, and since when (replaced after 3 s)
+    private DateTime _missingAt;
     private DateTime _windowsChoseAt;
     private bool _followPaused;
 
@@ -683,7 +708,7 @@ public sealed class App : Application
         _windowsChose = id;
         _windowsChoseAt = DateTime.UtcNow;
         var mode = _engines.SurroundModeOf(id);
-        var current = !s.Surround ? "normal" : s.SurroundMode == "headphones" ? "virtual" : "real";
+        var current = !s.Surround || s.SurroundMode == "passthrough" ? "normal" : s.SurroundMode == "headphones" ? "virtual" : "real";
         if (id == s.SurroundDevice && mode == current && mode == "normal") { Log.Info($"[surround] follow: {device.Name} is already the output"); return; }
         _followed.Enqueue(now);
         _engines.ExpectSoundSwitch(); // "Switching ..." on the Sound page

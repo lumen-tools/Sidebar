@@ -54,13 +54,21 @@ function openPage(p) {
   render();
 }
 
-// The Sound page's mode: Normal (Windows plays as usual), Virtual Surround (headphones), Real Surround (ASIO).
-function soundMode(s) { return !s.surround ? "normal" : s.surroundMode === "headphones" ? "virtual" : "real"; }
+// The Sound page's mode: Normal (Windows plays as usual; through an ASIO output: "passthrough"), Virtual Surround
+// (binaural), Real Surround (every channel to an ASIO interface).
+function soundMode(s) {
+  return !s.surround || s.surroundMode === "passthrough" ? "normal" : s.surroundMode === "headphones" ? "virtual" : "real";
+}
+// The output in use: an ASIO driver ("asio:Name") or a Windows device id.
+function soundOutput(s) {
+  if (soundMode(s) === "real") return "asio:" + (s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0] || "");
+  return s.surroundDevice || "";
+}
 const MODE_NAMES = { normal: "Normal", virtual: "Virtual Surround", real: "Real Surround" };
 
 // The Output's name: the ASIO driver for Real Surround, else the Windows device.
 function outputName(s) {
-  if (soundMode(s) === "real") return s.surroundAsio || state.asioDriver || "";
+  if (soundOutput(s).startsWith("asio:")) return soundOutput(s).slice(5);
   const id = s.surroundDevice || (soundMode(s) === "virtual" ? state.headphonesDevice : null);
   const d = (state.headphoneDevices || []).find((x) => x.id === id);
   return d ? d.name : soundMode(s) === "normal" ? output.device : "";
@@ -124,42 +132,58 @@ function soundRows() {
     : v === "normal" ? { surround: false }
     : { surroundMode: v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71", surround: true };
   const toMode = (v) => { if (v === soundMode(s)) return; switching(); setMany(modeValues(v)); };
+  // The settings for an ASIO output in a mode ("normal", "virtual", "5.1", "7.1").
+  const asioModeValues = (m) => m === "normal" ? { surround: true, surroundMode: "passthrough" }
+    : m === "virtual" ? { surround: true, surroundMode: "headphones" }
+    : { surround: true, surroundMode: m === "5.1" ? "speakers51" : "speakers71" };
   return [
-    // Output: Windows devices for Normal and Virtual Surround, ASIO drivers for Real Surround.
-    ...(mode === "real"
-      ? [(state.asioDrivers || []).length
-          ? { kind: "cycle", stack: true, id: "surroundAsio", label: "Output", value: s.surroundAsio || state.asioDriver || state.asioDrivers[0],
-              options: state.asioDrivers.map((d) => [d, d]),
-              set: (v) => {
-                switching();
-                const f = modes["asio:" + v];
-                setMany({ surroundAsio: v, ...(f ? { surroundMode: f === "5.1" ? "speakers51" : "speakers71" } : {}) });
-                render();
-              } }
-          : { kind: "info", label: "Output", sub: "No ASIO driver found" }]
-      : [(state.headphoneDevices || []).length
-          ? { kind: "cycle", stack: true, id: "surroundDevice", label: "Output",
-              value: s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
-                : ((state.headphoneDevices.find((d) => d.name === output.device) || {}).id || state.headphonesDevice)) || state.headphoneDevices[0].id,
-              options: state.headphoneDevices.map((d) => [d.id, d.name]),
-              set: (v) => {
-                switching();
-                // The device's own mode; a device never used before keeps the current one (and remembers it).
-                // To Normal: surround off first, so it never starts on the new device for a moment.
-                // Every output is Normal until its mode is changed on this page; then it keeps that one.
-                const next = modes[v] || "normal";
-                setMany({ surroundDevice: v, ...modeValues(next) });
-                render();
-              } }
-          : { kind: "info", label: "Output", sub: state.headphoneDevices == null ? "Looking for devices\u2026" : "No playback device found besides Hi-Fi Cable" }]),
+    // Output: one list with the Windows devices (Normal, Virtual Surround) and the ASIO drivers (Real Surround).
+    ...((() => {
+      const devices = state.headphoneDevices || [];
+      const asio = state.asioDrivers || [];
+      if (!devices.length && !asio.length)
+        return [{ kind: "info", label: "Output", sub: state.headphoneDevices == null ? "Looking for devices\u2026" : "No playback device found besides Hi-Fi Cable" }];
+      const windowsValue = s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
+        : ((devices.find((d) => d.name === output.device) || {}).id || state.headphonesDevice)) || (devices[0] || {}).id;
+      return [{ kind: "cycle", stack: true, id: "soundOutput", label: "Output",
+        value: soundOutput(s).startsWith("asio:") ? soundOutput(s) : windowsValue,
+        options: [...devices.map((d) => [d.id, d.name]), ...asio.map((a) => ["asio:" + a, a + " (ASIO)"])],
+        set: (v) => {
+          switching();
+          if (v.startsWith("asio:"))
+          {
+            // An ASIO interface in its own mode (Normal if it never had one): Normal and Virtual Surround go to its
+            // outputs 1 and 2 (stereo speakers or headphones), Real Surround to all of them.
+            setMany({ surroundDevice: v, surroundAsio: v.slice(5), ...asioModeValues(modes[v] || "normal") });
+          }
+          else
+          {
+            // A Windows device: its own mode (Normal if it never had one).
+            const next = modes[v] || "normal";
+            setMany({ surroundDevice: v, ...(next === "normal" ? { surround: false } : { surroundMode: "headphones", surround: true }) });
+          }
+          render();
+        } }];
+    })()),
     { kind: "seg", id: "soundMode", label: "Mode", value: mode, disabled: missing("hificable") && off,
       options: [["normal", "Normal"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
       set: (v) => {
         if (v === mode) return;
-        // Normal and Virtual Surround belong to the Windows device in Output; Real Surround to the ASIO driver.
-        if (v === "real") remember("asio:" + asioName(), s.surroundLayout === "5.1" ? "5.1" : "7.1");
-        else remember(deviceId(), v);
-        toMode(v);
+        const out = soundOutput(s);
+        if (out.startsWith("asio:"))
+        {
+          // The ASIO interface stays the output; only the mode changes.
+          remember(out, v === "real" ? (s.surroundLayout === "5.1" ? "5.1" : "7.1") : v);
+          switching();
+          setMany({ surroundDevice: out, surroundAsio: out.slice(5), ...asioModeValues(v === "real" ? (s.surroundLayout === "5.1" ? "5.1" : "7.1") : v) });
+        }
+        else
+        {
+          // A Windows device: Normal and Virtual Surround on it; Real Surround needs an ASIO interface.
+          if (v === "real") remember("asio:" + asioName(), s.surroundLayout === "5.1" ? "5.1" : "7.1");
+          else remember(deviceId(), v);
+          toMode(v);
+        }
         render();
       } },
     ...(missing("hificable") ? [{ kind: "note", tone: "warn", text: NEEDS.hificable }] : []),
@@ -171,6 +195,8 @@ function soundRows() {
           run: () => send({ type: "fixOutput" }) }]
       : !off && problem
       ? [{ kind: "note", tone: "warn", text: problem }]
+      : mode === "normal" && s.surroundMode === "passthrough" && s.surround
+      ? [{ kind: "note", tone: "info", text: `Windows shows Hi-Fi Cable Input as its output: Sidebar plays the sound unchanged in stereo through ${name || "the ASIO driver"} (outputs 1 and 2).` }]
       : mode === "virtual"
       ? [{ kind: "note", tone: "info", text: `Windows shows Hi-Fi Cable Input as its output: Sidebar takes the sound from there and plays it with surround on ${name || "the headphones"}.` }]
       : mode === "real"

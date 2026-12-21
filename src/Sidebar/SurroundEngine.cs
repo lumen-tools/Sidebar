@@ -167,10 +167,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (!isCable || (_cableOutId is not null && current.ID != _cableOutId))
                 return (current.FriendlyName, "Wrong Windows output: games must play to Hi-Fi Cable Input for surround", "Use Hi-Fi Cable Input");
             if (Status != "") return (current.FriendlyName, null, null); // surround could not start: its own message says why
-            var wanted = running.StartsWith("speakers51") ? 6 : 8;
+            var wanted = ChannelsFor(running);
             var channels = current.AudioClient.MixFormat.Channels;
             if (channels != wanted)
-                return (current.FriendlyName, $"Hi-Fi Cable Input is set to {channels} channels; {(wanted == 6 ? "5.1" : "7.1")} needs {wanted}", $"Set it to {(wanted == 6 ? "5.1" : "7.1")}");
+                return (current.FriendlyName, $"Hi-Fi Cable Input is set to {channels} channels; {LayoutName(wanted)} needs {wanted}", $"Set it to {LayoutName(wanted)}");
             return (current.FriendlyName, null, null);
         }
         catch (Exception ex)
@@ -206,10 +206,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 }
                 var cable = _cableOutId is not null ? e.GetDevice(_cableOutId) : Find(e, DataFlow.Render, "Hi-Fi Cable");
                 if (cable is null) return;
-                var wanted = running.StartsWith("speakers51") ? 6 : 8;
+                var wanted = ChannelsFor(running);
                 var mix = cable.AudioClient.MixFormat;
                 if (mix.Channels != wanted)
-                    PolicyConfig.SetSpeakerLayout(cable.ID, wanted, wanted == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, mix.SampleRate);
+                    PolicyConfig.SetSpeakerLayout(cable.ID, wanted, MaskFor(wanted), mix.SampleRate);
                 SetOwnDefault(cable.ID);
                 Log.Info("[surround] output fixed: Hi-Fi Cable Input is the Windows output again");
                 // A new layout needs the capture to start again.
@@ -414,6 +414,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// </summary>
     private bool _goneNotified;
     private volatile string? _goneDevice;
+    private string? _goneCandidate;
 
     /// <summary>The chosen output that the engine found not connected (checked live, in the background), or null.</summary>
     public string? GoneDevice => _goneDevice;
@@ -421,12 +422,21 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private void Watchdog()
     {
         if (_stopping) return;
-        // The chosen output came back, or went away while in use: apply the settings again (another output
-        // meanwhile, back to the chosen one once it is there).
         // The chosen output went away (unplugged): the app picks another one for the profile and applies it.
         var last = _lastSettings;
-        var gone = last is not null && (_waitingFor is not null || ChosenOutputGone(last));
-        _goneDevice = gone && last is not null ? (last.Surround && last.SurroundMode != "headphones" ? last.SurroundAsio : last.SurroundDevice) : null;
+        var seen = last is not null && ChosenOutputGone(last); // asked live
+        // Surround was waiting for its output, and it is there (it was only away for a moment): start it now.
+        if (_waitingFor is not null && last is not null && !seen && _running is not null)
+        {
+            _audio.BeginInvoke(() => { _lastReconnect = default; Reconnect(); });
+            return;
+        }
+        // Gone only when two checks in a row (3 s apart) find it gone: Windows reports a device as not active for a
+        // moment while its format is changed.
+        var id = seen && last is not null ? (last.Surround && last.SurroundMode.StartsWith("speakers") ? last.SurroundAsio : last.SurroundDevice) : null;
+        var gone = id is not null && id == _goneCandidate;
+        _goneCandidate = id;
+        _goneDevice = gone ? id : null;
         if (gone != _goneNotified)
         {
             _goneNotified = gone; // told once per change, not every 3 s
@@ -862,11 +872,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         _statusTimer ??= new System.Threading.Timer(_ => PublishStatus(), null, 0, 2000);
         var want = !settings.Surround ? null
+            : settings.SurroundMode == "passthrough" ? "passthrough" // Normal through an ASIO output
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
             : settings.SurroundMode == "speakers71" ? "speakers71|" + settings.SpeakerOrder
             : settings.SurroundMode;
         // Side/Rear swap (7.1 only: 5.1 has one pair of surround channels).
-        if (want is not null && settings.SwapSideRear && settings.SurroundMode != "speakers51") want += "|swap";
+        if (want is not null && settings.SwapSideRear && settings.SurroundMode is "headphones" or "speakers71") want += "|swap";
         var device = settings.SurroundDevice ?? "";
         var asio = settings.SurroundAsio ?? "";
         var outputChanged = device != _device || asio != _asio;
@@ -996,7 +1007,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>The chosen output was there but is not any more (unplugged while in use).</summary>
     private bool ChosenOutputGone(PanelSettings s)
     {
-        if (s.Surround && s.SurroundMode != "headphones") return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
+        if (s.Surround && s.SurroundMode.StartsWith("speakers")) return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
+        if (IsAsio(s.SurroundDevice)) return !AsioDrivers().Contains(AsioName(s.SurroundDevice));
         if (s.SurroundDevice == "") return false;
         try { using var e = new MMDeviceEnumerator(); return IsGone(e, s.SurroundDevice); }
         catch { return false; }
@@ -1059,9 +1071,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
             // The chosen output is not connected: Windows keeps playing as usual (not to Hi-Fi Cable, where nothing
             // would be heard) and surround starts as soon as it is there (the watchdog looks every 3 s).
-            var speakers = !want.StartsWith("headphones");
-            var missing = speakers
-                ? (_asio != "" && !AsioDrivers().Contains(_asio) ? _asio : null)
+            // The output: an ASIO driver (Real Surround, or Normal / Virtual Surround through ASIO) or a Windows device.
+            var asioOut = want.StartsWith("speakers") ? _asio : IsAsio(_device) ? AsioName(_device) : null;
+            var missing = asioOut is not null
+                ? (asioOut != "" && !AsioDrivers().Contains(asioOut) ? asioOut : null)
                 : (_device != "" && IsGone(enumerator, _device) ? DeviceName(enumerator, _device) : null);
             if (missing is not null)
             {
@@ -1069,7 +1082,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 // one place that does it, and applies that. The engine only reports it.
                 if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected");
                 _waitingFor = missing;
-                _goneDevice = _device;
                 Status = "";
                 _running = want;
                 if (wasWaiting != missing) ThreadPool.QueueUserWorkItem(_ => DevicesChanged?.Invoke()); // once, not every retry
@@ -1085,8 +1097,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (!_config.HeadphonesChosen) _config.HeadphonesDeviceId = current.ID;
             }
 
-            // Games must see a 7.1 device for headphones and 7.1 speakers, and a 5.1 device for 5.1 speakers.
-            var channels = want == "speakers51" ? 6 : 8;
+            // Games must see a 7.1 device for headphones and 7.1 speakers, a 5.1 device for 5.1 speakers, and a stereo
+            // device for Normal through ASIO (games and Windows mix down to two channels themselves).
+            var channels = ChannelsFor(want);
             var swap = want.EndsWith("|swap");
             var plain = swap ? want[..^"|swap".Length] : want;
             var straight = plain.EndsWith("|straight");
@@ -1094,8 +1107,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var notice = "";
             if (mix.Channels != channels)
             {
-                var ok = PolicyConfig.SetSpeakerLayout(cableOut.ID, channels, channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, mix.SampleRate);
-                notice = !ok ? $"Set Hi-Fi Cable Input to {(channels == 6 ? "5.1" : "7.1")} in the Windows sound settings"
+                var ok = PolicyConfig.SetSpeakerLayout(cableOut.ID, channels, MaskFor(channels), mix.SampleRate);
+                notice = !ok ? $"Set Hi-Fi Cable Input to {LayoutName(channels)} in the Windows sound settings"
                     : gameRunning ? "Restart the game so it uses the new speaker layout" : "";
             }
             // The chain's format: Hi-Fi Cable Input gets the sample rate and bit depth chosen on the Sound page; the
@@ -1107,7 +1120,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 var bits = _config.BitDepth > 0 ? _config.BitDepth : now?.Bits ?? 24;
                 if (now != (rate, bits))
                 {
-                    if (!PolicyConfig.SetFormat(cableOut.ID, channels, channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, rate, bits))
+                    if (!PolicyConfig.SetFormat(cableOut.ID, channels, MaskFor(channels), rate, bits))
                         notice = $"Hi-Fi Cable Input does not take {Format((rate, bits))}";
                     cableOut = enumerator.GetDevice(cableOut.ID); // reopen: the shared format changed
                 }
@@ -1120,6 +1133,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
             Status = "";
             if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], swap);
+            else if (plain == "passthrough") StartPassthrough(cableOut);
             else StartSpeakers(cableOut, channels, straight, swap);
 
             _running = want;
@@ -1157,6 +1171,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// A call that fails for another reason (Windows busy while it switches devices) does not count: that made Sidebar
     /// replace headphones that were connected.
     /// </summary>
+    /// <summary>An ASIO driver as the Sound page's output: "asio:" and the driver's name.</summary>
+    private static bool IsAsio(string id) => id.StartsWith("asio:");
+    private static string AsioName(string id) => id["asio:".Length..];
+
+    /// <summary>The channels Hi-Fi Cable needs: stereo for Normal through ASIO, 6 for 5.1 speakers, else 8.</summary>
+    private static int ChannelsFor(string want) => want.StartsWith("passthrough") ? 2 : want.StartsWith("speakers51") ? 6 : 8;
+    private static uint MaskFor(int channels) => channels == 2 ? 0x3u : channels == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71;
+    private static string LayoutName(int channels) => channels == 2 ? "stereo" : channels == 6 ? "5.1" : "7.1";
+
     private static bool IsGone(MMDeviceEnumerator e, string id)
     {
         try { return e.GetDevice(id).State != DeviceState.Active; }
@@ -1190,17 +1213,22 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cable, string room, bool swap)
     {
         CloseDesktop();
+        // Headphones on an ASIO interface: the binaural mix goes to its outputs 1 and 2.
+        var asioDriver = IsAsio(_device) ? AsioName(_device) : null;
         MMDevice? phones = null;
-        if ((_device != "" ? _device : _config.HeadphonesDeviceId) is { } id)
-            try { phones = enumerator.GetDevice(id); } catch { }
-        if (phones is null || phones.State != DeviceState.Active || IsCable(phones))
+        if (asioDriver is null)
         {
-            // No earlier device known (Hi-Fi Cable was already the default): prefer what Windows knows as headphones.
-            var candidates = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                .Where(d => !IsCable(d)).ToList();
-            phones = candidates.FirstOrDefault(IsHeadphones) ?? candidates.FirstOrDefault();
+            if ((_device != "" ? _device : _config.HeadphonesDeviceId) is { } id)
+                try { phones = enumerator.GetDevice(id); } catch { }
+            if (phones is null || phones.State != DeviceState.Active || IsCable(phones))
+            {
+                // No earlier device known (Hi-Fi Cable was already the default): prefer what Windows knows as headphones.
+                var candidates = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                    .Where(d => !IsCable(d)).ToList();
+                phones = candidates.FirstOrDefault(IsHeadphones) ?? candidates.FirstOrDefault();
+            }
+            if (phones is null) throw new InvalidOperationException("no headphones device");
         }
-        if (phones is null) throw new InvalidOperationException("no headphones device");
 
         var capture = new LoopbackSource(cable);
         var inRate = capture.SampleRate;
@@ -1213,15 +1241,18 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         // Every element of the chain runs at the cable's sample rate and bit depth: the headphones follow it.
         var cableFormat = PolicyConfig.GetDeviceFormat(_cableOutId!) ?? (inRate, 24);
-        var phonesFormat = PolicyConfig.GetDeviceFormat(phones.ID);
-        if (phonesFormat != cableFormat)
+        if (phones is not null)
         {
-            if (!PolicyConfig.SetFormat(phones.ID, 2, 0x3, cableFormat.Rate, cableFormat.Bits))
-                Status = $"{phones.FriendlyName} cannot take {Format(cableFormat)}";
-            phones = enumerator.GetDevice(phones.ID); // reopen: the shared format changed
+            var phonesFormat = PolicyConfig.GetDeviceFormat(phones.ID);
+            if (phonesFormat != cableFormat)
+            {
+                if (!PolicyConfig.SetFormat(phones.ID, 2, 0x3, cableFormat.Rate, cableFormat.Bits))
+                    Status = $"{phones.FriendlyName} cannot take {Format(cableFormat)}";
+                phones = enumerator.GetDevice(phones.ID); // reopen: the shared format changed
+            }
         }
-        _phonesId = phones.ID;
-        var outRate = phones.AudioClient.MixFormat.SampleRate;
+        _phonesId = phones?.ID;
+        var outRate = phones?.AudioClient.MixFormat.SampleRate ?? inRate; // ASIO runs at the cable's rate
         if (outRate != inRate) Log.Error($"[surround] headphones run at {outRate} Hz, the cable at {inRate} Hz: resampling");
         var outLatencyMs = Math.Max(10, 2 * BufferMs(outRate));
         var buffer = new DriftBuffer(2, inRate, outRate, Math.Clamp(_config.BufferSamples, 64, 1024), outRate * outLatencyMs / 1000);
@@ -1230,7 +1261,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         HeadphoneEq? eq = null;
         // The correction of these headphones (each output has its own).
         EnsureSlots();
-        var eqChoice = _config.EqOutputs.TryGetValue(phones.ID, out var ec) ? ec : null;
+        var eqChoice = _config.EqOutputs.TryGetValue(phones?.ID ?? _device, out var ec) ? ec : null;
         if (eqChoice is { Enabled: true } && _config.EqSlots[Math.Clamp(eqChoice.Slot, 0, 2)].Text is { } eqText
             && EqProfile.Parse(eqText) is { IsEmpty: false } profile)
             eq = new HeadphoneEq(profile, inRate);
@@ -1278,18 +1309,29 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         };
 
         VolumeFollower? volume = null;
-        WasapiOut? output = null;
+        IWavePlayer? output = null;
         try
         {
-            output = new WasapiOut(phones, AudioClientShareMode.Shared, true, outLatencyMs);
-            output.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+            if (asioDriver is not null)
+            {
+                var asio = new AsioOut(asioDriver);
+                output = asio;
+                asio.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+            }
+            else
+            {
+                var wasapi = new WasapiOut(phones!, AudioClientShareMode.Shared, true, outLatencyMs);
+                output = wasapi;
+                wasapi.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
+            }
             output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("headphones", e.Exception); };
             capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
             StartMeter(inChannels);
             capture.Start();
             output.Play();
             // Only once the chain runs: a follower of a chain that did not start would keep changing the volume.
-            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones.ID) : null;
+            // ASIO has no Windows volume: the volume keys become Sidebar's own gain.
+            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones?.ID ?? "") : null;
         }
         catch
         {
@@ -1303,7 +1345,59 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _capture = capture;
         _output = output;
         _buffer = buffer;
-        Detail = phones.FriendlyName;
+        Detail = phones?.FriendlyName ?? asioDriver ?? "";
+    }
+
+    /// <summary>
+    /// Normal through an ASIO output: Hi-Fi Cable runs as stereo (games and Windows mix down themselves) and its sound
+    /// goes unchanged to the interface's outputs 1 and 2. The volume keys become Sidebar's own gain (ASIO has no
+    /// Windows volume).
+    /// </summary>
+    private void StartPassthrough(MMDevice cable)
+    {
+        CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
+        var driver = IsAsio(_device) ? AsioName(_device) : _asio;
+        if (driver == "" || !AsioDrivers().Contains(driver)) { Status = "No ASIO driver found"; return; }
+        var capture = new LoopbackSource(cable);
+        var inRate = capture.SampleRate;
+        var inChannels = capture.Channels;
+        var buffer = new DriftBuffer(2, inRate, inRate, inRate / 100, Math.Clamp(_config.BufferSamples, 64, 1024)); // as for speakers
+        capture.Data += (samples, frames) =>
+        {
+            NotePeaks(samples, frames, inChannels);
+            var block = new float[frames * 2];
+            for (var f = 0; f < frames; f++)
+            {
+                block[f * 2] = samples[f * inChannels];
+                block[f * 2 + 1] = inChannels > 1 ? samples[f * inChannels + 1] : samples[f * inChannels];
+            }
+            buffer.Write(block, frames);
+        };
+        VolumeFollower? volume = null;
+        AsioOut? asio = null;
+        try
+        {
+            asio = new AsioOut(driver);
+            asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f));
+            asio.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("ASIO output", e.Exception); };
+            capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
+            StartMeter(inChannels);
+            capture.Start();
+            asio.Play();
+            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
+        }
+        catch
+        {
+            StartMeter(0);
+            try { capture.Dispose(); } catch { }
+            try { asio?.Dispose(); } catch { }
+            throw;
+        }
+        _volume = volume;
+        _capture = capture;
+        _output = asio;
+        _buffer = buffer;
+        Detail = driver;
     }
 
     private void StartSpeakers(MMDevice cable, int channels, bool straight, bool swap)

@@ -35,6 +35,9 @@ internal sealed class VolumeFollower : IDisposable
     /// <summary>The gain Sidebar applies itself (1 while the headphones take the volume).</summary>
     public float SoftwareGain { get; private set; } = 1f;
 
+    /// <summary>No Windows device to follow (an ASIO output): only Sidebar's own gain.</summary>
+    private bool NoPhones => _phonesId == "";
+
     public VolumeFollower(string cableId, string phonesId)
     {
         _cableId = cableId;
@@ -47,14 +50,14 @@ internal sealed class VolumeFollower : IDisposable
         if (!Monitor.TryEnter(_gate)) return;
         try
         {
-            if ((_cable is null || _phones is null) && DateTime.UtcNow - _lastLookup > TimeSpan.FromSeconds(2))
+            if ((_cable is null || (_phones is null && !NoPhones)) && DateTime.UtcNow - _lastLookup > TimeSpan.FromSeconds(2))
             {
                 _lastLookup = DateTime.UtcNow;
                 using var e = new MMDeviceEnumerator();
                 if (_cable is null)
                     try { _cableDevice = e.GetDevice(_cableId); _cable = _cableDevice.AudioEndpointVolume; }
                     catch { _cable = null; _cableDevice = null; }
-                if (_phones is null)
+                if (_phones is null && !NoPhones)
                     try { _phonesDevice = e.GetDevice(_phonesId); _phones = _phonesDevice.AudioEndpointVolume; }
                     catch { _phones = null; _phonesDevice = null; _phonesFailures++; }
             }
@@ -79,6 +82,15 @@ internal sealed class VolumeFollower : IDisposable
                 _cableIsOutput = isOutput;
             }
             if (!_cableIsOutput) { SoftwareGain = 1f; return; }
+
+            // An ASIO output has no Windows volume: the volume of Hi-Fi Cable becomes Sidebar's own gain.
+            if (NoPhones)
+            {
+                var own = muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
+                if (own != SoftwareGain) { _gainFrom ??= SoftwareGain; _gainTo = own; _gainAt = DateTime.UtcNow; }
+                SoftwareGain = own;
+                return;
+            }
 
             if (_first)
             {

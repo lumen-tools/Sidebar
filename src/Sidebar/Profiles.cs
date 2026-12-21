@@ -51,7 +51,7 @@ public sealed class PanelSettings
     public bool SwapSideRear { get; set; }              // surround: side and rear channels trade places (7.1)
     public bool FgPerformance { get; set; }             // LSFG performance mode (lighter on the GPU)
     public bool Surround { get; set; }
-    public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71
+    public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71, passthrough (Normal through ASIO)
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
     // The Sound page's Output: the Windows device (Normal, Virtual Surround) and the ASIO driver (Real Surround).
@@ -183,9 +183,10 @@ public sealed class PanelSettings
                 FgPerformance = value.GetBoolean(); return true;
             case "flowScale" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 25, 100):
                 FlowScale = value.GetString()!; return true;
-            case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71"):
+            // passthrough: Normal through an ASIO output (Hi-Fi Cable in stereo, unchanged to the interface).
+            case "surroundMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "headphones", "speakers51", "speakers71", "passthrough"):
                 SurroundMode = value.GetString()!;
-                if (SurroundMode != "headphones") SurroundLayout = SurroundMode == "speakers51" ? "5.1" : "7.1";
+                if (SurroundMode.StartsWith("speakers")) SurroundLayout = SurroundMode == "speakers51" ? "5.1" : "7.1";
                 return true;
             case "surroundDevice" when value.ValueKind == JsonValueKind.String && IsDeviceName(value.GetString()):
                 SurroundDevice = value.GetString()!; return true;
