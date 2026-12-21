@@ -41,6 +41,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public int[] Map51 { get; set; } = [0, 1, 2, 3, 4, 5];
         // Headphone correction per output (device id): on/off and slot. EqEnabled / EqSlot above are from before.
         public Dictionary<string, EqChoice> EqOutputs { get; set; } = new();
+        // The mode each output was last used with: Windows device id -> "normal" / "virtual", "asio:<driver>" -> "5.1" / "7.1".
+        public Dictionary<string, string> OutputModes { get; set; } = new();
         public bool EqPerOutput { get; set; }
     }
 
@@ -449,6 +451,27 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Makes one of the three slots the current output's (an empty slot turns its correction off).</summary>
+    /// <summary>The mode each output was last used with (for the Sound page: choosing an output brings its mode back).</summary>
+    public Dictionary<string, string> OutputModes
+    {
+        get { lock (_config) return new(_config.OutputModes ??= new()); }
+    }
+
+    public void SetOutputMode(string output, string mode)
+    {
+        if (output.Length is 0 or > 300 || mode is not ("normal" or "virtual" or "5.1" or "7.1")) return;
+        _audio.BeginInvoke(() =>
+        {
+            lock (_config)
+            {
+                _config.OutputModes ??= new();
+                if (_config.OutputModes.TryGetValue(output, out var old) && old == mode) return;
+                _config.OutputModes[output] = mode;
+            }
+            SaveConfig();
+        });
+    }
+
     public void SetEqSlot(int slot) => _audio.BeginInvoke(() =>
     {
         EnsureSlots();

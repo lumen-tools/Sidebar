@@ -77,6 +77,8 @@ public sealed class EngineHost : IDisposable
     public bool SetEqProfile(string name, string text) => _surround.SetEqProfile(name, text);
     public void SetSurroundFormat(int rate, int bits, int bufferSamples) => _surround.SetChainFormat(rate, bits, bufferSamples);
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
+    public Dictionary<string, string> OutputModes => _surround.OutputModes;
+    public void SetOutputMode(string output, string mode) => _surround.SetOutputMode(output, mode);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
     public bool FrameGenActive => _frameGen.Active;
 

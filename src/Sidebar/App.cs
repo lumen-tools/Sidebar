@@ -407,6 +407,10 @@ public sealed class App : Application
                 _engines.SetHeadphonesDevice(hd.GetString()!);
                 Dispatcher.BeginInvoke(PushState);
                 break;
+            case "outputMode" when msg.TryGetProperty("output", out var om) && om.ValueKind == JsonValueKind.String
+                                   && msg.TryGetProperty("mode", out var mm) && mm.ValueKind == JsonValueKind.String:
+                _engines.SetOutputMode(om.GetString()!, mm.GetString()!);
+                break;
             case "asioDriver" when msg.TryGetProperty("value", out var ad) && ad.ValueKind == JsonValueKind.String:
                 _engines.SetAsioDriver(ad.GetString()!);
                 Dispatcher.BeginInvoke(PushState);
@@ -566,6 +570,7 @@ public sealed class App : Application
             asioDriver = _engines.AsioDriver,
             headphoneDevices = _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray(),
             headphonesDevice = _engines.HeadphonesDevice,
+            outputModes = _engines.OutputModes,
             surroundOptions = new { volumeKeys = _engines.SurroundOptions.VolumeKeys, autoReconnect = _engines.SurroundOptions.AutoReconnect,
                                     eq = _engines.SurroundOptions.EqEnabled, eqName = _engines.SurroundOptions.EqName,
                                     eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },

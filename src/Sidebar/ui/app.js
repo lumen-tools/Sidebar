@@ -107,29 +107,54 @@ function soundRows() {
   const switching = () => { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); };
   const name = outputName(s);
   const problem = (state.status || {}).surround; // e.g. the chosen output is not connected
+  // Every output remembers the mode it was last used with: choosing it brings that mode back.
+  const modes = state.outputModes || (state.outputModes = {});
+  const remember = (output, m) => { if (!output || modes[output] === m) return; modes[output] = m; send({ type: "outputMode", output, mode: m }); };
+  const deviceId = () => s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
+    : ((state.headphoneDevices || []).find((d) => d.name === output.device) || {}).id || state.headphonesDevice) || ((state.headphoneDevices || [])[0] || {}).id;
+  const asioName = () => s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0];
+  // Switches the mode: the format first, then surround on (one switch instead of two).
+  const toMode = (v) => {
+    if (v === soundMode(s)) return;
+    switching();
+    if (v !== "normal") set("surroundMode", v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71");
+    if (!s.surround !== (v === "normal")) set("surround", v !== "normal");
+  };
   return [
     // Output: Windows devices for Normal and Virtual Surround, ASIO drivers for Real Surround.
     ...(mode === "real"
       ? [(state.asioDrivers || []).length
           ? { kind: "cycle", stack: true, id: "surroundAsio", label: "Output", value: s.surroundAsio || state.asioDriver || state.asioDrivers[0],
               options: state.asioDrivers.map((d) => [d, d]),
-              set: (v) => { switching(); set("surroundAsio", v); render(); } }
+              set: (v) => {
+                switching(); set("surroundAsio", v);
+                const f = modes["asio:" + v];
+                if (f && f !== (s.surroundMode === "speakers51" ? "5.1" : "7.1")) set("surroundMode", f === "5.1" ? "speakers51" : "speakers71");
+                render();
+              } }
           : { kind: "info", label: "Output", sub: "No ASIO driver found" }]
       : [(state.headphoneDevices || []).length
           ? { kind: "cycle", stack: true, id: "surroundDevice", label: "Output",
               value: s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
                 : ((state.headphoneDevices.find((d) => d.name === output.device) || {}).id || state.headphonesDevice)) || state.headphoneDevices[0].id,
               options: state.headphoneDevices.map((d) => [d.id, d.name]),
-              set: (v) => { switching(); set("surroundDevice", v); render(); } }
+              set: (v) => {
+                switching();
+                // The device's own mode; a device never used before keeps the current one (and remembers it).
+                // To Normal: surround off first, so it never starts on the new device for a moment.
+                if (modes[v] === "normal") { toMode("normal"); set("surroundDevice", v); }
+                else { set("surroundDevice", v); if (modes[v]) toMode(modes[v]); else remember(v, mode); }
+                render();
+              } }
           : { kind: "info", label: "Output", sub: "No playback device found besides Hi-Fi Cable" }]),
     { kind: "seg", id: "soundMode", label: "Mode", value: mode, disabled: missing("hificable") && off,
       options: [["normal", "Normal"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
       set: (v) => {
         if (v === mode) return;
-        switching();
-        // The format first, then surround on: one switch instead of two.
-        if (v !== "normal") set("surroundMode", v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71");
-        if (off !== (v === "normal")) set("surround", v !== "normal");
+        // Normal and Virtual Surround belong to the Windows device in Output; Real Surround to the ASIO driver.
+        if (v === "real") remember("asio:" + asioName(), s.surroundLayout === "5.1" ? "5.1" : "7.1");
+        else remember(deviceId(), v);
+        toMode(v);
         render();
       } },
     ...(missing("hificable") ? [{ kind: "note", tone: "warn", text: NEEDS.hificable }] : []),
@@ -154,7 +179,12 @@ function soundRows() {
     ...(mode === "real"
       ? [{ kind: "seg", id: "surroundMode", label: "Format", sub: "Sets Hi-Fi Cable in Windows to match", value: s.surroundMode,
           options: [["speakers51", "5.1"], ["speakers71", "7.1"]],
-          set: (v) => { if (v === s.surroundMode) return; switching(); set("surroundMode", v); render(); } }]
+          set: (v) => {
+            if (v === s.surroundMode) return;
+            switching(); set("surroundMode", v);
+            remember("asio:" + asioName(), v === "speakers51" ? "5.1" : "7.1");
+            render();
+          } }]
       : []),
     // 5.1 has one pair of surround channels: nothing to swap.
     ...(mode === "virtual" || (mode === "real" && s.surroundMode === "speakers71")
