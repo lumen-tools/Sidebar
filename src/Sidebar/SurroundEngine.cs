@@ -36,6 +36,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public int EqSlot { get; set; }    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
+        // Hi-Fi Cable's volume per ASIO output: "<driver>|speakers" (Normal and Real Surround share it) and
+        // "<driver>|virtual" (headphones on the interface: a volume of their own).
+        public Dictionary<string, float> AsioVolumes { get; set; } = new();
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
         public int[] Map71 { get; set; } = [0, 1, 2, 3, 6, 7, 4, 5];
         public int[] Map51 { get; set; } = [0, 1, 2, 3, 4, 5];
@@ -56,6 +59,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly Dictionary<string, List<(int Rate, int Bits)>> _supported = new(); // formats each device can take
     private LoopbackSource? _capture;
     private VolumeFollower? _volume;
+    private string? _volumeKey; // AsioVolumes key of the running ASIO chain (null: not an ASIO output)
+
+    /// <summary>A follower for an ASIO output, starting at the volume this output last had in this mode.</summary>
+    private VolumeFollower? AsioVolume(MMDevice cable, string driver, bool virtualMode)
+    {
+        if (!_config.VolumeKeys) return null;
+        _volumeKey = driver + (virtualMode ? "|virtual" : "|speakers");
+        return new VolumeFollower(cable.ID, "", _config.AsioVolumes.TryGetValue(_volumeKey, out var v) ? v : null);
+    }
     private volatile bool _stopping;   // streams are being stopped on purpose: their "stopped" events are no failures
     private DateTime _lastReconnect;
     private string? _lastStartError;
@@ -1336,7 +1348,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (asioDriver is not null)
             {
                 // No Windows volume on ASIO: Hi-Fi Cable's volume becomes Sidebar's own gain, from the first sound on.
-                if (_config.VolumeKeys) volume = new VolumeFollower(cable.ID, "");
+                volume = AsioVolume(cable, asioDriver, true);
                 var asio = new AsioOut(asioDriver);
                 output = asio;
                 asio.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
@@ -1403,7 +1415,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             // ASIO has no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. Made before playing (it only
             // reads the cable's volume), so the first sound already has it.
-            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
+            volume = AsioVolume(cable, driver, false);
             asio = new AsioOut(driver);
             asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f));
             asio.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("ASIO output", e.Exception); };
@@ -1477,7 +1489,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         // Same as Normal and Virtual Surround on an ASIO output: Hi-Fi Cable's volume becomes Sidebar's own gain, so
         // switching the mode keeps the volume.
-        var volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, "") : null;
+        var volume = AsioVolume(cable, driver, false);
         try { asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f)); }
         catch (Exception ex)
         {
@@ -1545,6 +1557,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _phonesId = null;
         StartMeter(0);
         _stopping = true;
+        // An ASIO output's volume is kept for its mode (Normal/Real Surround or Virtual Surround).
+        if (_volume is not null && _volumeKey is not null && !float.IsNaN(_volume.CableVolume))
+        {
+            _config.AsioVolumes[_volumeKey] = _volume.CableVolume;
+            try { SaveConfig(); } catch { }
+        }
+        _volumeKey = null;
         try { _volume?.Dispose(); } catch { }
         _volume = null;
         try { _capture?.Dispose(); } catch { }

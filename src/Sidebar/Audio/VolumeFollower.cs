@@ -38,12 +38,17 @@ internal sealed class VolumeFollower : IDisposable
     /// <summary>No Windows device to follow (an ASIO output): only Sidebar's own gain.</summary>
     private bool NoPhones => _phonesId == "";
 
-    public VolumeFollower(string cableId, string phonesId)
+    /// <summary>Hi-Fi Cable's volume (0..1) as last read; NaN before the first read. Kept per mode for ASIO outputs.</summary>
+    public float CableVolume { get; private set; } = float.NaN;
+
+    /// <param name="startVolume">ASIO output only: Hi-Fi Cable is set to this volume first (the one this output last
+    /// had in this mode), so each mode keeps its own volume.</param>
+    public VolumeFollower(string cableId, string phonesId, float? startVolume = null)
     {
         _cableId = cableId;
         _phonesId = phonesId;
-        // An ASIO output starts at Hi-Fi Cable's volume right away (read here, before the first sound), not at 100 %.
-        if (NoPhones) SoftwareGain = CableGain(cableId) ?? 1f;
+        // An ASIO output starts at its volume right away (set and read here, before the first sound), not at 100 %.
+        if (NoPhones) SoftwareGain = CableGain(cableId, startVolume) ?? 1f;
         _timer = new System.Threading.Timer(_ => Tick(), null, 0, 100);
     }
 
@@ -85,6 +90,7 @@ internal sealed class VolumeFollower : IDisposable
                 _cableIsOutput = isOutput;
             }
             if (!_cableIsOutput) { if (!NoPhones) SoftwareGain = 1f; return; }
+            CableVolume = scalar;
 
             // An ASIO output has no Windows volume: the volume of Hi-Fi Cable becomes Sidebar's own gain.
             if (NoPhones)
@@ -172,14 +178,20 @@ internal sealed class VolumeFollower : IDisposable
         }
     }
 
-    /// <summary>Hi-Fi Cable's volume as a gain (0 when muted), read once on the caller's thread; null if unreadable.</summary>
-    private static float? CableGain(string cableId)
+    /// <summary>Hi-Fi Cable's volume as a gain (0 when muted), set and read once on the caller's thread; null if unreadable.</summary>
+    private float? CableGain(string cableId, float? startVolume)
     {
         try
         {
             using var e = new MMDeviceEnumerator();
             var device = e.GetDevice(cableId);
             var v = device.AudioEndpointVolume;
+            if (startVolume is { } start && Math.Abs(v.MasterVolumeLevelScalar - start) > 0.005f)
+            {
+                Log.Info($"[volume] Hi-Fi Cable {Pct(v.MasterVolumeLevelScalar)} -> {Pct(start)} (the volume this output had in this mode)");
+                v.MasterVolumeLevelScalar = start;
+            }
+            CableVolume = v.MasterVolumeLevelScalar;
             var gain = v.Mute ? 0f : (float)Math.Pow(10, Math.Max(v.MasterVolumeLevel, -100) / 20);
             return gain;
         }
