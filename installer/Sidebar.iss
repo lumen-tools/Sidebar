@@ -414,6 +414,28 @@ end;
 var
   RemovedHidHide, RemovedViGEmBus: Boolean;
 
+{ Your settings (per-game profiles, sound, setup) stay unless you say to delete them, so a new version or a
+  reinstall starts with them. Kept: Sidebar's --uninstall leaves them in its data folder (marker file). }
+function InitializeUninstall(): Boolean;
+var
+  Keep: Boolean;
+begin
+  Result := True;
+  Keep := True;
+  if not UninstallSilent then
+    Keep := MsgBox('Also delete your Sidebar settings?' + #13#10#13#10 +
+                   'Per-game profiles, sound settings and the setup. Keep them if you install Sidebar again ' +
+                   '(for example a new version). Shader save states in Documents\Sidebar always stay.',
+                   mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDNO;
+  if Keep then
+  begin
+    ForceDirectories(ExpandConstant('{localappdata}\Sidebar'));
+    SaveStringToFile(ExpandConstant('{localappdata}\Sidebar\keep-settings'), 'keep', False);
+  end
+  else
+    DeleteFile(ExpandConstant('{localappdata}\Sidebar\keep-settings'));
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command, List: String;
