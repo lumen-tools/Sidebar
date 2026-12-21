@@ -421,7 +421,35 @@ public sealed class PanelWindow : Window
         Send(new { type = "hidden" });
         StartSlide();
         if (returnFocus && _returnFocusTo != IntPtr.Zero && Native.IsWindow(_returnFocusTo))
+        {
             Native.SetForegroundWindow(_returnFocusTo);
+            KeepFocusOnGame(_returnFocusTo);
+        }
+    }
+
+    /// <summary>
+    /// After closing, the game gets the focus back, so it reacts to the keyboard at once (no click into it needed).
+    /// The panel sliding out, or a helper starting right then (Lossless Scaling starts again when the panel closes), can
+    /// take the focus a moment later: for two seconds the focus goes back to the game whenever Sidebar or one of its
+    /// helpers has it. A window the user chooses (another program) is left alone.
+    /// </summary>
+    private void KeepFocusOnGame(IntPtr game)
+    {
+        var until = DateTime.UtcNow.AddSeconds(2);
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        var logged = false;
+        timer.Tick += (_, _) =>
+        {
+            if (_open || DateTime.UtcNow > until || !Native.IsWindow(game)) { timer.Stop(); return; }
+            var front = Native.GetForegroundWindow();
+            if (front == game) return;
+            Native.GetWindowThreadProcessId(front, out var frontPid);
+            var ours = front == IntPtr.Zero || frontPid == (uint)Environment.ProcessId || HelperInFront() is not null;
+            if (!ours) { timer.Stop(); return; }
+            Native.SetForegroundWindow(game);
+            if (!logged) { logged = true; Log.Info($"[panel] focus given back to the game (it was at {ForegroundName()})"); }
+        };
+        timer.Start();
     }
 
     /// <summary>
