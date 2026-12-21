@@ -521,6 +521,8 @@ public sealed class App : Application
                     {
                         Thread.Sleep(300); Dispatcher.BeginInvoke(() => CheckDevices());
                         Thread.Sleep(1200); Dispatcher.BeginInvoke(() => CheckDevices());
+                        // The engines have the new output by now: its own headphone correction shows.
+                        Dispatcher.BeginInvoke(PushState);
                     });
                 break;
             case "perGame" when exe is not null && msg.TryGetProperty("value", out var on):
