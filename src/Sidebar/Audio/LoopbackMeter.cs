@@ -61,11 +61,12 @@ internal sealed class LoopbackMeter : IDisposable
             _capture = capture;
             _deviceId = device.ID;
             Device = device.FriendlyName;
+            Log.Clear("meter");
             _lastDeviceCheck = DateTime.UtcNow;
         }
         catch (Exception ex)
         {
-            Log.Error("[meter] the Windows output could not be measured", ex);
+            Log.Once("meter", "[meter] the Windows output could not be measured: " + ex.Message); // retried every 2 s
         }
     }
 

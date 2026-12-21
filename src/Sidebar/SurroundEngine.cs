@@ -151,6 +151,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             using var e = new MMDeviceEnumerator();
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             var isCable = IsCable(current);
+            Log.Clear("output-check");
             // The chosen output is not connected: Windows plays as usual until it is; the panel says so itself.
             if (running is not null && _waitingFor is not null) return (current.FriendlyName, null, null);
             if (running is null)
@@ -168,7 +169,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch (Exception ex)
         {
-            Log.Error("[surround] output check failed", ex);
+            // No output at all (nothing connected) also ends here: logged once, not every second.
+            Log.Once("output-check", "[surround] output check failed: " + ex.Message);
             return ("", null, null);
         }
     }
@@ -350,9 +352,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; _devicesKnown = true;
                 if (windowsOutput is not null) _windowsOutput = windowsOutput;
             }
+            Log.Clear("devices");
             if (first) DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
         }
-        catch (Exception ex) { Log.Error("[surround] playback devices could not be listed", ex); }
+        catch (Exception ex) { Log.Once("devices", "[surround] playback devices could not be listed: " + ex.Message); }
     }
 
     /// <summary>Every active playback device except Hi-Fi Cable itself (from the background cache).</summary>
@@ -431,7 +434,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (running is null || DateTime.UtcNow - _lastReconnect < TimeSpan.FromSeconds(5)) return;
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing && Status == "") return;
         _lastReconnect = DateTime.UtcNow;
-        Log.Info("[surround] reconnecting");
+        Log.Once("reconnect", "[surround] reconnecting (again every 5 s until it works, logged once)");
         _running = null;
         Switch(running, false);
     }
@@ -648,7 +651,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch (Exception ex)
         {
-            Log.Error("[surround] chain check failed", ex);
+            Log.Once("chain", "[surround] chain check failed: " + ex.Message);
             return null;
         }
     }
@@ -824,7 +827,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             else File.WriteAllText(VshStatusFile, text);
             _statusWritten = true;
         }
-        catch (Exception ex) { Log.Error("[surround] status for Live Meter could not be written", ex); }
+        catch (Exception ex) { Log.Once("status-file", "[surround] status for Live Meter could not be written: " + ex.Message); }
     }
 
     // The settings last applied: the watchdog applies them again when the chosen output comes or goes.
@@ -991,7 +994,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (cableOut is null)
             {
                 Status = CableMissing(enumerator, DataFlow.Render);
-                Log.Info($"[surround] {Status}; playback devices: {string.Join(", ", enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Select(d => d.FriendlyName))}");
+                Log.Once("switch", $"[surround] {Status}; playback devices: {string.Join(", ", enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Select(d => d.FriendlyName))}");
                 _running = want;
                 return;
             }
@@ -1068,14 +1071,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
             _running = want;
             _lastStartError = null;
+            Log.Clear("reconnect"); Log.Clear("switch");
             if (Status == "") Status = notice;
             Log.Info($"[surround] {want}");
         }
         catch (Exception ex)
         {
             // The same failure again (auto-reconnect retries): one short line instead of the whole trace.
-            if (ex.Message == _lastStartError) Log.Info($"[surround] still cannot start: {ex.Message}");
-            else Log.Error("[surround] could not start", ex);
+            // The same failure again (auto-reconnect retries): not logged again.
+            if (ex.Message != _lastStartError) Log.Error("[surround] could not start", ex);
             _lastStartError = ex.Message;
             StopStreams();
             Status = "Surround could not start";
@@ -1265,7 +1269,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         try { asio = new AsioOut(driver); }
         catch (Exception ex)
         {
-            Log.Error($"[surround] ASIO driver {driver} could not be opened", ex);
+            Log.Once("asio-open", $"[surround] ASIO driver {driver} could not be opened: {ex.Message}");
             capture.Dispose();
             Status = "ASIO device is in use. Close VB-Audio ASIO Bridge.";
             return;
