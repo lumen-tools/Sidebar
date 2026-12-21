@@ -599,6 +599,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (File.Exists(global)) Ini.Write(global, "OSD", "EnableOSD", _wantOsd ? "1" : "0");
             }
             catch (Exception ex) { Log.Error("[overlay] RTSS global profile could not be prepared", ex); }
+            KeepOutOfOwnProcesses();
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
@@ -727,6 +728,26 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// from the game - its counter jumped between 49 and 58 while RTSS showed 60). Sidebar's own programs get a
     /// profile of their own with no limit and no OSD, set through RTSS's own functions (RTSS writes the profile).
     /// </summary>
+    /// <summary>
+    /// RTSS never hooks Sidebar's own programs or the panel's web view. Hooked, the panel's window could stay
+    /// invisible after a restart (Sidebar running, panel "open", nothing on screen), and RTSS asked again and again to
+    /// restart Sidebar ("Direct3D9Ex components cannot be hooked right now"). Written before RTSS starts.
+    /// </summary>
+    private void KeepOutOfOwnProcesses()
+    {
+        foreach (var exe in new[] { "Sidebar.exe", "SidebarStart.exe", "msedgewebview2.exe" })
+        {
+            try
+            {
+                var file = Path.Combine(_copyDir, "Profiles", exe + ".cfg");
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                if (!File.Exists(file)) File.WriteAllText(file, "");
+                Ini.Write(file, "Hooking", "EnableHooking", "0");
+            }
+            catch (Exception ex) { Log.Error($"[fps-limit] RTSS profile for {exe} could not be written", ex); }
+        }
+    }
+
     private void FreeOwnWindows()
     {
         if (_hooks is null) return;

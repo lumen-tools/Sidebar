@@ -110,13 +110,15 @@ internal sealed class ControllerBridge : IDisposable
     {
         // The device and its parent (the USB/Bluetooth node), as Handheld Companion does: XInput reads the XUSB node.
         var ids = new List<string>();
+        var pads = 0;
         void Take(PnPDevice device)
         {
             if (device.IsVirtual()) return;
             ids.Add(device.InstanceId);
             if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
         }
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) Take(device);
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
+            if (!device.IsVirtual()) { pads++; Take(device); }
         for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out PnPDevice device, i); i++)
             if (device.InstanceId.Contains("IG_", StringComparison.OrdinalIgnoreCase)) Take(device);
         foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -126,7 +128,16 @@ internal sealed class ControllerBridge : IDisposable
             _hidden.Add(id);
         }
         SaveState();
+        if (pads != _realPads) Log.Info($"[controller] {pads} real controller(s) found, {_hidden.Count} device entries hidden");
+        _realPads = pads;
     }
+
+    // Real controllers (XInput devices that are not virtual): never more virtual controllers than these. A controller
+    // Windows lists in a slot without a real one behind it (a virtual one whose slot was not known yet, one left over
+    // by a failed plug-in) was copied again and again: a second, third, fourth controller.
+    private volatile int _realPads;
+    private DateTime _lastScan;
+    private int VirtualCount() { var n = 0; for (var i = 0; i < 4; i++) if (_virtual[i] is not null) n++; return n; }
 
     // What Sidebar added to HidHide, so a later start (after a crash) or the uninstall takes it out again.
     private void SaveState() =>
@@ -155,6 +166,14 @@ internal sealed class ControllerBridge : IDisposable
                     // virtual one, still without its reported slot: never copied (it would become a second, third ...
                     // virtual controller for the same real one).
                     if (_virtual[slot] is null && DateTime.UtcNow - _lastPlug < TimeSpan.FromSeconds(3) && !_knownReal.Contains(slot)) continue;
+                    if (_virtual[slot] is null && VirtualCount() >= _realPads)
+                    {
+                        // Perhaps a real controller just turned on: the device list is checked again (every 2 s at most).
+                        if (DateTime.UtcNow - _lastScan < TimeSpan.FromSeconds(2)) continue;
+                        _lastScan = DateTime.UtcNow;
+                        try { HideRealControllers(); } catch (Exception ex) { Log.Error("[controller] device check failed", ex); }
+                        if (VirtualCount() >= _realPads) continue;
+                    }
                     var pad = _virtual[slot] ??= Add(slot);
                     if (pad is null) continue;
                     if (open)
