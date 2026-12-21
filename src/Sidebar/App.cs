@@ -618,9 +618,6 @@ public sealed class App : Application
     /// </summary>
     private void WindowsOutputChanged(string id, bool cable)
     {
-        // "Switching ..." on the Sound page at once while Sidebar follows.
-        _engines.ExpectSoundSwitch();
-        CheckDevices();
         var now = DateTime.UtcNow;
         while (_followed.Count > 0 && now - _followed.Peek() > TimeSpan.FromSeconds(20)) _followed.Dequeue();
         if (_followed.Count >= 4)
@@ -636,28 +633,33 @@ public sealed class App : Application
         var devices = _engines.HeadphoneDevices();
         if (cable)
         {
-            if (s.Surround) return; // surround: Hi-Fi Cable is right
+            if (s.Surround) { Log.Info("[surround] follow: Hi-Fi Cable with surround on, nothing to do"); return; }
             var back = devices.Any(d => d.Id == s.SurroundDevice) ? s.SurroundDevice : _engines.ReplacementOutput(null);
-            if (back is null) return; // only Hi-Fi Cable there: nothing to go back to
+            if (back is null) { Log.Info("[surround] follow: Hi-Fi Cable with Normal, but no other device to go back to"); return; }
             _followed.Enqueue(now);
-            Log.Info("[surround] Hi-Fi Cable chosen in Windows while the mode is Normal: back to the output");
+            _engines.ExpectSoundSwitch(); // "Switching ..." on the Sound page
+            Log.Info("[surround] follow: Hi-Fi Cable chosen while the mode is Normal: back to the output");
             _engines.SetWindowsOutput(back);
+            CheckDevices();
             return;
         }
-        if (!devices.Any(d => d.Id == id)) return; // not a device Sidebar knows (yet)
+        var device = devices.FirstOrDefault(d => d.Id == id);
+        if (device.Id is null) { Log.Info($"[surround] follow: {id} is not in the device list"); return; }
         var mode = _engines.SurroundModeOf(id);
-        var same = id == s.SurroundDevice && (mode == "virtual") == (s.Surround && s.SurroundMode == "headphones") && (mode != "normal" || !s.Surround);
-        if (same && mode == "normal") return; // already so: nothing to do
+        var current = !s.Surround ? "normal" : s.SurroundMode == "headphones" ? "virtual" : "real";
+        if (id == s.SurroundDevice && mode == current && mode == "normal") { Log.Info($"[surround] follow: {device.Name} is already the output"); return; }
         _followed.Enqueue(now);
+        _engines.ExpectSoundSwitch(); // "Switching ..." on the Sound page
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
         _profiles.TrySet(exe, "surroundDevice", el(id));
         if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
         _profiles.TrySet(exe, "surround", el(mode == "virtual"));
-        var name = devices.First(d => d.Id == id).Name;
-        Log.Info($"[surround] output chosen in Windows: {name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
-        if (same && mode == "virtual") _engines.FixOutput(); // already the output: Windows back to Hi-Fi Cable
+        Log.Info($"[surround] follow: output is now {device.Name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+        // Already Virtual Surround on this device (Windows was set to it directly): Windows back to Hi-Fi Cable.
+        if (id == s.SurroundDevice && mode == "virtual" && current == "virtual") _engines.FixOutput();
         else ApplyCurrent();
         PushState();
+        CheckDevices();
     }
 
     private void ApplyCurrent()

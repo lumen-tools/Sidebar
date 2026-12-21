@@ -201,7 +201,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     if (target is null || target.State != DeviceState.Active)
                         target = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
                             .FirstOrDefault(d => !IsCable(d));
-                    if (target is not null && PolicyConfig.SetDefault(target.ID)) Log.Info($"[surround] output fixed: {target.FriendlyName}");
+                    if (target is not null && SetOwnDefault(target.ID)) Log.Info($"[surround] output fixed: {target.FriendlyName}");
                     return;
                 }
                 var cable = _cableOutId is not null ? e.GetDevice(_cableOutId) : Find(e, DataFlow.Render, "Hi-Fi Cable");
@@ -210,7 +210,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 var mix = cable.AudioClient.MixFormat;
                 if (mix.Channels != wanted)
                     PolicyConfig.SetSpeakerLayout(cable.ID, wanted, wanted == 6 ? PolicyConfig.Mask51 : PolicyConfig.Mask71, mix.SampleRate);
-                PolicyConfig.SetDefault(cable.ID);
+                SetOwnDefault(cable.ID);
                 Log.Info("[surround] output fixed: Hi-Fi Cable Input is the Windows output again");
                 // A new layout needs the capture to start again.
                 if (mix.Channels != wanted) { _running = null; Switch(running, false); }
@@ -905,29 +905,33 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public void OnPropertyValueChanged(string pwstrDeviceId, NAudio.CoreAudioApi.PropertyKey key) { }
     }
 
-    private string? _lastDefault;
+    // Sidebar's own changes of the Windows output: the device it set last. When Windows reports exactly that
+    // device, it was Sidebar; any other device was chosen by the user (or another program).
+    private readonly object _ownGate = new();
+    private string? _ownDefault;
+    private long _ownDefaultAt;
+
+    private bool SetOwnDefault(string id)
+    {
+        lock (_ownGate) { _ownDefault = id; _ownDefaultAt = Environment.TickCount64; }
+        ExpectSwitch();
+        return PolicyConfig.SetDefault(id);
+    }
 
     private void DefaultChanged(string id)
     {
-        if (Switching)
-        {
-            // Maybe Sidebar's own change, maybe the user's right after one: once the grace is over, Sidebar looks at
-            // what Windows really has and treats that as the choice (Sidebar's own result changes nothing then).
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                Thread.Sleep(SwitchGraceMs + 200);
-                try { using var e = new MMDeviceEnumerator(); var now = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID; if (now == id) DefaultChanged(id); }
-                catch { }
-            });
-            return;
-        }
-        if (id == _lastDefault) return; // already handled
-        bool cable;
+        bool own;
+        lock (_ownGate) own = id == _ownDefault && Environment.TickCount64 - _ownDefaultAt < 15000;
         string name;
+        bool cable;
         try { using var e = new MMDeviceEnumerator(); var d = e.GetDevice(id); cable = IsCable(d); name = d.FriendlyName; }
         catch { return; }
-        _lastDefault = id;
-        Log.Info($"[surround] Windows output is now {name}");
+        if (own)
+        {
+            Log.Info($"[surround] Windows output is now {name} (set by Sidebar)");
+            return;
+        }
+        Log.Info($"[surround] Windows output is now {name} (chosen in Windows)");
         RefreshDevices();
         WindowsOutputChanged?.Invoke(id, cable);
     }
@@ -947,7 +951,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             if (current.ID == d.ID) return;
             ExpectSwitch();
-            if (PolicyConfig.SetDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
+            if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
         }
         catch (Exception ex) { Log.Error("[surround] output could not be set", ex); }
     }
@@ -1001,7 +1005,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // so on/off is a direct A/B comparison.
             var target = _device != "" ? _device : HeadphonesDevice;
             if (_running is not null && target is { } phones)
-                try { if (PolicyConfig.SetDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
+                try { if (SetOwnDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
             Status = Detail = "";
@@ -1037,7 +1041,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                     var back = new[] { _config.PreviousDefaultId, _config.HeadphonesDeviceId }
                         .Where(id => id is not null && id != _device && IsActive(enumerator, id!)).FirstOrDefault()
                         ?? enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(d => !IsCable(d))?.ID;
-                    if (back is not null) PolicyConfig.SetDefault(back);
+                    if (back is not null) SetOwnDefault(back);
                 }
                 if (wasWaiting != missing) Log.Info($"[surround] {missing} is not connected: surround waits for it");
                 _waitingFor = missing;
@@ -1084,7 +1088,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             // Surround on: Windows plays to Hi-Fi Cable Input; off: to the chosen headphones. So switching surround is a
             // direct A/B comparison. If the output is changed in Windows afterwards, the panel warns and offers the switch.
-            if (!PolicyConfig.SetDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
+            if (!SetOwnDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
             _cableOutId = cableOut.ID;
             SaveConfig();
 
