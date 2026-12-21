@@ -44,7 +44,7 @@ internal static class Components
         list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen and scaling run in your Lossless Scaling (Sidebar adds a profile of its own)",
             ls is not null, ls is null ? "Not installed" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));
         var pawnio = PawnIOInstalled();
-        list.Add(new Item("pawnio", "LT MangoHud · CPU temperature (PawnIO)", "Optional signed driver, only for the LT MangoHud overlay (RTSS does not need it); without it LT MangoHud shows everything but the CPU temperature",
+        list.Add(new Item("pawnio", "CPU temperature · PawnIO", "Optional. Only the LT MangoHud overlay needs it (RTSS does not); without it LT MangoHud shows everything but the CPU temperature",
             pawnio, pawnio ? "Installed" : "Not installed (optional)", pawnio ? null : "https://github.com/namazso/PawnIO.Setup/releases/latest", "Get PawnIO"));
 
 

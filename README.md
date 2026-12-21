@@ -87,7 +87,7 @@ Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows 
 
 Newer versions work too: only the beginning of the file names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`), and subfolders of `Programs` are searched as well.
 
-The installer asks nothing about them. After installing, Sidebar opens on its setup page: what you already have and what is still missing, with download buttons. Close it with **✕ Close**, **Done** or B. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Check installed programs** (below Settings on the start page) shows everything with its buttons and ticks a program off as soon as it is there.
+The installer asks nothing about them. After installing, Sidebar opens on its setup page: what you already have and what is still missing, with download buttons. You can close the panel as usual (hotkey, B or a click elsewhere): the page comes again each time you open the panel until you press **Done**. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Check installed programs** (below Settings on the start page) shows everything with its buttons and ticks a program off as soon as it is there.
 
 ## Shader presentation
 
@@ -157,7 +157,7 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 
 ## Uninstall
 
-Windows Settings › Apps › Sidebar. Everything Sidebar created is removed: its engines, the RTSS copy, profiles, logs, registry keys and the autostart task, its entries in HidHide, and the default audio device is given back. HidHide and ViGEmBus are uninstalled if Sidebar's setup installed them. At the end it lists the programs Sidebar used that are still installed (RTSS, HiFi-Cable, Lossless Scaling, HWiNFO, PawnIO, ASIO drivers, HidHide and ViGEmBus if they were there before); they are your own installations and stay, so you can remove them in Windows Settings › Apps if nothing else needs them.
+Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete your settings with a checkbox that starts unticked: left as it is, your settings stay for a reinstall or a new version. Everything else Sidebar created is removed: its engines, the RTSS copy, logs, registry keys and the autostart task, its entries in HidHide, and the default audio device is given back. HidHide and ViGEmBus are uninstalled if Sidebar's setup installed them. At the end it lists the programs Sidebar used that are still installed (RTSS, HiFi-Cable, Lossless Scaling, HWiNFO, PawnIO, ASIO drivers, HidHide and ViGEmBus if they were there before); they are your own installations and stay, so you can remove them in Windows Settings › Apps if nothing else needs them.
 
 ## Known limits
 

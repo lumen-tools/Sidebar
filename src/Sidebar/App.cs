@@ -152,7 +152,8 @@ public sealed class App : Application
             // The setup page comes only once it can list the programs (otherwise "Done" could be pressed before),
             // and stays until "Done", even when the setup window or another one takes the focus.
             _showSetup = true;
-            if (_panel is not null) _panel.StayOpen = true;
+            // The panel closes as always (hotkey, B, a click elsewhere); the setup page comes again at the next open
+            // until "Done".
             _afterComponents = () => OpenPanel("after the setup page");
             PushComponents();
             var fallback = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
