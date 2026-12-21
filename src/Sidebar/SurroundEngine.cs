@@ -876,8 +876,19 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             // Normal: Windows plays to the chosen device (set when the choice or the profile changes, never forced
             // again: a device chosen in Windows afterwards stays).
-            if (_running is not null) { _audio.Invoke(() => Switch(null, game is not null)); _normalApplied = device; return; }
-            if (device != "" && device != _normalApplied) _audio.Invoke(() => UseDevice(device));
+            if (_running is not null)
+            {
+                _normalApplied = device;
+                _audio.Invoke(() => Switch(null, game is not null));
+                // Checked once more (with retries): Windows may have refused the switch for a moment.
+                if (device != "") _audio.BeginInvoke(() => UseDevice(device));
+                return;
+            }
+            if (device != "" && device != _normalApplied)
+            {
+                _normalApplied = device;
+                _audio.Invoke(() => UseDevice(device));
+            }
             _normalApplied = device;
             return;
         }
@@ -923,14 +934,21 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         return PolicyConfig.SetDefault(id);
     }
 
-    private void DefaultChanged(string id)
+    private void DefaultChanged(string id) => DefaultChanged(id, 1);
+
+    private void DefaultChanged(string id, int attempt)
     {
         bool own;
         lock (_ownGate) own = id == _ownDefault && Environment.TickCount64 - _ownDefaultAt < 15000;
         string name;
         bool cable;
         try { using var e = new MMDeviceEnumerator(); var d = e.GetDevice(id); cable = IsCable(d); name = d.FriendlyName; }
-        catch { return; }
+        catch
+        {
+            // Windows busy for a moment: looked at again (up to 3 times), so the change is not lost.
+            if (attempt < 3) ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(500); DefaultChanged(id, attempt + 1); });
+            return;
+        }
         if (own)
         {
             Log.Info($"[surround] Windows output is now {name} (set by Sidebar)");
@@ -947,21 +965,32 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public void SetWindowsOutput(string id) => _audio.BeginInvoke(() => { _normalApplied = id; UseDevice(id); });
 
     /// <summary>Normal: makes the chosen device the Windows output (if it is connected).</summary>
-    private void UseDevice(string id)
+    private void UseDevice(string id) => UseDevice(id, 1);
+
+    // Windows can be busy for a moment while it changes devices: a failed attempt is tried again (3 in all, 1 s apart),
+    // so a chosen output is never left unset because of one bad moment.
+    private void UseDevice(string id, int attempt)
     {
+        var retry = false;
         try
         {
             using var e = new MMDeviceEnumerator();
-            MMDevice? d = null;
-            try { d = e.GetDevice(id); } catch { }
-            if (d is null || d.State != DeviceState.Active || IsCable(d)) { Log.Info("[surround] normal: the chosen output is not connected"); return; }
+            var d = e.GetDevice(id);
+            if (d.State != DeviceState.Active || IsCable(d)) { Log.Info("[surround] normal: the chosen output is not connected"); return; }
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             if (current.ID == d.ID) return;
             SwitchState?.Invoke(true);
-            try { if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}"); }
+            try
+            {
+                if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
+                else retry = true;
+            }
             finally { SwitchState?.Invoke(false); }
         }
-        catch (Exception ex) { Log.Error("[surround] output could not be set", ex); }
+        catch (System.Runtime.InteropServices.COMException ex) when ((uint)ex.HResult == 0x80070490) { Log.Info("[surround] normal: the chosen output is not connected"); }
+        catch (Exception ex) { retry = true; if (attempt == 3) Log.Error("[surround] output could not be set", ex); }
+        if (retry && attempt < 3 && _normalApplied == id)
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1000); _audio.BeginInvoke(() => { if (_normalApplied == id && _running is null) UseDevice(id, attempt + 1); }); });
     }
 
     /// <summary>The chosen output was there but is not any more (unplugged while in use).</summary>
@@ -969,22 +998,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         if (s.Surround && s.SurroundMode != "headphones") return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
         if (s.SurroundDevice == "") return false;
-        try { using var e = new MMDeviceEnumerator(); return !IsActive(e, s.SurroundDevice); }
-        catch { return false; }
-    }
-
-    /// <summary>Whether the chosen output (device or ASIO driver) of the wanted surround is there.</summary>
-    private bool OutputPresent()
-    {
-        var running = _running;
-        if (running is null) return true;
-        if (running.StartsWith("speakers")) return _asio == "" || AsioDrivers().Contains(_asio);
-        if (_device == "") return true;
-        try
-        {
-            using var e = new MMDeviceEnumerator();
-            return e.GetDevice(_device).State == DeviceState.Active;
-        }
+        try { using var e = new MMDeviceEnumerator(); return IsGone(e, s.SurroundDevice); }
         catch { return false; }
     }
 
@@ -1048,7 +1062,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var speakers = !want.StartsWith("headphones");
             var missing = speakers
                 ? (_asio != "" && !AsioDrivers().Contains(_asio) ? _asio : null)
-                : (_device != "" && !IsActive(enumerator, _device) ? DeviceName(enumerator, _device) : null);
+                : (_device != "" && IsGone(enumerator, _device) ? DeviceName(enumerator, _device) : null);
             if (missing is not null)
             {
                 // Not changed here: the app changes the profile to another output (in that output's own mode), the
@@ -1138,9 +1152,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch { return false; }
     }
 
-    private static bool IsActive(MMDeviceEnumerator e, string id)
+    /// <summary>
+    /// The device is really not there: Windows says it is unplugged, disabled or not present, or it no longer exists.
+    /// A call that fails for another reason (Windows busy while it switches devices) does not count: that made Sidebar
+    /// replace headphones that were connected.
+    /// </summary>
+    private static bool IsGone(MMDeviceEnumerator e, string id)
     {
-        try { var d = e.GetDevice(id); return d.State == DeviceState.Active && !IsCable(d); }
+        try { return e.GetDevice(id).State != DeviceState.Active; }
+        catch (System.Runtime.InteropServices.COMException ex) when ((uint)ex.HResult == 0x80070490) { return true; } // E_NOTFOUND
         catch { return false; }
     }
 
