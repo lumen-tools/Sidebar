@@ -293,7 +293,29 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // and must never hold up the panel. The panel only reads this cache.
     private readonly object _devicesGate = new();
     private List<(string Id, string Name)> _devices = [];
-    private bool _devicesKnown;   // false until the first look: the panel then says "Looking for devices ..."
+    private bool _devicesKnown;
+    private string? _windowsOutput; // the last device Windows played to that is not Hi-Fi Cable
+
+    /// <summary>
+    /// The device to use instead of a chosen output that is not connected: the one Windows plays to (or played to
+    /// before Hi-Fi Cable), else the one surround last gave back to, else the first there is. Null if there is none.
+    /// </summary>
+    public string? ReplacementOutput(string? notThis)
+    {
+        lock (_devicesGate)
+        {
+            bool There(string? id) => id is not null && id != notThis && _devices.Any(d => d.Id == id);
+            foreach (var id in new[] { _windowsOutput, _config.PreviousDefaultId, _config.HeadphonesDeviceId })
+                if (There(id)) return id;
+            return _devices.Select(d => d.Id).FirstOrDefault(id => id != notThis);
+        }
+    }
+
+    /// <summary>The mode chosen for this output on the Sound page ("normal" if none).</summary>
+    public string ModeOf(string id)
+    {
+        lock (_config) return (_config.OutputModes ??= new()).TryGetValue(id, out var m) ? m : "normal";
+    }   // false until the first look: the panel then says "Looking for devices ..."
     public event Action? DevicesChanged;
     public bool DevicesKnown { get { lock (_devicesGate) return _devicesKnown; } }
     private string? _autoHeadphones;
@@ -308,6 +330,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
             var devices = list.Select(d => (d.ID, d.FriendlyName)).ToList();
             var auto = (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
+            string? windowsOutput = null;
+            try { var d = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); if (!IsCable(d)) windowsOutput = d.ID; } catch { }
             // The format Hi-Fi Cable Input runs at in Windows now: the panel shows these numbers.
             var cable = Find(e, DataFlow.Render, "Hi-Fi Cable");
             var cableFormat = cable is null ? null : PolicyConfig.GetDeviceFormat(cable.ID);
@@ -316,6 +340,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 first = !_devicesKnown || !_devices.SequenceEqual(devices);
                 _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; _devicesKnown = true;
+                if (windowsOutput is not null) _windowsOutput = windowsOutput;
             }
             if (first) DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
         }
@@ -370,17 +395,22 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// Every 3 s: surround is wanted but not playing (a device was missing or stopped): reopen it, at most every 5 s.
     /// A device that is not there simply gets opened when it appears.
     /// </summary>
+    private bool _goneNotified;
+
     private void Watchdog()
     {
         if (_stopping) return;
         // The chosen output came back, or went away while in use: apply the settings again (another output
         // meanwhile, back to the chosen one once it is there).
+        // The chosen output went away (unplugged): the app picks another one for the profile and applies it.
         var last = _lastSettings;
-        if (last is not null && (_fallbackFrom is not null || _waitingFor is not null || ChosenOutputGone(last)))
+        var gone = last is not null && (_waitingFor is not null || ChosenOutputGone(last));
+        if (gone != _goneNotified)
         {
-            try { Apply(_lastGame, last); } catch (Exception ex) { Log.Error("[surround] output change failed", ex); }
-            return;
+            _goneNotified = gone; // told once per change, not every 3 s
+            if (gone) { DevicesChanged?.Invoke(); return; }
         }
+        if (gone) return;
         if (_running is null) return;
         if (!_config.AutoReconnect) return;
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
@@ -793,13 +823,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly object _applyGate = new();
     private GameInfo? _lastGame;
     private PanelSettings? _lastSettings;
-    private string? _fallbackFrom, _fallbackTo; // the chosen output is not connected: its name, and the device used
 
     /// <summary>"Bose ... is not connected: playing on Internal Speakers", or "" (shown on the Sound page, no warning).</summary>
-    /// <summary>The chosen output is not connected: Sidebar changes to this device (id) in this mode.</summary>
-    public event Action<string, string>? OutputReplaced;
-
-    public string FallbackNote => _fallbackFrom is { } from ? $"{from} is not connected: playing on {_fallbackTo ?? "another output"}" : "";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
@@ -807,62 +832,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             _lastGame = game;
             _lastSettings = settings;
-            ApplyConnected(game, ForConnectedOutput(settings));
-        }
-    }
-
-    /// <summary>
-    /// The settings for an output that is there: if the chosen output (Windows device or ASIO driver) is not
-    /// connected, Sidebar simply uses another one, the device Windows plays to (or the one before Hi-Fi Cable,
-    /// or the first there is), in the mode chosen for that device (Normal if none). No warning; when the chosen
-    /// output is connected again, the watchdog goes back to it.
-    /// </summary>
-    private PanelSettings ForConnectedOutput(PanelSettings settings)
-    {
-        string? missing = null;
-        try
-        {
-            using var e = new MMDeviceEnumerator();
-            if (settings.Surround && settings.SurroundMode != "headphones")
-            {
-                if (settings.SurroundAsio != "" && !AsioDrivers().Contains(settings.SurroundAsio)) missing = settings.SurroundAsio;
-            }
-            else if (settings.SurroundDevice != "" && !IsActive(e, settings.SurroundDevice))
-                missing = DeviceName(e, settings.SurroundDevice);
-            if (missing is null)
-            {
-                var wasFallback = _fallbackFrom is not null;
-                // The profile now has the replacement as its output (or the chosen one is back): nothing to replace.
-                _fallbackFrom = _fallbackTo = null;
-                if (wasFallback) DevicesChanged?.Invoke(); // the panel drops the note
-                return settings;
-            }
-
-            var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var other = new[] { IsCable(current) ? null : current.ID, _config.PreviousDefaultId, _config.HeadphonesDeviceId }
-                .FirstOrDefault(id => id is not null && id != settings.SurroundDevice && IsActive(e, id!))
-                ?? e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(d => !IsCable(d))?.ID;
-            var copy = settings.Clone();
-            copy.SurroundDevice = other ?? "";
-            string mode;
-            lock (_config) mode = other is not null && (_config.OutputModes ??= new()).TryGetValue(other, out var m) ? m : "normal";
-            copy.Surround = mode == "virtual";
-            if (copy.Surround) copy.SurroundMode = "headphones";
-            var to = other is not null ? DeviceName(e, other) : null;
-            if (_fallbackFrom != missing || _fallbackTo != to)
-                Log.Info($"[surround] {missing} is not connected: playing on {to ?? "Windows' output"} ({(copy.Surround ? "Virtual Surround" : "Normal")})");
-            var changed = _fallbackFrom != missing || _fallbackTo != to;
-            _fallbackFrom = missing;
-            _fallbackTo = to;
-            // Sidebar really changes to that output: the Sound page then shows it with its own mode, and a mode
-            // chosen there belongs to it.
-            if (changed && other is not null) OutputReplaced?.Invoke(other, mode);
-            return copy;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("[surround] outputs could not be checked", ex);
-            return settings;
+            ApplyConnected(game, settings); // a missing output is replaced in the profile by the app (ConnectedOutput)
         }
     }
 

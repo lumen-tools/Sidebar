@@ -89,19 +89,8 @@ public sealed class App : Application
         // Windows shuts down or signs out: stop the engines cleanly (RTSS entries, audio device).
         SessionEnding += (_, _) => { Log.Info("Windows session ends"); Quit(); };
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
-        // The chosen sound output is not connected: the profile changes to another one, in that one's own mode
-        // (Normal if it never had one), as if it had been chosen on the Sound page.
-        _engines.OutputReplaced += (device, mode) => Dispatcher.BeginInvoke(() =>
-        {
-            var exe = _games?.Current?.Exe;
-            var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
-            _profiles.TrySet(exe, "surroundDevice", el(device));
-            if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
-            _profiles.TrySet(exe, "surround", el(mode == "virtual"));
-            Log.Info($"[surround] output changed to {device} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
-            ApplyCurrent();
-            PushState();
-        });
+        // The device list changed (a device came or went): the profile's output is checked and applied again.
+        _engines.DevicesChanged += () => Dispatcher.BeginInvoke(() => { if (ConnectedOutput()) ApplyCurrent(); });
 
         _games = new GameTracker();
         _games.Changed += game =>
@@ -586,8 +575,40 @@ public sealed class App : Application
         }
     }
 
+    /// <summary>
+    /// The chosen sound output is not connected: the profile changes to another one, in that one's own mode (Normal
+    /// if it never had one), as if it had been chosen on the Sound page. The only place that does this, so the panel
+    /// and the audio always agree. True if the profile changed.
+    /// </summary>
+    private bool ConnectedOutput()
+    {
+        if (!_engines.DevicesKnown) return false;
+        var exe = _games?.Current?.Exe;
+        var s = _profiles.Effective(exe);
+        var devices = _engines.HeadphoneDevices();
+        string? missing = null;
+        if (s.Surround && s.SurroundMode != "headphones")
+        {
+            if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
+        }
+        else if (s.SurroundDevice != "" && !devices.Any(d => d.Id == s.SurroundDevice)) missing = s.SurroundDevice;
+        if (missing is null) return false;
+        var other = _engines.ReplacementOutput(s.SurroundDevice);
+        if (other is null) return false; // nothing else there: stays as it is
+        var mode = _engines.SurroundModeOf(other);
+        var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
+        _profiles.TrySet(exe, "surroundDevice", el(other));
+        if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
+        _profiles.TrySet(exe, "surround", el(mode == "virtual"));
+        var name = devices.FirstOrDefault(d => d.Id == other).Name ?? other;
+        Log.Info($"[surround] output not connected ({missing}): changed to {name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+        PushState();
+        return true;
+    }
+
     private void ApplyCurrent()
     {
+        ConnectedOutput();
         var game = _games?.Current;
         _engines.Apply(game, _profiles.Effective(game?.Exe));
     }

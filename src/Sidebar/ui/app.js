@@ -176,8 +176,6 @@ function soundRows() {
       : mode === "real"
       ? [{ kind: "note", tone: "info", text: `Windows shows Hi-Fi Cable Input as its output: Sidebar plays the sound as ${s.surroundMode === "speakers51" ? "5.1" : "7.1"} through ${name || "the ASIO driver"}.` }]
       : []),
-    // The chosen output is not connected: Sidebar plays on another one meanwhile (a note, no warning).
-    ...((state.status || {}).surroundFallback ? [{ kind: "note", tone: "quiet", text: state.status.surroundFallback }] : []),
     { kind: "meter" },
     { kind: "info", label: "Windows output", sub: output.device || "\u2026" },
     ...(mode === "virtual" && (state.rooms || []).length
