@@ -516,6 +516,22 @@ public sealed class App : Application
                 if (_panel is not null) _panel.StayOpen = false;
                 PushState();
                 break;
+            case "setMany" when msg.TryGetProperty("values", out var many) && many.ValueKind == JsonValueKind.Object:
+            {
+                // Several settings at once (Sound page: output and mode together): applied in one go, so the engines
+                // switch straight from the old state to the new one, with nothing in between to hear.
+                var changed = false;
+                foreach (var p in many.EnumerateObject()) changed |= _profiles.TrySet(exe, p.Name, p.Value);
+                if (changed) ApplyCurrent();
+                PushState();
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Thread.Sleep(300); Dispatcher.BeginInvoke(() => CheckDevices());
+                    Thread.Sleep(1200); Dispatcher.BeginInvoke(() => CheckDevices());
+                    Dispatcher.BeginInvoke(PushState);
+                });
+                break;
+            }
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v)) ApplyCurrent();
                 PushState();

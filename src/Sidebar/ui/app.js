@@ -113,13 +113,17 @@ function soundRows() {
   const deviceId = () => s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
     : ((state.headphoneDevices || []).find((d) => d.name === output.device) || {}).id || state.headphonesDevice) || ((state.headphoneDevices || [])[0] || {}).id;
   const asioName = () => s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0];
-  // Switches the mode: the format first, then surround on (one switch instead of two).
-  const toMode = (v) => {
-    if (v === soundMode(s)) return;
-    switching();
-    if (v !== "normal") set("surroundMode", v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71");
-    if (!s.surround !== (v === "normal")) set("surround", v !== "normal");
+  // Several settings in one message: Sidebar switches once, straight to the new output and mode.
+  const setMany = (values) => {
+    if (!Object.keys(values).length) return;
+    Object.assign(state.settings, values);
+    send({ type: "setMany", values });
   };
+  // The settings a mode needs (nothing if it runs already).
+  const modeValues = (v) => v === soundMode(s) ? {}
+    : v === "normal" ? { surround: false }
+    : { surroundMode: v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71", surround: true };
+  const toMode = (v) => { if (v === soundMode(s)) return; switching(); setMany(modeValues(v)); };
   return [
     // Output: Windows devices for Normal and Virtual Surround, ASIO drivers for Real Surround.
     ...(mode === "real"
@@ -127,9 +131,9 @@ function soundRows() {
           ? { kind: "cycle", stack: true, id: "surroundAsio", label: "Output", value: s.surroundAsio || state.asioDriver || state.asioDrivers[0],
               options: state.asioDrivers.map((d) => [d, d]),
               set: (v) => {
-                switching(); set("surroundAsio", v);
+                switching();
                 const f = modes["asio:" + v];
-                if (f && f !== (s.surroundMode === "speakers51" ? "5.1" : "7.1")) set("surroundMode", f === "5.1" ? "speakers51" : "speakers71");
+                setMany({ surroundAsio: v, ...(f ? { surroundMode: f === "5.1" ? "speakers51" : "speakers71" } : {}) });
                 render();
               } }
           : { kind: "info", label: "Output", sub: "No ASIO driver found" }]
@@ -144,8 +148,7 @@ function soundRows() {
                 // To Normal: surround off first, so it never starts on the new device for a moment.
                 // Every output is Normal until its mode is changed on this page; then it keeps that one.
                 const next = modes[v] || "normal";
-                if (next === "normal") { toMode("normal"); set("surroundDevice", v); }
-                else { set("surroundDevice", v); toMode(next); }
+                setMany({ surroundDevice: v, ...modeValues(next) });
                 render();
               } }
           : { kind: "info", label: "Output", sub: "No playback device found besides Hi-Fi Cable" }]),
