@@ -224,8 +224,8 @@ function soundRows() {
           // The quick way to change the routing: side and rear trade places in it, whatever else it says.
           set: () => { const m = routingOf(s); setRouting([...m.slice(0, 4), m[6], m[7], m[4], m[5]]); } }]
       : []),
-    // Always there; every format has its own routing.
-    { kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") },
+    // Always there when the sound runs through Sidebar (Normal on a Windows device does not); every format has its own routing.
+    ...(s.surround ? [{ kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") }] : []),
     // As in Virtual Surround Host: volume keys, headphone correction (AutoEq), auto-reconnect.
     { heading: "Output" },
     ...outputRows(off),
@@ -293,7 +293,6 @@ function channelRows() {
   const speakers = SPEAKERS.slice(0, standard.length);
   return [
     { kind: "note", tone: "info", text: "The channel of Hi-Fi Cable (1 to " + standard.length + ") that each speaker plays. Standard is right for almost everything." },
-    ...(!s.surround ? [{ kind: "note", tone: "quiet", text: "Normal plays directly through Windows. This applies as soon as Virtual Surround, Real Surround or an ASIO output is on." }] : []),
     { kind: "info", label: "Routing for " + format, sub: ROUTING_TEXT[routingName(s)] },
     ...speakers.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
       options: [["-1", "Off"], ...speakers.map((_, n) => [String(n), String(n + 1)])],
