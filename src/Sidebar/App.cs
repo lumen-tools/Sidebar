@@ -685,7 +685,7 @@ public sealed class App : Application
 
     // A Windows device in its own mode ("normal", "virtual", "5.1", "7.1").
     private static bool IsReal(string mode) => mode is "5.1" or "7.1";
-    private static string ModeName(string mode) => mode == "virtual" ? "Virtual Surround" : IsReal(mode) ? "Real Surround " + mode : "Normal";
+    private static string ModeName(string mode) => mode == "virtual" ? "Virtual Surround" : IsReal(mode) ? "Real Surround " + mode : "Stereo";
     private void SetMode(string? exe, string mode)
     {
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);

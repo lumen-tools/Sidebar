@@ -88,6 +88,26 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private void NormalVolume(MMDevice device)
     {
         if (!_config.VolumeKeys) return;
+        SetNormalVolume(device);
+    }
+
+    /// <summary>
+    /// The mode is called Stereo, so a device that Real Surround set to 5.1 or 7.1 goes back to two channels. Only when
+    /// the mode is changed in Sidebar: a surround system set up in Windows is left alone at the start.
+    /// </summary>
+    private static void ToStereo(MMDevice device)
+    {
+        try
+        {
+            if (device.State != DeviceState.Active || device.AudioClient.MixFormat.Channels <= 2) return;
+            var format = PolicyConfig.GetDeviceFormat(device.ID) ?? (device.AudioClient.MixFormat.SampleRate, 24);
+            if (PolicyConfig.SetFormat(device.ID, 2, 0x3, format.Rate, format.Bits)) PolicyConfig.SetSpeakerLayout(device.ID, 2, 0x3, format.Rate);
+        }
+        catch (Exception ex) { Log.Error("[surround] the output could not be set to stereo", ex); }
+    }
+
+    private void SetNormalVolume(MMDevice device)
+    {
         try
         {
             var (kept, otherUse) = EnterMode(device, NormalMode);
@@ -97,7 +117,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var start = kept ?? Math.Min(own, 0.3f);
             if (Math.Abs(start - own) < 0.005f) return;
             volume.MasterVolumeLevelScalar = start;
-            Log.Info($"[volume] {device.FriendlyName} {own * 100:0}% -> {start * 100:0}% (its volume in Normal)");
+            Log.Info($"[volume] {device.FriendlyName} {own * 100:0}% -> {start * 100:0}% (its volume in Stereo)");
         }
         catch (Exception ex) { Log.Once("normal-volume", "[volume] the volume for Normal could not be set: " + ex.Message); }
     }
@@ -1390,7 +1410,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // so on/off is a direct A/B comparison.
             var target = _device != "" ? _device : HeadphonesDevice;
             if (_running is not null && target is { } phones)
-                try { using (var e = new MMDeviceEnumerator()) NormalVolume(e.GetDevice(phones)); if (SetOwnDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
+                try { using (var e = new MMDeviceEnumerator()) { var d = e.GetDevice(phones); ToStereo(d); NormalVolume(d); } if (SetOwnDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
             Status = Detail = "";
@@ -1609,8 +1629,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var cableFormat = PolicyConfig.GetDeviceFormat(_cableOutId!) ?? (inRate, 24);
         if (phones is not null)
         {
+            // Headphones play in stereo; Real Surround may have set the device to 5.1 or 7.1.
+            var wide = phones.AudioClient.MixFormat.Channels > 2;
+            if (wide) ToStereo(phones);
             var phonesFormat = PolicyConfig.GetDeviceFormat(phones.ID);
-            if (phonesFormat != cableFormat)
+            if (wide || phonesFormat != cableFormat)
             {
                 if (!PolicyConfig.SetFormat(phones.ID, 2, 0x3, cableFormat.Rate, cableFormat.Bits))
                     Status = $"{phones.FriendlyName} cannot take {Format(cableFormat)}";

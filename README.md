@@ -35,7 +35,7 @@ of its own, which it removes again when it ends (see *Lossless Scaling* below).
    click.
 4. Want settings for this game only? Turn on **Per-game profile** at the top of the panel.
 5. Surround: open **Sound**, pick the **Output** (headphones, speakers or an ASIO interface), then the **Mode**
-   (*Normal*, *Virtual Surround*, *Real Surround*). Sidebar sets up Hi-Fi Cable and the Windows output itself.
+   (*Stereo*, *Virtual Surround*, *Real Surround*). Sidebar sets up Hi-Fi Cable and the Windows output itself.
 
 Something not working? `%LocalAppData%\Sidebar\log.txt` says what each part did.
 
@@ -187,20 +187,20 @@ only the device the games play into.
 
 | Mode | On a Windows device | On an ASIO interface |
 |---|---|---|
-| **Normal** | Windows plays to the device as usual; Sidebar does nothing to the sound | Hi-Fi Cable runs as stereo (games and Windows mix down themselves) and Sidebar plays it unchanged on outputs 1 and 2: stereo speakers or headphones on the interface |
+| **Stereo** | Windows plays to the device itself; Sidebar does nothing to the sound | Hi-Fi Cable runs as stereo (games and Windows mix down themselves) and Sidebar plays it unchanged on outputs 1 and 2: stereo speakers or headphones on the interface |
 | **Virtual Surround** | 7.1 mixed down to binaural stereo for headphones, in the room you choose | the same, on outputs 1 and 2 |
-| **Real Surround** | – (needs an ASIO interface) | 5.1 or 7.1, every channel on its own output of the interface |
+| **Real Surround** | 5.1 or 7.1, every channel on its own speaker. Sidebar sets the device up for it; if Windows cannot, everything is mixed into left and right | 5.1 or 7.1, every channel on its own output of the interface |
 
-- **Every output remembers its own mode.** All outputs start in *Normal*; a mode is stored only when you change it on the
+- **Every output remembers its own mode.** All outputs start in *Stereo*; a mode is stored only when you change it on the
   Sound page. Choosing an output later brings its mode back. Output and mode are the same in every game, because they
   depend on what is connected; room and Swap Side/Rear can be set per game.
-- **Windows output:** for *Virtual Surround*, *Real Surround* and *Normal* on an ASIO interface, Sidebar makes
-  *Hi-Fi Cable Input* the Windows output and sets its speaker layout (stereo, 5.1 or 7.1). For *Normal* on a Windows
+- **Windows output:** for *Virtual Surround*, *Real Surround* and *Stereo* on an ASIO interface, Sidebar makes
+  *Hi-Fi Cable Input* the Windows output and sets its speaker layout (stereo, 5.1 or 7.1). For *Stereo* on a Windows
   device, that device becomes the Windows output. You do not need to set anything in the Windows sound settings.
   While Sidebar switches, the Sound page shows *Switching…*; if the Windows output is wrong afterwards, it shows a
   warning with a button that sets it again.
 - **Changing the output in Windows** (sound settings, Game Bar, the taskbar) is followed: Sidebar switches to that
-  device in the mode it remembers for it. Choosing Hi-Fi Cable by hand in Windows while in *Normal* is switched back,
+  device in the mode it remembers for it. Choosing Hi-Fi Cable by hand in Windows while in *Stereo* is switched back,
   because nothing would be heard.
 - **An output that is not connected** (headphones unplugged, a USB interface off) is replaced by the device Windows
   plays to, in that device's mode, without a warning. A device counts as gone after a short wait: one second
@@ -219,9 +219,10 @@ only the device the games play into.
   Input (keys, slider, volume pop-up) is copied to the headphones ten times a second. When it starts, Hi-Fi Cable takes
   the headphones' current volume, so nothing gets louder. Headphones without a volume control of their own get it as a
   gain in Sidebar.
-- **On an ASIO interface** there is no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. *Normal* and
-  *Real Surround* share one volume per interface, *Virtual Surround* (headphones on the interface) keeps its own.
-  With *Volume keys control headphones* off, the interface plays at full level.
+- **On an ASIO interface** there is no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. It starts at
+  30 % at most until you set it.
+- **Every mode has its own volume on every output,** kept as soon as you set it: *Stereo*, *Virtual Surround* and
+  *Real Surround*.
 - The interface's own volume knob works as always, on top.
 
 **Headphone correction** (Virtual Surround): AutoEq profiles, searched in the AutoEq database

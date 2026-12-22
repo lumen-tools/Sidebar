@@ -67,7 +67,7 @@ function soundOutput(s) {
   if (soundMode(s) === "real") return "asio:" + (s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0] || "");
   return s.surroundDevice || "";
 }
-const MODE_NAMES = { normal: "Normal", virtual: "Virtual Surround", real: "Real Surround" };
+const MODE_NAMES = { normal: "Stereo", virtual: "Virtual Surround", real: "Real Surround" };
 
 // The Output's name: the ASIO driver for Real Surround, else the Windows device.
 function outputName(s) {
@@ -173,7 +173,7 @@ function soundRows() {
         } }];
     })()),
     { kind: "seg", id: "soundMode", label: "Mode", value: mode, disabled: missing("hificable") && off,
-      options: [["normal", "Normal"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
+      options: [["normal", "Stereo"], ["virtual", "Virtual Surround"], ["real", "Real Surround"]],
       set: (v) => {
         if (v === mode) return;
         const out = soundOutput(s);
