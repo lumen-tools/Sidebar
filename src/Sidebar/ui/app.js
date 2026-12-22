@@ -1073,6 +1073,7 @@ function render() {
   current = focusables;
   focusIndex = Math.min(focusIndex, Math.max(0, focusables.length - 1));
   paintFocus();
+  syncPicker();
 }
 
 let current = [];
@@ -1115,6 +1116,21 @@ function openPicker(row) {
   const index = Math.max(0, row.options.findIndex(([v]) => v === row.value));
   picker = { id: row.id, label: row.label, options: row.options, index };
   paintPicker();
+}
+
+// The open list follows its row: a device plugged in now appears at once, one unplugged goes. The marked entry stays marked.
+function syncPicker() {
+  if (!picker) return;
+  const row = current.find((r) => r.id === picker.id);
+  if (!row || row.disabled || !row.options || !row.options.length) { closePicker(); return; }
+  if (JSON.stringify(row.options) === JSON.stringify(picker.options)) return;
+  const marked = (picker.options[picker.index] || [])[0];
+  const at = row.options.findIndex(([v]) => v === marked);
+  const top = document.querySelector("#picker .picker-list")?.scrollTop || 0;
+  picker = { ...picker, options: row.options, index: at >= 0 ? at : Math.min(picker.index, row.options.length - 1) };
+  paintPicker();
+  const list = document.querySelector("#picker .picker-list");
+  if (list) { list.scrollTop = top; list.children[picker.index]?.scrollIntoView({ block: "nearest" }); }
 }
 
 function closePicker() {
