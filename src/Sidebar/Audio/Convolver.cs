@@ -233,21 +233,48 @@ internal sealed class LowPass
     }
 }
 
-/// <summary>Keeps the output below the ceiling: instant attack, smooth release. No look-ahead, so no extra latency.</summary>
-internal sealed class Limiter(double sampleRate, float ceiling = 0.89f, double releaseSeconds = 0.1)
+/// <summary>
+/// Keeps the output below the ceiling without a crackle: it looks 2 ms ahead, goes down gradually, stays down for 25 ms
+/// (longer than half a wave of a bass note) and comes back slowly. The old way, down within a single sample at every
+/// peak, put audible edges into a hard kick.
+/// </summary>
+internal sealed class Limiter
 {
-    private readonly float _release = (float)Math.Exp(-1.0 / (releaseSeconds * sampleRate));
+    private readonly float _ceiling, _release;
+    private readonly int _ahead, _holdFor;
+    private readonly float[] _left, _right, _gains;
+    private double _sum;
     private float _gain = 1f;
+    private int _hold, _pos;
+
+    public Limiter(double sampleRate, float ceiling = 0.89f)
+    {
+        _ceiling = ceiling;
+        _ahead = Math.Max(1, (int)(0.002 * sampleRate));
+        _holdFor = Math.Max(_ahead, (int)(0.025 * sampleRate));
+        _release = (float)Math.Exp(-1.0 / (0.15 * sampleRate));
+        _left = new float[_ahead];
+        _right = new float[_ahead];
+        _gains = new float[_ahead];
+        Array.Fill(_gains, 1f);
+        _sum = _ahead;
+    }
 
     public void Process(float[] left, float[] right, int count)
     {
         for (var i = 0; i < count; i++)
         {
             var peak = Math.Max(Math.Abs(left[i]), Math.Abs(right[i]));
-            var target = peak > ceiling ? ceiling / peak : 1f;
-            _gain = target < _gain ? target : target + (_gain - target) * _release;
-            left[i] *= _gain;
-            right[i] *= _gain;
+            var need = peak > _ceiling ? _ceiling / peak : 1f;
+            if (need <= _gain) { _gain = need; _hold = _holdFor; }
+            else if (_hold > 0) _hold--;
+            else _gain = need + (_gain - need) * _release;
+            _sum += (double)_gain - _gains[_pos];
+            _gains[_pos] = _gain; _left[_pos] = left[i]; _right[_pos] = right[i];
+            _pos = _pos + 1 < _ahead ? _pos + 1 : 0; // now the oldest one
+            var g = (float)(_sum / _ahead);
+            left[i] = _left[_pos] * g;
+            right[i] = _right[_pos] * g;
         }
     }
 }

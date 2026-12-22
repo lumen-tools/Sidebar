@@ -274,7 +274,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly float[] _peaks = new float[8];
     private int _meterChannels;
 
-    // Virtual Surround's gain, before the limiter: a loud room is turned down with it when a hard kick crackles. It
+    // Virtual Surround's gain, before the limiter, for very loud rooms. It
     // changes while the sound plays on.
     private volatile float _roomGain = 1f;
 

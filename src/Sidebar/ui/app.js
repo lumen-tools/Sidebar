@@ -217,7 +217,7 @@ function soundRows() {
       ? [{ kind: "cycle", id: "surroundRoom", label: "Room", value: s.surroundRoom, options: state.rooms.map((r) => [r.id, r.name]) }]
       : []),
     ...(mode === "virtual"
-      ? [{ kind: "slider", id: "surroundGain", label: "Gain", sub: "Turn it down if a loud room crackles", min: -18, max: 0, step: 1,
+      ? [{ kind: "slider", id: "surroundGain", label: "Gain", sub: "For very loud presets", min: -18, max: 0, step: 1,
           value: parseInt(s.surroundGain || "0", 10), toValue: String, format: (n) => n + " dB" }]
       : []),
     ...(mode === "real"
