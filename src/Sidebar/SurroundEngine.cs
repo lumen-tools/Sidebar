@@ -73,6 +73,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private string? _lastStartError;
     // The Output chosen on the Sound page (empty: Sidebar picks, as before).
     private string _device = "", _asio = "";
+    /// <summary>The profile's surroundAsio when Real Surround plays on the Windows device in surroundDevice.</summary>
+    public const string NoAsio = "none";
+    public static bool RealOnWindows(PanelSettings s) => s.Surround && s.SurroundMode.StartsWith("speakers")
+        && s.SurroundAsio == NoAsio && s.SurroundDevice != "" && !IsAsio(s.SurroundDevice);
     private string? _normalApplied;      // Normal: the device last made the Windows output
     private string? _waitingFor;         // the chosen output is not connected: its name (surround waits for it)
     private long _switchMark;            // when Sidebar last changed the Windows output itself (or is about to)
@@ -622,7 +626,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         // Gone only when two checks in a row (3 s apart) find it gone: Windows reports a device as not active for a
         // moment while its format is changed.
-        var id = seen && last is not null ? (last.Surround && last.SurroundMode.StartsWith("speakers") ? last.SurroundAsio : last.SurroundDevice) : null;
+        var id = seen && last is not null ? (last.Surround && last.SurroundMode.StartsWith("speakers") && !RealOnWindows(last) ? last.SurroundAsio : last.SurroundDevice) : null;
         var gone = id is not null && id == _goneCandidate;
         _goneCandidate = id;
         _goneDevice = gone ? id : null;
@@ -1290,7 +1294,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>The chosen output was there but is not any more (unplugged while in use).</summary>
     private bool ChosenOutputGone(PanelSettings s)
     {
-        if (s.Surround && s.SurroundMode.StartsWith("speakers")) return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
+        if (s.Surround && s.SurroundMode.StartsWith("speakers") && !RealOnWindows(s)) return s.SurroundAsio != "" && !AsioDrivers().Contains(s.SurroundAsio);
         if (IsAsio(s.SurroundDevice)) return !AsioDrivers().Contains(AsioName(s.SurroundDevice));
         if (s.SurroundDevice == "") return false;
         try { using var e = new MMDeviceEnumerator(); return IsGone(e, s.SurroundDevice); }
@@ -1356,7 +1360,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // The chosen output is not connected: Windows keeps playing as usual (not to Hi-Fi Cable, where nothing
             // would be heard) and surround starts as soon as it is there (the watchdog looks every 3 s).
             // The output: an ASIO driver (Real Surround, or Normal / Virtual Surround through ASIO) or a Windows device.
-            var asioOut = want.StartsWith("speakers") ? (_asio != "" ? _asio : AsioDriver ?? "") : IsAsio(_device) ? AsioName(_device) : null;
+            var asioOut = want.StartsWith("speakers") && SpeakersOnWindows ? null : want.StartsWith("speakers") ? (_asio != "" ? _asio : AsioDriver ?? "") : IsAsio(_device) ? AsioName(_device) : null;
             if (asioOut is null) ClearAsioGone();
             else if (asioOut != "" && AsioDrivers().Contains(asioOut) && !OpenAsio(asioOut))
             {
@@ -1430,6 +1434,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             Status = "";
             if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], map);
             else if (plain == "passthrough") StartPassthrough(cableOut, map);
+            else if (SpeakersOnWindows) StartWindowsSpeakers(enumerator, cableOut, channels, map);
             else StartSpeakers(cableOut, channels, straight, map);
 
             _running = want;
@@ -1717,6 +1722,108 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         Detail = driver;
     }
 
+    private bool SpeakersOnWindows => _asio == NoAsio && _device != "" && !IsAsio(_device);
+
+    /// <summary>
+    /// 5.1 or 7.1 on a Windows device (no ASIO). The device is set up for the format if it can do it. One with fewer
+    /// channels gets everything mixed into left and right, so nothing is missing.
+    /// </summary>
+    private void StartWindowsSpeakers(MMDeviceEnumerator enumerator, MMDevice cable, int channels, int[] routing)
+    {
+        CloseDesktop();
+        var device = enumerator.GetDevice(_device);
+        var name = device.FriendlyName;
+        _playsTo = name;
+        var capture = new LoopbackSource(cable);
+        var inRate = capture.SampleRate;
+        var inChannels = capture.Channels;
+
+        var cableFormat = PolicyConfig.GetDeviceFormat(_cableOutId!) ?? (inRate, 24);
+        if (device.AudioClient.MixFormat.Channels != channels || PolicyConfig.GetDeviceFormat(device.ID) != cableFormat)
+        {
+            // The format first: a device that refuses it keeps its speaker setup.
+            if (PolicyConfig.SetFormat(device.ID, channels, MaskFor(channels), cableFormat.Rate, cableFormat.Bits)
+                || (cableFormat.Bits != 16 && PolicyConfig.SetFormat(device.ID, channels, MaskFor(channels), cableFormat.Rate, 16)))
+                PolicyConfig.SetSpeakerLayout(device.ID, channels, MaskFor(channels), cableFormat.Rate);
+            device = enumerator.GetDevice(device.ID); // reopen: the shared format changed
+        }
+        var mix = device.AudioClient.MixFormat;
+        var outRate = mix.SampleRate;
+        var outChannels = mix.Channels;
+        var mixed = outChannels < channels;
+        if (outRate != inRate) Log.Error($"[surround] {name} runs at {outRate} Hz, the cable at {inRate} Hz: resampling");
+
+        var outLatencyMs = Math.Max(10, 2 * BufferMs(outRate));
+        var buffer = new DriftBuffer(outChannels, inRate, outRate, inRate / 100, outRate * outLatencyMs / 1000);
+        // Routing and outputs in the order L R C LFE, side pair, rear pair. Windows wants the rear pair first in 7.1.
+        int[] target = outChannels >= 8 ? [0, 1, 2, 3, 6, 7, 4, 5] : [0, 1, 2, 3, 4, 5, 6, 7];
+        var sources = routing;
+        var limiter = new Limiter(inRate);
+        float[] left = [], right = [];
+        const float M3 = 0.7071f;
+        float[] toLeft = [1f, 0f, M3, 0.5f, M3, 0f, M3, 0f], toRight = [0f, 1f, M3, 0.5f, 0f, M3, 0f, M3];
+
+        capture.Data += (samples, frames) =>
+        {
+            NotePeaks(samples, frames, inChannels);
+            var source = Volatile.Read(ref sources);
+            var block = new float[frames * outChannels];
+            if (mixed && left.Length < frames) { left = new float[frames]; right = new float[frames]; }
+            for (var f = 0; f < frames; f++)
+            {
+                if (mixed) left[f] = right[f] = 0f;
+                for (var s = 0; s < source.Length; s++)
+                {
+                    if (source[s] < 0 || source[s] >= inChannels) continue;
+                    var v = samples[f * inChannels + source[s]];
+                    if (mixed) { left[f] += v * toLeft[s]; right[f] += v * toRight[s]; }
+                    else block[f * outChannels + target[s]] = v;
+                }
+            }
+            if (mixed)
+            {
+                limiter.Process(left, right, frames);
+                for (var f = 0; f < frames; f++)
+                {
+                    block[f * outChannels] = left[f];
+                    if (outChannels > 1) block[f * outChannels + 1] = right[f];
+                }
+            }
+            buffer.Write(block, frames);
+        };
+
+        VolumeFollower? volume = null;
+        WasapiOut? output = null;
+        try
+        {
+            output = new WasapiOut(device, AudioClientShareMode.Shared, true, outLatencyMs);
+            // The device's own format: plain float says nothing about the speakers of more than two channels.
+            output.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f, proAudio: true, format: mix));
+            output.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("speakers", e.Exception); };
+            capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
+            StartMeter(inChannels);
+            capture.Start();
+            output.Play();
+            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, device.ID) : null;
+        }
+        catch
+        {
+            StartMeter(0);
+            try { volume?.Dispose(); } catch { }
+            try { capture.Dispose(); } catch { }
+            try { output?.Dispose(); } catch { }
+            throw;
+        }
+        _volume = volume;
+        _reroute = m => Volatile.Write(ref sources, m);
+        _capture = capture;
+        _output = output;
+        _buffer = buffer;
+        Detail = name;
+        if (mixed) Status = $"Windows cannot set {name} to {LayoutName(channels)}: it only has {outChannels} channel{(outChannels == 1 ? "" : "s")}. Everything is mixed into left and right.";
+        Log.Info($"[surround] speakers: {name}, {outChannels} channels{(mixed ? " (mixed down)" : "")}");
+    }
+
     private void StartSpeakers(MMDevice cable, int channels, bool straight, int[] routing)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
@@ -1805,12 +1912,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     /// <summary>Plays what the drift buffer holds, as 32-bit float at the output's rate.</summary>
-    private sealed class BufferProvider(DriftBuffer buffer, int rate, Func<float>? gain = null, bool proAudio = false) : IWaveProvider
+    private sealed class BufferProvider(DriftBuffer buffer, int rate, Func<float>? gain = null, bool proAudio = false, WaveFormat? format = null) : IWaveProvider
     {
         // WASAPI output: its playback thread (NAudio's) gets the "Pro Audio" priority on its first read. Not for ASIO:
         // the driver's own thread is the driver's business.
         [ThreadStatic] private static bool _registered;
-        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
+        public WaveFormat WaveFormat { get; } = format ?? WaveFormat.CreateIeeeFloatWaveFormat(rate, buffer.Channels);
         private float[] _scratch = [];
         private float _gain = 1f;
         private bool _first = true;

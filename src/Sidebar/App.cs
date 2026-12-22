@@ -608,7 +608,7 @@ public sealed class App : Application
         string? missing = null;
         // An ASIO driver as the output (in any mode): missing if it is not installed, or if the engine could not open
         // it (it stays installed while its interface is unplugged).
-        var speakers = s.Surround && s.SurroundMode.StartsWith("speakers");
+        var speakers = s.Surround && s.SurroundMode.StartsWith("speakers") && !SurroundEngine.RealOnWindows(s);
         var asio = speakers ? (s.SurroundAsio != "" ? s.SurroundAsio : _engines.AsioDriver ?? "")
             : s.SurroundDevice.StartsWith("asio:") ? s.SurroundDevice["asio:".Length..] : null;
         var asioGone = asio is not null && _engines.AsioGone(asio);
@@ -656,10 +656,9 @@ public sealed class App : Application
         var mode = _engines.SurroundModeOf(other);
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
         _profiles.TrySet(exe, "surroundDevice", el(other));
-        if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
-        _profiles.TrySet(exe, "surround", el(mode == "virtual"));
+        SetMode(exe, mode);
         var name = devices.FirstOrDefault(d => d.Id == other).Name ?? other;
-        Log.Info($"[surround] output not connected ({missing}): changed to {name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+        Log.Info($"[surround] output not connected ({missing}): changed to {name} ({ModeName(mode)})");
         PushState();
         return true;
     }
@@ -683,6 +682,21 @@ public sealed class App : Application
         _lastOutputProblem = "switching";
         _panel?.Send(new { type = "outputCheck", device = "", problem = (string?)null, fix = (string?)null, switching = true });
     });
+
+    // A Windows device in its own mode ("normal", "virtual", "5.1", "7.1").
+    private static bool IsReal(string mode) => mode is "5.1" or "7.1";
+    private static string ModeName(string mode) => mode == "virtual" ? "Virtual Surround" : IsReal(mode) ? "Real Surround " + mode : "Normal";
+    private void SetMode(string? exe, string mode)
+    {
+        var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
+        if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
+        if (IsReal(mode))
+        {
+            _profiles.TrySet(exe, "surroundMode", el(mode == "5.1" ? "speakers51" : "speakers71"));
+            _profiles.TrySet(exe, "surroundAsio", el(SurroundEngine.NoAsio));
+        }
+        _profiles.TrySet(exe, "surround", el(mode == "virtual" || IsReal(mode)));
+    }
 
     private void WindowsOutputChanged(string id, bool cable, string name)
     {
@@ -722,11 +736,10 @@ public sealed class App : Application
         _engines.ExpectSoundSwitch(); // "Switching ..." on the Sound page
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
         _profiles.TrySet(exe, "surroundDevice", el(id));
-        if (mode == "virtual") _profiles.TrySet(exe, "surroundMode", el("headphones"));
-        _profiles.TrySet(exe, "surround", el(mode == "virtual"));
-        Log.Info($"[surround] follow: output is now {device.Name} ({(mode == "virtual" ? "Virtual Surround" : "Normal")})");
+        SetMode(exe, mode);
+        Log.Info($"[surround] follow: output is now {device.Name} ({ModeName(mode)})");
         // Already Virtual Surround on this device (Windows was set to it directly): Windows back to Hi-Fi Cable.
-        if (id == s.SurroundDevice && mode == "virtual" && current == "virtual") _engines.FixOutput();
+        if (id == s.SurroundDevice && ((mode == "virtual" && current == "virtual") || (IsReal(mode) && SurroundEngine.RealOnWindows(s)))) _engines.FixOutput();
         else ApplyCurrent();
         PushState();
         CheckDevices();

@@ -55,12 +55,15 @@ function openPage(p) {
 }
 
 // The Sound page's mode: Normal (Windows plays as usual; through an ASIO output: "passthrough"), Virtual Surround
-// (binaural), Real Surround (every channel to an ASIO interface).
+// (binaural), Real Surround (every channel to its own speaker: an ASIO interface, or a Windows device, then
+// surroundAsio is "none").
 function soundMode(s) {
   return !s.surround || s.surroundMode === "passthrough" ? "normal" : s.surroundMode === "headphones" ? "virtual" : "real";
 }
+function realOnWindows(s) { return s.surroundAsio === "none" && !!s.surroundDevice && !s.surroundDevice.startsWith("asio:"); }
 // The output in use: an ASIO driver ("asio:Name") or a Windows device id.
 function soundOutput(s) {
+  if (soundMode(s) === "real" && realOnWindows(s)) return s.surroundDevice;
   if (soundMode(s) === "real") return "asio:" + (s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0] || "");
   return s.surroundDevice || "";
 }
@@ -120,7 +123,7 @@ function soundRows() {
   const remember = (output, m) => { if (!output || modes[output] === m) return; modes[output] = m; send({ type: "outputMode", output, mode: m }); };
   const deviceId = () => s.surroundDevice || (mode === "virtual" ? state.headphonesDevice
     : ((state.headphoneDevices || []).find((d) => d.name === output.device) || {}).id || state.headphonesDevice) || ((state.headphoneDevices || [])[0] || {}).id;
-  const asioName = () => s.surroundAsio || state.asioDriver || (state.asioDrivers || [])[0];
+  const asioName = () => (s.surroundAsio !== "none" && s.surroundAsio) || state.asioDriver || (state.asioDrivers || [])[0];
   // Several settings in one message: Sidebar switches once, straight to the new output and mode.
   const setMany = (values) => {
     if (!Object.keys(values).length) return;
@@ -132,6 +135,10 @@ function soundRows() {
     : v === "normal" ? { surround: false }
     : { surroundMode: v === "virtual" ? "headphones" : s.surroundLayout === "5.1" ? "speakers51" : "speakers71", surround: true };
   const toMode = (v) => { if (v === soundMode(s)) return; switching(); setMany(modeValues(v)); };
+  // The settings for a Windows device in a mode.
+  const windowsModeValues = (m) => m === "normal" ? { surround: false }
+    : m === "virtual" ? { surround: true, surroundMode: "headphones" }
+    : { surround: true, surroundAsio: "none", surroundMode: m === "5.1" ? "speakers51" : "speakers71" };
   // The settings for an ASIO output in a mode ("normal", "virtual", "5.1", "7.1").
   const asioModeValues = (m) => m === "normal" ? { surround: true, surroundMode: "passthrough" }
     : m === "virtual" ? { surround: true, surroundMode: "headphones" }
@@ -160,7 +167,7 @@ function soundRows() {
           {
             // A Windows device: its own mode (Normal if it never had one).
             const next = modes[v] || "normal";
-            setMany({ surroundDevice: v, ...(next === "normal" ? { surround: false } : { surroundMode: "headphones", surround: true }) });
+            setMany({ surroundDevice: v, ...windowsModeValues(next) });
           }
           render();
         } }];
@@ -179,10 +186,12 @@ function soundRows() {
         }
         else
         {
-          // A Windows device: Normal and Virtual Surround on it; Real Surround needs an ASIO interface.
-          if (v === "real") remember("asio:" + asioName(), s.surroundLayout === "5.1" ? "5.1" : "7.1");
-          else remember(deviceId(), v);
-          toMode(v);
+          // A Windows device stays the output, in every mode.
+          const id = deviceId();
+          const next = v === "real" ? (s.surroundLayout === "5.1" ? "5.1" : "7.1") : v;
+          remember(id, next);
+          if (v !== "real") toMode(v);
+          else { switching(); setMany({ surroundDevice: id, ...windowsModeValues(next) }); }
         }
         render();
       } },
@@ -213,7 +222,7 @@ function soundRows() {
           set: (v) => {
             if (v === s.surroundMode) return;
             switching(); set("surroundMode", v);
-            remember("asio:" + asioName(), v === "speakers51" ? "5.1" : "7.1");
+            remember(soundOutput(s), v === "speakers51" ? "5.1" : "7.1");
             render();
           } }]
       : []),
@@ -316,6 +325,9 @@ function outputRows(off) {
       eqSlotRow(o, off),
       { kind: "action", id: "eqChoose", label: "Choose headphone correction \u203a", disabled: off,
         sub: "For the slot chosen above", run: () => openPage("autoeq") },
+    ] : soundMode(s) === "real" && realOnWindows(s) ? [
+      { kind: "switch", id: "volumeKeys", label: "Volume keys control the speakers", disabled: off, value: o.volumeKeys !== false,
+        sub: "The volume of Hi-Fi Cable goes to the speakers", set: (v) => opt("volumeKeys", v) },
     ] : []),
     { kind: "switch", id: "autoReconnect", label: "Auto-reconnect", disabled: off, value: o.autoReconnect !== false,
       sub: "Opens the devices again when one stops or comes back", set: (v) => opt("autoReconnect", v) },
