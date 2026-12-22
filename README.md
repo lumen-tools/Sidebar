@@ -253,6 +253,8 @@ opened again after a moment; one that is missing is opened when it comes back.
   would take the same sound from Hi-Fi Cable and play it a second time. Live Meter only measures and may keep running.
 - **The ASIO interface must be free.** Another program holding the ASIO driver (a DAW, the ASIO Bridge) blocks it; the
   interface then counts as not connected.
+- **Channels (7.1):** *Channels* on the Sound page sets which channel of Hi-Fi Cable each speaker plays, on headphones and
+  speakers. *Swap Side/Rear* changes the same routing: side and rear trade places in it.
 - **Same sample rate for Real Surround:** the ASIO interface runs at Hi-Fi Cable's rate. If it refuses that rate, the
   Sound page says so; set both to the same rate (e.g. 48 kHz).
 

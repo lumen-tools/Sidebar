@@ -50,6 +50,9 @@ public sealed class PanelSettings
     public string ScaleFit { get; set; } = "fit";       // auto mode: fit (aspect ratio), stretch (fullscreen)
     public bool Ls1Performance { get; set; }
     public bool SwapSideRear { get; set; }              // surround: side and rear channels trade places (7.1)
+    // surround: custom channel routing (7.1), as in Virtual Surround Host: the cable channel (0-7, -1 = none) of L, R, C,
+    // LFE, side L, side R, rear L, rear R. Empty: standard (0,1,2,3,6,7,4,5) or, with SwapSideRear, swapped (0 to 7).
+    public string SurroundMap { get; set; } = "";
     public bool FgPerformance { get; set; }             // LSFG performance mode (lighter on the GPU)
     public bool Surround { get; set; }
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71, passthrough (Normal through ASIO)
@@ -182,6 +185,8 @@ public sealed class PanelSettings
                 Ls1Performance = value.GetBoolean(); return true;
             case "swapSideRear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 SwapSideRear = value.GetBoolean(); return true;
+            case "surroundMap" when value.ValueKind == JsonValueKind.String && (value.GetString() == "" || SurroundEngine.ParseMap(value.GetString()) is not null):
+                SurroundMap = value.GetString()!; return true;
             case "fgPerformance" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FgPerformance = value.GetBoolean(); return true;
             case "flowScale" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 25, 100):

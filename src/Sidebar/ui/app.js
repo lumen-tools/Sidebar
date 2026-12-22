@@ -11,7 +11,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -27,7 +27,7 @@ let focusIndex = 0;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
-const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "settings", "setup"];
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels", "settings", "setup"];
 let shaderStates = [];        // save states (Documents\Sidebar\Save States)
 let statesFolder = "";
 let stateName = "";           // the name typed for a new save state
@@ -219,8 +219,11 @@ function soundRows() {
       : []),
     // 5.1 has one pair of surround channels: nothing to swap.
     ...(mode === "virtual" || (mode === "real" && s.surroundMode === "speakers71")
-      ? [{ kind: "switch", id: "swapSideRear", label: "Swap Side/Rear", value: s.swapSideRear,
-          sub: s.swapSideRear ? "Side/Rear swapped \u00b7 for games that mix up the surround pairs" : "Standard channel routing" }]
+      ? [{ kind: "switch", id: "swapSideRear", label: "Swap Side/Rear", value: routingOf(s).slice(4).join() === "4,5,6,7",
+          sub: "For games that mix up the surround pairs",
+          // The quick way to change the routing: side and rear trade places in it, whatever else it says.
+          set: () => { const m = routingOf(s); setRouting([...m.slice(0, 4), m[6], m[7], m[4], m[5]]); } },
+         { kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") }]
       : []),
     // As in Virtual Surround Host: volume keys, headphone correction (AutoEq), auto-reconnect.
     { heading: "Output" },
@@ -238,6 +241,41 @@ function soundRows() {
               run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
           : [])]
       : []),
+  ];
+}
+
+// ---------- channel routing (7.1), as in Virtual Surround Host ----------
+// For L, R, C, LFE, side L/R, rear L/R: the channel of Hi-Fi Cable (Windows' order: L R C LFE, rear pair, side pair).
+// One routing: standard and swapped are the swap switch, everything else is custom.
+const STANDARD_MAP = [0, 1, 2, 3, 6, 7, 4, 5], SWAPPED_MAP = [0, 1, 2, 3, 4, 5, 6, 7];
+const SPEAKERS = ["Left", "Right", "Center", "Subwoofer (LFE)", "Side left", "Side right", "Rear left", "Rear right"];
+const CABLE_CHANNELS = ["Left", "Right", "Center", "LFE", "Rear left", "Rear right", "Side left", "Side right"];
+const ROUTING_TEXT = { standard: "Standard channel routing", swapped: "Side/Rear swapped", custom: "Custom channel routing" };
+
+function routingOf(s) {
+  const m = (s.surroundMap || "").split(",").map(Number);
+  return m.length === 8 ? m : s.swapSideRear ? SWAPPED_MAP : STANDARD_MAP;
+}
+function routingName(s) { return s.surroundMap ? "custom" : s.swapSideRear ? "swapped" : "standard"; }
+function setRouting(map) {
+  const text = map.join(",");
+  const swapped = text === SWAPPED_MAP.join(",");
+  const values = { surroundMap: swapped || text === STANDARD_MAP.join(",") ? "" : text, swapSideRear: swapped };
+  Object.assign(state.settings, values);
+  switchingUntil = Date.now() + 3000; setTimeout(render, 3100);
+  send({ type: "setMany", values });
+  render();
+}
+function channelRows() {
+  const s = state.settings;
+  const map = routingOf(s);
+  return [
+    { kind: "note", tone: "info", text: "Which channel of Hi-Fi Cable each speaker plays (7.1). Standard is right for almost everything." },
+    { kind: "info", label: "Routing", sub: ROUTING_TEXT[routingName(s)] },
+    ...SPEAKERS.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
+      options: [...CABLE_CHANNELS.map((c, n) => [String(n), c]), ["-1", "None"]],
+      set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
+    { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(STANDARD_MAP) },
   ];
 }
 
@@ -518,6 +556,7 @@ function rowsFor(p) {
     case "overlayHidden": return overlayHiddenRows();
     case "sound": return [...soundRows(), ...resetRows("sound", "Sound")];
     case "autoeq": return autoEqRows();
+    case "channels": return channelRows();
     case "setup": return setupRows();
     default: return settingsRows();
   }
@@ -1171,7 +1210,7 @@ function nav(key) {
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
       else if (page === "setup" && state.showSetup) send({ type: "close" }); // first setup: B closes the panel, the page comes again until "Done"
       else if (page === "setup") openPage("home");
-      else if (page === "autoeq") openPage("sound");
+      else if (page === "autoeq" || page === "channels") openPage("sound");
       else if (page === "overlayHidden") openPage("overlay");
       else if (page !== "home") openPage("home");
       else send({ type: "close" });
@@ -1321,9 +1360,9 @@ function paintMeter(box) {
   const fromSurround = meter.source === "surround";
   line.textContent = !meter.names.length ? "Waiting for audio\u2026"
     : !fromSurround ? "Measured at the Windows output"
-    : meter.names.length >= 8 ? (s.swapSideRear ? "Side/Rear swapped" : "Standard channel routing")
+    : meter.names.length >= 8 ? ROUTING_TEXT[routingName(s)]
     : meter.names.length === 6 ? "5.1" : "";
-  line.classList.toggle("swapped", fromSurround && meter.names.length >= 8 && !!s.swapSideRear);
+  line.classList.toggle("swapped", fromSurround && meter.names.length >= 8 && routingName(s) !== "standard");
 }
 
 function updateMeter(msg) {

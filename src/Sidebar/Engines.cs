@@ -147,7 +147,7 @@ public sealed class EngineHost : IDisposable
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         // The sound settings changed: Sidebar is about to change the Windows output itself (no warning meanwhile).
-        var sound = $"{settings.Surround}|{settings.SurroundMode}|{settings.SurroundDevice}|{settings.SurroundAsio}|{settings.SurroundRoom}|{settings.SwapSideRear}";
+        var sound = $"{settings.Surround}|{settings.SurroundMode}|{settings.SurroundDevice}|{settings.SurroundAsio}|{settings.SurroundRoom}|{settings.SwapSideRear}|{settings.SurroundMap}";
         if (sound != _lastSound) { _lastSound = sound; _surround.ExpectSwitch(); }
         var copy = settings.Clone();
         lock (_gate) { _pending = (game, copy); _soundPending = (game, copy); }

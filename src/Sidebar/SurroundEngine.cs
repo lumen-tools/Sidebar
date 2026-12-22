@@ -1050,7 +1050,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 _cableName = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(IsCable)?.FriendlyName;
             }
             // "name=Sidebar": Live Meter (1.1.6 or newer) then says "Sidebar: ..." instead of "VSH: ...".
-            var text = $"routing={(running.EndsWith("|swap") ? "swapped" : "standard")}\ndevice={_cableName ?? "Hi-Fi Cable Input"}\nname=Sidebar\n";
+            var text = $"routing={(running.Contains("|map:") ? "custom" : running.EndsWith("|swap") ? "swapped" : "standard")}\ndevice={_cableName ?? "Hi-Fi Cable Input"}\nname=Sidebar\n";
             Directory.CreateDirectory(Path.GetDirectoryName(VshStatusFile)!);
             if (File.Exists(VshStatusFile) && File.ReadAllText(VshStatusFile) == text) File.SetLastWriteTime(VshStatusFile, DateTime.Now);
             else File.WriteAllText(VshStatusFile, text);
@@ -1083,6 +1083,21 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
+    /// <summary>A custom channel routing ("0,1,2,3,6,7,4,5"): eight cable channels or -1; null if it is not one.</summary>
+    public static int[]? ParseMap(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length > 40) return null;
+        var parts = text.Split(',');
+        var map = new int[8];
+        if (parts.Length != 8) return null;
+        for (var i = 0; i < 8; i++)
+            if (!int.TryParse(parts[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out map[i]) || map[i] is < -1 or > 7) return null;
+        return map;
+    }
+
+    // The routing of 7.1: the cable channel of L, R, C, LFE, side L, side R, rear L, rear R.
+    private static readonly int[] StandardMap = [0, 1, 2, 3, 6, 7, 4, 5], SwappedMap = [0, 1, 2, 3, 4, 5, 6, 7];
+
     private void ApplyConnected(GameInfo? game, PanelSettings settings)
     {
         _statusTimer ??= new System.Threading.Timer(_ => PublishStatus(), null, 0, 2000);
@@ -1092,7 +1107,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             : settings.SurroundMode == "speakers71" ? "speakers71|" + settings.SpeakerOrder
             : settings.SurroundMode;
         // Side/Rear swap (7.1 only: 5.1 has one pair of surround channels).
-        if (want is not null && settings.SwapSideRear && settings.SurroundMode is "headphones" or "speakers71") want += "|swap";
+        // A custom routing takes the place of the swap.
+        if (want is not null && settings.SurroundMode is "headphones" or "speakers71")
+            want += ParseMap(settings.SurroundMap) is { } map ? "|map:" + string.Join(",", map) : settings.SwapSideRear ? "|swap" : "";
         var device = settings.SurroundDevice ?? "";
         var asio = settings.SurroundAsio ?? "";
         var outputChanged = device != _device || asio != _asio;
@@ -1327,6 +1344,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var channels = ChannelsFor(want);
             var swap = want.EndsWith("|swap");
             var plain = swap ? want[..^"|swap".Length] : want;
+            var map = swap ? SwappedMap : StandardMap;
+            if (plain.LastIndexOf("|map:", StringComparison.Ordinal) is var at and > 0 && ParseMap(plain[(at + 5)..]) is { } custom)
+            {
+                map = custom;
+                plain = plain[..at];
+            }
             var straight = plain.EndsWith("|straight");
             var mix = cableOut.AudioClient.MixFormat;
             var notice = "";
@@ -1358,9 +1381,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             SaveConfig();
 
             Status = "";
-            if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], swap);
+            if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], map);
             else if (plain == "passthrough") StartPassthrough(cableOut);
-            else StartSpeakers(cableOut, channels, straight, swap);
+            else StartSpeakers(cableOut, channels, straight, map);
 
             _running = want;
             _lastStartError = null;
@@ -1443,7 +1466,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         return any is null ? "VB-Audio HiFi-Cable not found" : $"{which} is turned off in the Windows sound settings";
     }
 
-    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cable, string room, bool swap)
+    private void StartHeadphones(MMDeviceEnumerator enumerator, MMDevice cable, string room, int[] map)
     {
         CloseDesktop();
         // Headphones on an ASIO interface: the binaural mix goes to its outputs 1 and 2.
@@ -1502,9 +1525,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var B = convolver.Block;
 
         // Windows channel order of the cable: FL FR FC LFE BL BR SL SR (6 channels: FL FR FC LFE SL SR).
-        // Virtual speakers: FL FR FC BL BR SL SR. With the Side/Rear swap, the rear speakers play the side channels and back.
-        int[] speakerChannel = inChannels < 8 ? [0, 1, 2, -1, -1, 4, 5] : swap ? [0, 1, 2, 6, 7, 4, 5] : [0, 1, 2, 4, 5, 6, 7];
-        var lfeChannel = inChannels >= 4 ? 3 : -1;
+        // Virtual speakers: FL FR FC BL BR SL SR, each with the channel the routing gives it.
+        int[] speakerChannel = inChannels < 8 ? [0, 1, 2, -1, -1, 4, 5] : [map[0], map[1], map[2], map[6], map[7], map[4], map[5]];
+        var lfeChannel = inChannels >= 8 ? map[3] : inChannels >= 4 ? 3 : -1;
         var blocks = new float[7][];
         for (var s = 0; s < 7; s++) blocks[s] = new float[B];
         var lfeBlock = new float[B];
@@ -1639,7 +1662,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         Detail = driver;
     }
 
-    private void StartSpeakers(MMDevice cable, int channels, bool straight, bool swap)
+    private void StartSpeakers(MMDevice cable, int channels, bool straight, int[] routing)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var drivers = AsioOut.GetDriverNames();
@@ -1662,9 +1685,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
         var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
-        // Side/Rear swap: cable channels 5/6 (rear) and 7/8 (side) trade places before the channel order is applied.
+        // The routing is applied before the channel order (in the cable's order: L R C LFE, rear pair, side pair).
         var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
-        if (swap && inChannels >= 8) (source[4], source[5], source[6], source[7]) = (6, 7, 4, 5);
+        if (inChannels >= 8) source = [routing[0], routing[1], routing[2], routing[3], routing[6], routing[7], routing[4], routing[5]];
 
         capture.Data += (samples, frames) =>
         {
@@ -1674,7 +1697,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 Array.Clear(frame);
                 for (var c = 0; c < Math.Min(inChannels, map.Length); c++)
-                    if (map[c] < outChannels) frame[map[c]] = samples[f * inChannels + source[c]];
+                    if (map[c] < outChannels && source[c] >= 0) frame[map[c]] = samples[f * inChannels + source[c]];
                 Array.Copy(frame, 0, block, f * outChannels, outChannels);
             }
             buffer.Write(block, frames);

@@ -561,7 +561,7 @@ public sealed class App : Application
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v))
                 {
-                    if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom" or "swapSideRear")
+                    if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom" or "swapSideRear" or "surroundMap")
                         ShowSwitching(); // at once, before the sound engine gets to it
                     ApplyCurrent();
                 }
