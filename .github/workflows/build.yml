@@ -13,6 +13,11 @@ on:
 permissions:
   contents: write
 
+# A newer build stops the older one: otherwise the older one could finish last and replace the newer files.
+concurrency:
+  group: build
+  cancel-in-progress: true
+
 env:
   # Engines are built from these exact commits, with Sidebar's patches applied.
   LTMH_REPO: lumen-tools/LT-MangoHud-Windows
