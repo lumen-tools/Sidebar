@@ -277,7 +277,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // Virtual Surround's gain, before the limiter, for very loud rooms. It
     // changes while the sound plays on.
     private volatile float _roomGain = 1f;
-    public void SetRoomGain(int db) => _roomGain = (float)Math.Pow(10, Math.Clamp(db, -18, 0) / 20.0);
+    public void SetRoomGain(int db) => _roomGain = db <= -48 ? 0f : (float)Math.Pow(10, Math.Min(db, 0) / 20.0); // the lowest value is silence
 
     private void NotePeaks(ReadOnlySpan<float> samples, int frames, int channels, float gain = 1f)
     {
