@@ -163,6 +163,9 @@ internal sealed class LsController : IDisposable
             // Sidebar's profile is built from Lossless Scaling's own defaults, never copied from one of the user's
             // profiles: what Sidebar does not set is what a new, untouched profile has.
             var fresh = new XElement("Profile", Defaults.Select(d => new XElement(d.Name, values.TryGetValue(d.Name, out var v) ? v : d.Value)));
+            // Values only newer versions have (LSFG 4's own ones, if any).
+            foreach (var (name, value) in values)
+                if (fresh.Element(name) is null) fresh.Add(new XElement(name, value));
             fresh.Element("Title")!.Value = ProfileTitle;
             var ours = profiles.Elements("Profile").FirstOrDefault(p => (string?)p.Element("Title") == ProfileTitle);
             if (ours is not null) ours.ReplaceWith(fresh);

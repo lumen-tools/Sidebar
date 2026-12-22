@@ -350,7 +350,7 @@ function settingsRows() {
     { kind: "info", label: "Controller", sub: "View + Y" },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
-    { kind: "note", text: "Frame Gen uses LSFG 3.1 from your Lossless Scaling (Steam). LSFG 4 follows." },
+    { kind: "note", text: "Frame Gen uses LSFG 3.1 or LSFG 4.0 from your Lossless Scaling (Steam)." },
     { kind: "action", id: "resetAll", danger: true,
       label: resetArmed ? "Press again to reset everything" : "Reset all settings",
       sub: resetArmed ? "Deletes every per-game profile too" : "All plugins, every per-game profile and the sound settings back to defaults",
@@ -692,12 +692,14 @@ function shaderSub(s) {
   return id.slice(id.lastIndexOf("/") + 1) + (s.shaderScope === "global" ? " \u00b7 Global" : "");
 }
 
+function lsfgName(s) { return "LSFG " + (s.fgModel === "4.0" ? "4.0" : "3.1"); }
+
 function frameGenSub(s) {
   const status = (state.status || {}).frameGen;
   if (status) return status;
-  if (s.frameGen === "adaptive") return `Adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
-  if (s.frameGen === "fractional") return `LSFG 3.1 \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
-  return "LSFG 3.1" + (s.fgPerformance ? " \u00b7 performance" : "");
+  if (s.frameGen === "adaptive") return `${lsfgName(s)} \u00b7 adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
+  if (s.frameGen === "fractional") return `${lsfgName(s)} \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
+  return lsfgName(s) + (s.fgPerformance ? " \u00b7 performance" : "");
 }
 
 /// The Lossless Scaling switch: everything below can be set first; Frame Gen and scaling start when it is on.
@@ -740,7 +742,9 @@ function losslessRows() {
   return [
     lsSwitchRow(s),
     { heading: "Frame generation" },
-    { kind: "info", label: "Type", sub: "LSFG 3.1 \u00b7 from your Lossless Scaling" },
+    { kind: "seg", id: "fgModel", label: "Type", value: s.fgModel === "4.0" ? "4.0" : "3.1",
+      sub: s.fgModel === "4.0" ? "Cleaner picture, lower latency; \u00d72 needs more GPU. Lossless Scaling 3.3 or newer" : "Lighter on the GPU at \u00d72",
+      options: [["3.1", "LSFG 3.1"], ["4.0", "LSFG 4.0"]] },
     { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, disabled: missing("lossless") && fgMode === "off",
       sub: missing("lossless") ? "Needs Lossless Scaling (Steam) \u00b7 Check installed programs (below Settings)" : frameGenSub(s),
       options: [["off", "Off"], ["fixed", "Fixed"], ["fractional", "Fractional"], ["adaptive", "Adaptive"]],
@@ -822,7 +826,7 @@ function losslessRows() {
     { heading: "Behaviour" },
     { kind: "switch", id: "fgMultiDisplay", label: "Multi display mode", value: s.fgMultiDisplay,
       sub: "Keeps showing while another window is in front" },
-    { kind: "note", text: "Frame Gen uses LSFG 3.1 from your own Lossless Scaling (Steam); it does not run itself. " +
+    { kind: "note", text: "Frame Gen uses LSFG from your own Lossless Scaling (Steam); it does not run itself. " +
       "The FPS limit (RTSS) caps the game's real frames, frame generation multiplies them." },
   ];
 }

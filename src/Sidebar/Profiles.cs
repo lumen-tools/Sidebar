@@ -18,6 +18,7 @@ public sealed class PanelSettings
     public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
+    public string FgModel { get; set; } = "3.1";        // LSFG version: 3.1, 4.0 (Lossless Scaling 3.3 or newer)
     public string FgFraction { get; set; } = "2.5";     // fractional multiplier 1.1–10
     public string FgTarget { get; set; } = "0";         // adaptive target fps (0 = the monitor's refresh rate)
     public string FgQueue { get; set; } = "0";          // capture queue target 0–2 (Lossless Scaling's default: 0)
@@ -123,6 +124,8 @@ public sealed class PanelSettings
                 FrameGen = value.GetString()!; return true;
             case "lsEnabled" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 LsEnabled = value.GetBoolean(); return true;
+            case "fgModel" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "3.1", "4.0"):
+                FgModel = value.GetString()!; return true;
             case "fgFraction" when value.ValueKind == JsonValueKind.String && Decimal(value.GetString(), 1.1, 10):
                 FgFraction = Norm(value.GetString()!); return true;
             case "fgQueue" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "0", "1", "2"):

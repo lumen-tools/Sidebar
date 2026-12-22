@@ -14,7 +14,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public string Name => "frame-gen";
     public bool Active => _ls.Active;
-    public string Status => _ls.Status;
+    public string Status => _ls.Status != "" ? _ls.Status : _notice;
+    private volatile string _notice = "";
 
     /// <summary>Seconds Lossless Scaling waits before it scales the game (its own "Auto scale" delay).</summary>
     private const int AutoScaleDelay = 5;
@@ -27,6 +28,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         // The switch decides: on, Lossless Scaling runs with exactly these settings. Also with Frame Gen and the scaling
         // type off: Auto + Aspect ratio then shows the window full screen without upscaling (borderless). Sidebar used
         // to skip that case as "nothing to do".
+        _notice = "";
         var active = settings.LsEnabled && game is not null && Native.IsWindow(game.Window);
         if (!active || string.IsNullOrEmpty(game!.Path))
         {
@@ -43,7 +45,18 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             _ls.Want(null, IntPtr.Zero, null);
             return;
         }
-        _ls.Want(exe, game.Window, Profile(game, settings));
+        var profile = Profile(game, settings);
+        if (settings.FgModel == "4.0" && profile["FrameGeneration"] != "Off")
+        {
+            var models = LsModels.Read(dir!);
+            if (models.Lsfg4 is null) _notice = "LSFG 4.0 needs Lossless Scaling 3.3 or newer: LSFG 3.1 is used";
+            else
+            {
+                profile["FrameGeneration"] = models.Lsfg4;
+                LsModels.AddLsfg4Values(profile, models);
+            }
+        }
+        _ls.Want(exe, game.Window, profile);
     }
 
     /// <summary>Sidebar's settings as Lossless Scaling's profile values (names and values as Lossless Scaling writes them).</summary>
