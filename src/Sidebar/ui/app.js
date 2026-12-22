@@ -273,7 +273,6 @@ function setRouting(map) {
     const own = map.join(",");
     const one = { [f.key]: own === f.standard.join(",") ? "" : own };
     Object.assign(state.settings, one);
-    switchingUntil = Date.now() + 3000; setTimeout(render, 3100);
     send({ type: "setMany", values: one });
     render();
     return;
@@ -282,7 +281,6 @@ function setRouting(map) {
   const swapped = text === SWAPPED_MAP.join(",");
   const values = { surroundMap: swapped || text === STANDARD_MAP.join(",") ? "" : text, swapSideRear: swapped };
   Object.assign(state.settings, values);
-  switchingUntil = Date.now() + 3000; setTimeout(render, 3100);
   send({ type: "setMany", values });
   render();
 }
@@ -1103,7 +1101,7 @@ function setValue(row, value) {
   if (row.set) { row.set(value); return; }
   // What is already running wins: the second one stays off until the first is turned off.
   if (row.id === "shader" && value && state.settings.lsEnabled) { render(); return; }
-  if (row.id === "surround" || row.id === "swapSideRear" || row.id === "surroundRoom") { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); }
+  if (row.id === "surround" || row.id === "surroundRoom") { switchingUntil = Date.now() + 3000; setTimeout(render, 3100); }
   if (row.id === "lsEnabled" && value && state.settings.shader) { render(); return; }
   state.settings[row.id] = value; // optimistic, the app answers with the stored state
   send({ type: "set", key: row.id, value });

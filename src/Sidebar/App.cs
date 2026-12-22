@@ -548,7 +548,9 @@ public sealed class App : Application
                 // switch straight from the old state to the new one, with nothing in between to hear.
                 var changed = false;
                 foreach (var p in many.EnumerateObject()) changed |= _profiles.TrySet(exe, p.Name, p.Value);
-                if (changed) { ShowSwitching(); ApplyCurrent(); }
+                // Channels are exchanged while the sound plays on: nothing is switched (else the engine says so itself).
+                var channelsOnly = many.EnumerateObject().All(p => p.Name is "swapSideRear" or "surroundMap" or "surroundMap51" or "surroundMapStereo");
+                if (changed) { if (!channelsOnly) ShowSwitching(); ApplyCurrent(); }
                 PushState();
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
@@ -561,7 +563,7 @@ public sealed class App : Application
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v))
                 {
-                    if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom" or "swapSideRear" or "surroundMap" or "surroundMap51" or "surroundMapStereo")
+                    if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom")
                         ShowSwitching(); // at once, before the sound engine gets to it
                     ApplyCurrent();
                 }

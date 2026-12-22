@@ -1145,7 +1145,43 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         _normalApplied = null;
         if (want == _running && !outputChanged) return;
-        _audio.Invoke(() => { _running = null; Switch(want, game is not null); });
+        _audio.Invoke(() =>
+        {
+            // Only other channels: exchanged while the sound plays on. Everything else starts the chain again.
+            if (!outputChanged && Reroute(want)) return;
+            _running = null;
+            Switch(want, game is not null);
+        });
+    }
+
+    // Gives the running chain another routing; set by the Start methods, gone when the chain stops.
+    private Action<int[]>? _reroute;
+
+    private bool Reroute(string want)
+    {
+        if (_running is not { } running || _reroute is not { } reroute || _output is null || _capture is null || _waitingFor is not null
+            || WithoutRouting(running) != WithoutRouting(want)) return false;
+        reroute(RoutingOf(want));
+        _running = want;
+        Log.Info($"[surround] {want} (channels only, the sound plays on)");
+        return true;
+    }
+
+    /// <summary>What is to run, without its channel routing ("|swap" or "|map:...", always at the end).</summary>
+    private static string WithoutRouting(string want)
+    {
+        if (want.EndsWith("|swap")) return want[..^"|swap".Length];
+        var at = want.LastIndexOf("|map:", StringComparison.Ordinal);
+        return at > 0 && ParseMap(want[(at + 5)..], ChannelsFor(want)) is not null ? want[..at] : want;
+    }
+
+    /// <summary>The cable channel of every speaker of the format that is to run.</summary>
+    private static int[] RoutingOf(string want)
+    {
+        var channels = ChannelsFor(want);
+        var at = want.LastIndexOf("|map:", StringComparison.Ordinal);
+        if (at > 0 && ParseMap(want[(at + 5)..], channels) is { } custom) return custom;
+        return channels < 8 ? Enumerable.Range(0, channels).ToArray() : want.EndsWith("|swap") ? SwappedMap : StandardMap;
     }
 
     // ---------- the Windows output, changed in Windows ----------
@@ -1357,14 +1393,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // Games must see a 7.1 device for headphones and 7.1 speakers, a 5.1 device for 5.1 speakers, and a stereo
             // device for Normal through ASIO (games and Windows mix down to two channels themselves).
             var channels = ChannelsFor(want);
-            var swap = want.EndsWith("|swap");
-            var plain = swap ? want[..^"|swap".Length] : want;
-            var map = channels < 8 ? Enumerable.Range(0, channels).ToArray() : swap ? SwappedMap : StandardMap;
-            if (plain.LastIndexOf("|map:", StringComparison.Ordinal) is var at and > 0 && ParseMap(plain[(at + 5)..], channels) is { } custom)
-            {
-                map = custom;
-                plain = plain[..at];
-            }
+            var plain = WithoutRouting(want);
+            var map = RoutingOf(want);
             var straight = plain.EndsWith("|straight");
             var mix = cableOut.AudioClient.MixFormat;
             var notice = "";
@@ -1544,8 +1574,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         // Windows channel order of the cable: FL FR FC LFE BL BR SL SR (6 channels: FL FR FC LFE SL SR).
         // Virtual speakers: FL FR FC BL BR SL SR, each with the channel the routing gives it.
-        int[] speakerChannel = inChannels < 8 ? [0, 1, 2, -1, -1, 4, 5] : [map[0], map[1], map[2], map[6], map[7], map[4], map[5]];
-        var lfeChannel = inChannels >= 8 ? map[3] : inChannels >= 4 ? 3 : -1;
+        // The eighth entry is the LFE. One array, so a new routing is taken over as a whole.
+        int[] Channels(int[] m) => inChannels < 8 ? [0, 1, 2, -1, -1, 4, 5, inChannels >= 4 ? 3 : -1] : [m[0], m[1], m[2], m[6], m[7], m[4], m[5], m[3]];
+        var speakerChannels = Channels(map);
         var blocks = new float[7][];
         for (var s = 0; s < 7; s++) blocks[s] = new float[B];
         var lfeBlock = new float[B];
@@ -1557,6 +1588,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         capture.Data += (samples, frames) =>
         {
             NotePeaks(samples, frames, inChannels);
+            var speakerChannel = Volatile.Read(ref speakerChannels);
+            var lfeChannel = speakerChannel[7];
             for (var f = 0; f < frames; f++)
             {
                 for (var s = 0; s < 7; s++)
@@ -1619,6 +1652,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             throw;
         }
         _volume = volume;
+        _reroute = m => Volatile.Write(ref speakerChannels, Channels(m));
         _capture = capture;
         _output = output;
         _buffer = buffer;
@@ -1630,7 +1664,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// goes unchanged to the interface's outputs 1 and 2. The volume keys become Sidebar's own gain (ASIO has no
     /// Windows volume).
     /// </summary>
-    private void StartPassthrough(MMDevice cable, int[] routing)
+    private void StartPassthrough(MMDevice cable, int[] channels)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var driver = IsAsio(_device) ? AsioName(_device) : _asio;
@@ -1644,6 +1678,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             NotePeaks(samples, frames, inChannels);
             var block = new float[frames * 2];
+            var routing = Volatile.Read(ref channels);
             for (var f = 0; f < frames; f++)
             {
                 for (var c = 0; c < 2; c++)
@@ -1675,6 +1710,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             throw;
         }
         _volume = volume;
+        _reroute = m => Volatile.Write(ref channels, m);
         _capture = capture;
         _output = asio;
         _buffer = buffer;
@@ -1706,14 +1742,20 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
         // The routing is applied before the channel order (in the cable's order: L R C LFE, rear pair, side pair).
-        var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
-        if (routing.Length == 6) routing.CopyTo(source, 0); // 5.1: L R C LFE and the surround pair, in the cable's order
-        else if (inChannels >= 8) source = [routing[0], routing[1], routing[2], routing[3], routing[6], routing[7], routing[4], routing[5]];
+        int[] Sources(int[] m)
+        {
+            var list = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
+            if (m.Length == 6) m.CopyTo(list, 0); // 5.1: L R C LFE and the surround pair, in the cable's order
+            else if (inChannels >= 8) list = [m[0], m[1], m[2], m[3], m[6], m[7], m[4], m[5]];
+            return list;
+        }
+        var sources = Sources(routing);
 
         capture.Data += (samples, frames) =>
         {
             NotePeaks(samples, frames, inChannels);
             var block = new float[frames * outChannels];
+            var source = Volatile.Read(ref sources);
             for (var f = 0; f < frames; f++)
             {
                 Array.Clear(frame);
@@ -1753,6 +1795,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             throw;
         }
         _volume = volume;
+        _reroute = m => Volatile.Write(ref sources, Sources(m));
         _capture = capture;
         _output = asio;
         _buffer = buffer;
@@ -1796,6 +1839,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private void StopStreams()
     {
+        _reroute = null;
         _phonesId = null;
         StartMeter(0);
         _stopping = true;
