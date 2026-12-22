@@ -30,7 +30,7 @@ public sealed class GameTracker : IDisposable
         "ScreenSketch.exe", "Taskmgr.exe", "obs64.exe", "obs32.exe", "Code.exe", "notepad.exe", "Notepad++.exe",
         "mmc.exe", "SystemSettings.exe", "control.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe",
         "OpenConsole.exe", "conhost.exe", "regedit.exe", "dllhost.exe", "rundll32.exe", "consent.exe",
-        "Nextcloud.exe", "OneDrive.exe", "AppCloser.exe", "Live.Meter.exe", "VirtualSurroundHost.exe", "VBCABLE_AsioBridge.exe",
+        "Nextcloud.exe", "OneDrive.exe", "AppCloser.exe", "Live.Meter.exe", "VirtualSurroundHost.exe", "Skylight Horizon 360.exe", "VBCABLE_AsioBridge.exe",
         // Launchers' overlays and helpers that come to the front over a running game (Rockstar's Social Club over RDR2)
         "SocialClubHelper.exe", "RockstarService.exe", "Launcher.exe", "LauncherPatcher.exe", "GameOverlayUI.exe",
         "EOSOverlayRenderer-Win64-Shipping.exe", "EpicOnlineServicesUIHelper.exe", "EALauncher.exe", "Origin.exe",

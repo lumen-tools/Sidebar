@@ -145,7 +145,7 @@ Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and HWiNFO and its ow
 | FPS limit | `RTSS.exe` |
 | Overlay | `LTMangoHudWindows.exe`; `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
 | Shader | `WinGlass.exe` |
-| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe` (Live Meter only measures and may keep running) |
+| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Skylight Horizon 360.exe` (Live Meter only measures and may keep running) |
 
 To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossless Scaling is not closed: Sidebar uses your own one (see *Lossless Scaling*); after Sidebar ends you can open it as usual.
 
@@ -249,7 +249,7 @@ opened again after a moment; one that is missing is opened when it comes back.
 - **Do not add a second surround.** If Equalizer APO with HeSuVi (or a Windows spatial sound such as Dolby Atmos for
   Headphones or Windows Sonic) runs on your headphones, the sound gets surround twice. Turn those off for the devices
   Sidebar plays to.
-- **Virtual Surround Host and the VB-Audio ASIO Bridge** are closed while Sidebar runs (see *Desktop versions*): both
+- **Virtual Surround Host, Skylight Horizon 360 and the VB-Audio ASIO Bridge** are closed while Sidebar runs (see *Desktop versions*): they
   would take the same sound from Hi-Fi Cable and play it a second time. Live Meter only measures and may keep running.
 - **The ASIO interface must be free.** Another program holding the ASIO driver (a DAW, the ASIO Bridge) blocks it; the
   interface then counts as not connected.

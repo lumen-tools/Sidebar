@@ -18,6 +18,7 @@ internal static class DesktopCloser
     public const string AsioBridge = "VBCABLE_AsioBridge";
     public const string LiveMeter = "Live.Meter";
     public const string VirtualSurroundHost = "VirtualSurroundHost";
+    public const string SkylightHorizon = "Skylight Horizon 360";
 
     private const uint WM_CLOSE = 0x0010;
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
@@ -45,8 +46,10 @@ internal static class DesktopCloser
                 if (OwnFolders.Any(f => path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) continue;
 
                 Log.Info($"[closer] closing the desktop {name} (pid {p.Id}) while Sidebar's own copy works");
-                AskToClose((uint)p.Id);
-                if (!p.WaitForExit(3000))
+                // Skylight Horizon goes on playing in the tray after a click on X; "--quit" ends it for good.
+                var quits = name == SkylightHorizon && AskToQuit(path);
+                if (!quits) AskToClose((uint)p.Id);
+                if (!p.WaitForExit(quits ? 1500 : 3000))
                 {
                     p.Kill();
                     p.WaitForExit(2000);
@@ -58,6 +61,17 @@ internal static class DesktopCloser
             finally { p.Dispose(); }
         }
         return closed;
+    }
+
+    /// <summary>Starts the program once more with "--quit": the running one ends at once, tray icon included.</summary>
+    private static bool AskToQuit(string path)
+    {
+        try
+        {
+            using var asker = Process.Start(new ProcessStartInfo(path, "--quit") { UseShellExecute = false });
+            return asker is not null;
+        }
+        catch (Exception ex) { Log.Error($"[closer] {path} --quit", ex); return false; }
     }
 
     private static void AskToClose(uint pid)
