@@ -53,6 +53,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             else
             {
                 profile["FrameGeneration"] = models.Lsfg4;
+                profile["LSFGSize"] = "BALANCED"; // LSFG 4 has no Performance variant
                 LsModels.AddLsfg4Values(profile, models);
             }
         }

@@ -699,7 +699,7 @@ function frameGenSub(s) {
   if (status) return status;
   if (s.frameGen === "adaptive") return `${lsfgName(s)} \u00b7 adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
   if (s.frameGen === "fractional") return `${lsfgName(s)} \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
-  return lsfgName(s) + (s.fgPerformance ? " \u00b7 performance" : "");
+  return lsfgName(s) + (s.fgPerformance && s.fgModel !== "4.0" ? " \u00b7 performance" : "");
 }
 
 /// The Lossless Scaling switch: everything below can be set first; Frame Gen and scaling start when it is on.
@@ -764,8 +764,9 @@ function losslessRows() {
       : []),
     { kind: "slider", id: "flowScale", label: "Flow scale", sub: "Lower for 4K or weaker GPUs",
       min: 25, max: 100, step: 5, value: parseInt(s.flowScale, 10) || 100, toValue: String, format: (n) => `${n}%` },
-    { kind: "switch", id: "fgPerformance", label: "Performance", value: s.fgPerformance,
-      sub: "Lighter on the GPU, slightly less precise" },
+    // LSFG 4.0 has no lighter variant; the choice for 3.1 is kept.
+    ...(s.fgModel === "4.0" ? [] : [{ kind: "switch", id: "fgPerformance", label: "Performance", value: s.fgPerformance,
+      sub: "Lighter on the GPU, slightly less precise" }]),
 
     { heading: "Scaling" },
     { kind: "cycle", id: "scaling", label: "Type", value: s.scaling, options: SCALING_OPTIONS,
