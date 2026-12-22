@@ -219,10 +219,10 @@ function soundRows() {
       : []),
     // 5.1 has one pair of surround channels: nothing to swap.
     ...(mode === "virtual" || (mode === "real" && s.surroundMode === "speakers71")
-      ? [{ kind: "switch", id: "swapSideRear", label: "Swap Side/Rear", value: routingOf(s).slice(4).join() === "4,5,6,7",
-          sub: "For games that mix up the surround pairs",
-          // The quick way to change the routing: side and rear trade places in it, whatever else it says.
-          set: () => { const m = routingOf(s); setRouting([...m.slice(0, 4), m[6], m[7], m[4], m[5]]); } }]
+      // As in Virtual Surround Host: two buttons, each sets its routing (a second press changes nothing).
+      ? [{ kind: "seg", id: "sideRear", label: "Side/Rear", sub: "Swap is for games that mix up the surround pairs",
+          value: routingName(s), options: [["standard", "Standard"], ["swapped", "Swap"]],
+          set: (v) => { if (v !== routingName(s)) setRouting(v === "swapped" ? SWAPPED_MAP : STANDARD_MAP); } }]
       : []),
     // Always there when the sound runs through Sidebar (Normal on a Windows device does not); every format has its own routing.
     ...(s.surround ? [{ kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") }] : []),
@@ -297,9 +297,8 @@ function channelRows() {
     ...speakers.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
       options: [["-1", "Off"], ...standard.map((channel, n) => [String(channel), String(n + 1)])],
       set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
-    ...(standard.length === 8 ? [{ kind: "action", id: "channelsSwap", label: "Swap side and rear",
-      run: () => setRouting([...map.slice(0, 4), map[6], map[7], map[4], map[5]]) }] : []),
-    { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(standard) },
+    { kind: "action", id: "channelsStandard", label: "Standard", run: () => setRouting(standard) },
+    ...(standard.length === 8 ? [{ kind: "action", id: "channelsSwap", label: "Side/Rear swapped", run: () => setRouting(SWAPPED_MAP) }] : []),
   ];
 }
 
