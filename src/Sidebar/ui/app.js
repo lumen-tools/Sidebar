@@ -1410,7 +1410,10 @@ function paintMeter(box) {
     const cell = cells.children[i];
     cell.classList.toggle("lit", intensity > 0);
     cell.classList.toggle("unused", at < 0);
-    cell.querySelector(".meter-fill").style.height = (intensity * 100).toFixed(1) + "%";
+    // Up at once, only the way down is smoothed: a short peak is over before a smooth rise gets there.
+    const fill = cell.querySelector(".meter-fill"), height = intensity * 100;
+    fill.style.transition = height > (parseFloat(fill.style.height) || 0) ? "none" : "";
+    fill.style.height = height.toFixed(1) + "%";
   });
   const s = state.settings;
   const line = box.querySelector(".meter-line");
