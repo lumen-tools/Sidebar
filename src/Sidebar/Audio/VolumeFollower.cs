@@ -27,6 +27,8 @@ internal sealed class VolumeFollower : IDisposable
     // Only a device that keeps refusing is treated as one without a volume control.
     private int _phonesFailures;
     private const int NoVolumeControlAfter = 5;
+    private const float FirstVolume = 0.3f;
+    private bool _everWritten; // did the headphones ever take a volume from here
     // A change is logged once it has settled (1.5 s without a further change): a run of volume key presses is one line.
     private float? _phonesFrom, _gainFrom;
     private float _phonesTo, _gainTo;
@@ -48,7 +50,7 @@ internal sealed class VolumeFollower : IDisposable
         _cableId = cableId;
         _phonesId = phonesId;
         // An ASIO output starts at its volume right away (set and read here, before the first sound), not at 100 %.
-        if (NoPhones) SoftwareGain = CableGain(cableId, startVolume) ?? 1f;
+        if (NoPhones) SoftwareGain = CableGain(cableId, startVolume) ?? 0.1f;
         _timer = new System.Threading.Timer(_ => Tick(), null, 0, 100);
     }
 
@@ -139,7 +141,7 @@ internal sealed class VolumeFollower : IDisposable
                         _phones.Mute = muted;
                         Log.Info($"[volume] headphones {(muted ? "muted" : "unmuted")} (as Hi-Fi Cable)");
                     }
-                    written = true;
+                    written = _everWritten = true;
                     _phonesFailures = 0;
                 }
                 catch (Exception ex)
@@ -150,7 +152,8 @@ internal sealed class VolumeFollower : IDisposable
                     _lastLookup = default; // look the headphones up again on the next tick, not in two seconds
                 }
             // Sidebar's own gain only for headphones that really take no volume; meanwhile the sound stays as it is.
-            var gain = written || _phonesFailures < NoVolumeControlAfter ? 1f
+            // (Silent, not at full volume, while it is not known yet.)
+            var gain = written || _phonesFailures < NoVolumeControlAfter ? (_everWritten ? 1f : 0f)
                 : muted ? 0f : (float)Math.Pow(10, Math.Max(db, -100) / 20);
             if (gain != SoftwareGain) { _gainFrom ??= SoftwareGain; _gainTo = gain; _gainAt = DateTime.UtcNow; }
             SoftwareGain = gain;
@@ -186,9 +189,12 @@ internal sealed class VolumeFollower : IDisposable
             using var e = new MMDeviceEnumerator();
             var device = e.GetDevice(cableId);
             var v = device.AudioEndpointVolume;
+            // Used for the first time: the cable's volume belongs to another output, so at most 30 %.
+            var first = startVolume is null;
+            startVolume ??= Math.Min(v.MasterVolumeLevelScalar, FirstVolume);
             if (startVolume is { } start && Math.Abs(v.MasterVolumeLevelScalar - start) > 0.005f)
             {
-                Log.Info($"[volume] Hi-Fi Cable {Pct(v.MasterVolumeLevelScalar)} -> {Pct(start)} (the volume this output had in this mode)");
+                Log.Info($"[volume] Hi-Fi Cable {Pct(v.MasterVolumeLevelScalar)} -> {Pct(start)} ({(first ? "this output is used for the first time: it starts quietly" : "the volume this output had in this mode")})");
                 v.MasterVolumeLevelScalar = start;
             }
             CableVolume = v.MasterVolumeLevelScalar;

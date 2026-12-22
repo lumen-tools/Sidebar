@@ -62,11 +62,19 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private string? _volumeKey; // AsioVolumes key of the running ASIO chain (null: not an ASIO output)
 
     /// <summary>A follower for an ASIO output, starting at the volume this output last had in this mode.</summary>
+    /// ASIO has no volume of its own, so this is not optional: without it the interface would play at full volume.
     private VolumeFollower? AsioVolume(MMDevice cable, string driver, bool virtualMode)
     {
-        if (!_config.VolumeKeys) return null;
         _volumeKey = driver + (virtualMode ? "|virtual" : "|speakers");
         return new VolumeFollower(cable.ID, "", _config.AsioVolumes.TryGetValue(_volumeKey, out var v) ? v : null);
+    }
+    /// <summary>The volume of the running ASIO output is kept as soon as it changes, not only when it stops.</summary>
+    private void KeepAsioVolume()
+    {
+        if (_volumeKey is not { } key || _volume is not { } volume || float.IsNaN(volume.CableVolume)) return;
+        if (_config.AsioVolumes.TryGetValue(key, out var old) && Math.Abs(old - volume.CableVolume) < 0.002f) return;
+        _config.AsioVolumes[key] = volume.CableVolume;
+        SaveConfig();
     }
     private volatile bool _stopping;   // streams are being stopped on purpose: their "stopped" events are no failures
     private DateTime _lastReconnect;
@@ -1107,7 +1115,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private void ApplyConnected(GameInfo? game, PanelSettings settings)
     {
-        _statusTimer ??= new System.Threading.Timer(_ => PublishStatus(), null, 0, 2000);
+        _statusTimer ??= new System.Threading.Timer(_ => { PublishStatus(); if (_volumeKey is not null) _audio.BeginInvoke(KeepAsioVolume); }, null, 0, 2000);
         var want = !settings.Surround ? null
             : settings.SurroundMode == "passthrough" ? "passthrough" // Normal through an ASIO output
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
