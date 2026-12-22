@@ -13,17 +13,29 @@ namespace Sidebar;
 /// comes from the user's own installation. The free version's shared memory limit is left as it is: when it ends,
 /// Sidebar does not restart HWiNFO to get around it.
 /// </summary>
-internal sealed class HwInfoEngine : IEngine, IDisposable
+internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
 {
+    /// <summary>While Sidebar's copy runs, a desktop HWiNFO opened meanwhile is closed: both would write to the same place.</summary>
+    public bool Active => _process is { HasExited: false };
+    public string[] DesktopNames { get; } = ["HWiNFO64", "HWiNFO32"];
+
     private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "hwinfo");
-    private Process? _process;
+    private volatile Process? _process;
     private bool _endedByItself;
     private bool _failed;
+    private bool _recovered;
+    private readonly object _gate = new();
 
     public string Name => "hwinfo";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
+        if (!_recovered)
+        {
+            // Sidebar did not end cleanly last time: the desktop HWiNFO gets its settings back, whatever is on now.
+            _recovered = true;
+            Restore();
+        }
         var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
         if (!want) { Stop(); _endedByItself = false; _failed = false; return; }
         if (_process is { HasExited: false } || _failed) return;
@@ -53,7 +65,10 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
             if (!File.Exists(exe)) exe = Directory.GetFiles(_copyDir, "HWiNFO*.exe").FirstOrDefault() ?? exe;
             // Own settings, not the desktop HWiNFO's: the RTSS overlays read HWiNFO's shared memory only, so HWiNFO's own
             // OSD (sensors sent to RTSS by HWiNFO) stays off - it would add its text to the overlay.
-            WriteSettings(Path.ChangeExtension(exe, ".INI"));
+            // Written anew each time: nothing an earlier copy took along or changed stays in it.
+            var ini = Path.ChangeExtension(exe, ".INI");
+            File.Delete(ini);
+            WriteSettings(ini);
 
             if (!Launcher.IsElevated())
             {
@@ -63,6 +78,10 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
                 return;
             }
             DesktopCloser.Close(Path.GetFileNameWithoutExtension(exe));
+            // Its sensor settings are in the registry, shared by every HWiNFO: the desktop's are put aside meanwhile.
+            // (After closing the desktop HWiNFO, which writes them when it ends.)
+            try { HwInfoIsolation.SaveAndPrepare(); }
+            catch (Exception ex) { Log.Error("[hwinfo] desktop HWiNFO's sensor settings could not be put aside", ex); Restore(); }
             // HWiNFO asks for administrator rights in its manifest: started through the shell, which grants them
             // without a prompt because Sidebar already runs with them (a direct start fails with "elevation required").
             _process = Process.Start(new ProcessStartInfo(exe)
@@ -72,10 +91,16 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Minimized,
             });
-            if (_process is null) return;
+            if (_process is null) { Restore(); return; }
             ChildProcesses.Add(_process, "HWiNFO");
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
             var started = _process;
+            started.Exited += (_, _) =>
+            {
+                // It ended by itself: the desktop's settings come back right away. (Not if a new one runs already.)
+                lock (_gate) if (ReferenceEquals(_process, started)) Restore();
+            };
+            started.EnableRaisingEvents = true;
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
         }
         catch (Exception ex)
@@ -83,6 +108,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
             // Tried once per switching on: no new attempt (and log entry) with every change in the panel.
             _failed = true;
             Log.Error("[hwinfo] could not be started", ex);
+            Restore();
         }
     }
 
@@ -149,15 +175,25 @@ internal sealed class HwInfoEngine : IEngine, IDisposable
 
     private void Stop()
     {
-        if (_process is not { HasExited: false } p) { _process = null; return; }
+        lock (_gate)
+        {
+            if (_process is not { HasExited: false }) { if (_process is not null) Restore(); _process = null; return; }
+        }
+        var p = _process!;
         try
         {
             p.CloseMainWindow();
-            if (!p.WaitForExit(3000)) p.Kill();
+            if (!p.WaitForExit(3000)) { p.Kill(); p.WaitForExit(3000); }
             Log.Info("[hwinfo] Sidebar's HWiNFO ended");
         }
         catch { }
-        _process = null;
+        lock (_gate) { _process = null; Restore(); }
+    }
+
+    private static void Restore()
+    {
+        try { HwInfoIsolation.Restore(); }
+        catch (Exception ex) { Log.Error("[hwinfo] desktop HWiNFO's sensor settings could not be restored (tried again at the next start)", ex); }
     }
 
     public void Dispose() => Stop();

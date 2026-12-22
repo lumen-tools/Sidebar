@@ -45,6 +45,8 @@ internal static class Uninstaller
         try { ControllerBridge.Restore(); } catch (Exception ex) { Log.Error("controllers could not be shown again", ex); }
         try { RtssIsolation.Restore(); } catch (Exception ex) { Log.Error("RTSS entries could not be restored", ex); }
 
+        try { HwInfoIsolation.Restore(); } catch (Exception ex) { Log.Error("HWiNFO settings could not be restored", ex); }
+
         // 3. Autostart task.
         Autostart.Set(false);
 
