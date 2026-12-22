@@ -1178,6 +1178,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private string? _ownDefault;
     private long _ownDefaultAt;
 
+    /// <summary>Is this device already the Windows output for everything SetDefault sets?</summary>
+    private static bool IsDefaultEverywhere(MMDeviceEnumerator e, string id)
+    {
+        try { return new[] { Role.Console, Role.Multimedia, Role.Communications }.All(r => e.GetDefaultAudioEndpoint(DataFlow.Render, r).ID == id); }
+        catch { return false; }
+    }
+
     private bool SetOwnDefault(string id)
     {
         lock (_ownGate) { _ownDefault = id; _ownDefaultAt = Environment.TickCount64; }
@@ -1384,7 +1391,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             // Surround on: Windows plays to Hi-Fi Cable Input; off: to the chosen headphones. So switching surround is a
             // direct A/B comparison. If the output is changed in Windows afterwards, the panel warns and offers the switch.
-            if (!SetOwnDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
+            // Not when it already is: Windows would report a change, and games might open their sound again (e.g. when
+            // only the channels are swapped).
+            if (!IsDefaultEverywhere(enumerator, cableOut.ID) && !SetOwnDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
             _cableOutId = cableOut.ID;
             SaveConfig();
 
