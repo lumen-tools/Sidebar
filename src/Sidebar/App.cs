@@ -604,14 +604,15 @@ public sealed class App : Application
         var s = _profiles.Effective(exe);
         var devices = _engines.HeadphoneDevices();
         string? missing = null;
-        if (s.Surround && s.SurroundMode.StartsWith("speakers"))
+        // An ASIO driver as the output (in any mode): missing if it is not installed, or if the engine could not open
+        // it (it stays installed while its interface is unplugged).
+        var speakers = s.Surround && s.SurroundMode.StartsWith("speakers");
+        var asio = speakers ? (s.SurroundAsio != "" ? s.SurroundAsio : _engines.AsioDriver ?? "")
+            : s.SurroundDevice.StartsWith("asio:") ? s.SurroundDevice["asio:".Length..] : null;
+        var asioGone = asio is not null && _engines.AsioGone(asio);
+        if (asio is not null)
         {
-            if (s.SurroundAsio != "" && !SurroundEngine.AsioDrivers().Contains(s.SurroundAsio)) missing = s.SurroundAsio;
-        }
-        // An ASIO driver as the output (Normal or Virtual Surround through it): there if Windows lists the driver.
-        else if (s.SurroundDevice.StartsWith("asio:"))
-        {
-            if (!SurroundEngine.AsioDrivers().Contains(s.SurroundDevice["asio:".Length..])) missing = s.SurroundDevice;
+            if (asioGone || !SurroundEngine.AsioDrivers().Contains(asio)) missing = asio == "" ? "no ASIO driver" : asio;
         }
         // No output chosen yet (a profile from before the Output setting): Windows could still be on Hi-Fi Cable from
         // the last session, which gives no sound without surround. It gets a real device, like a missing one.
@@ -628,7 +629,8 @@ public sealed class App : Application
         if (missing is null) { _missingId = null; return false; }
         // Missing for 3 s in a row before it is replaced: while Sidebar sets the headphones' format for surround,
         // Windows reports them as not active for a moment (that replaced connected headphones).
-        if (s.SurroundDevice != "" || (s.Surround && s.SurroundMode.StartsWith("speakers")))
+        // The engine has already waited for an ASIO interface.
+        if (!asioGone && (s.SurroundDevice != "" || speakers))
         {
             var now = DateTime.UtcNow;
             if (_missingId != missing) { _missingId = missing; _missingAt = now; }
@@ -644,8 +646,10 @@ public sealed class App : Application
             }
         }
         _missingId = null;
-        var other = _engines.ReplacementOutput(s.SurroundDevice);
+        // An ASIO output is missing: any Windows device will do, also the one the profile still names.
+        var other = _engines.ReplacementOutput(asio is not null ? null : s.SurroundDevice);
         if (other is null) return false; // nothing else there: stays as it is
+        if (asioGone) _engines.ClearAsioGone(); // choosing the interface again tries it again
         var mode = _engines.SurroundModeOf(other);
         var el = (object v) => System.Text.Json.JsonSerializer.SerializeToElement(v);
         _profiles.TrySet(exe, "surroundDevice", el(other));

@@ -81,6 +81,59 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>Sidebar is about to change the Windows output (settings or game changed): no warning meanwhile.</summary>
     public void ExpectSwitch() => Interlocked.Exchange(ref _switchMark, Environment.TickCount64);
     private long _problemSince;
+
+    // An ASIO driver stays installed (and listed) while its interface is unplugged: only opening it shows whether the
+    // interface is there. It counts as gone when it could not be opened for a while, longer right after Sidebar's start,
+    // when an interface may still be starting up together with the PC.
+    private readonly object _asioGate = new();
+    private string? _asioFailing;   // the driver that cannot be opened at the moment
+    private long _asioFailingSince;
+    private bool _asioGone;
+    private AsioOut? _openedAsio;   // opened by the check in SwitchCore, taken over by the chain that starts
+    private static readonly long StartedAt = Environment.TickCount64;
+    private static long _asioRead;  // when an ASIO driver last asked for sound
+
+    /// <summary>The driver is installed, but its interface could not be opened for some time.</summary>
+    public bool AsioGone(string driver) { lock (_asioGate) return _asioGone && _asioFailing == driver; }
+
+    /// <summary>Forget that an interface was gone: choosing it again tries it again.</summary>
+    public void ClearAsioGone() { lock (_asioGate) { _asioFailing = null; _asioGone = false; } }
+
+    /// <summary>Opens the driver for the chain about to start; false if its interface is not there.</summary>
+    private bool OpenAsio(string driver)
+    {
+        CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
+        try
+        {
+            _openedAsio = new AsioOut(driver);
+            ClearAsioGone();
+            Log.Clear("asio-open");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Once("asio-open", $"[surround] {driver} could not be opened: interface not connected, or used by another program{(ex.Message == "" ? "" : " (" + ex.Message + ")")}");
+            var now = Environment.TickCount64;
+            var toldNow = false;
+            lock (_asioGate)
+            {
+                if (_asioFailing != driver) { _asioFailing = driver; _asioFailingSince = now; _asioGone = false; }
+                var patience = now - StartedAt < 60_000 ? 10_000 : 3_000;
+                if (!_asioGone && now - _asioFailingSince >= patience) { _asioGone = true; toldNow = true; }
+            }
+            // The app changes the profile to another output (ConnectedOutput).
+            if (toldNow) ThreadPool.QueueUserWorkItem(_ => DevicesChanged?.Invoke());
+            return false;
+        }
+    }
+
+    private AsioOut TakeAsio(string driver)
+    {
+        var asio = _openedAsio ?? new AsioOut(driver);
+        _openedAsio = null;
+        Volatile.Write(ref _asioRead, Environment.TickCount64);
+        return asio;
+    }
     private bool Switching => _inSwitch || Environment.TickCount64 - Interlocked.Read(ref _switchMark) < SwitchGraceMs;
 
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
@@ -151,6 +204,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public (string Device, string? Problem, string? Fix, bool Switching) OutputStatus()
     {
         var (device, problem, fix) = CheckOutput();
+        // An interface that cannot be opened yet: tried for some seconds, then the output is replaced.
+        lock (_asioGate) if (_running is not null && _waitingFor is not null && _asioFailing == _waitingFor && !_asioGone) return (device, null, null, true);
         if (problem is null) { _problemSince = 0; return (device, null, null, false); }
         // While Sidebar changes the output, and for 3 s after, what Windows shows is not wrong yet: "Switching ..."
         // instead. A warning only when it really did not work.
@@ -457,6 +512,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (gone) return;
         if (_running is null) return;
         if (!_config.AutoReconnect) return;
+        // An interface unplugged while it plays: many ASIO drivers report nothing, they just stop asking for sound.
+        if (_output is AsioOut && Environment.TickCount64 - Volatile.Read(ref _asioRead) > 3000)
+        {
+            Volatile.Write(ref _asioRead, long.MaxValue / 2); // reported once
+            StreamFailed("ASIO output", new TimeoutException("the interface no longer asks for sound"));
+            return;
+        }
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
         _audio.BeginInvoke(Reconnect);
     }
@@ -469,7 +531,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _lastReconnect = DateTime.UtcNow;
         Log.Once("reconnect", "[surround] reconnecting (again every 5 s until it works, logged once)");
         _running = null;
-        Switch(running, false);
+        // Quiet: a retry every few seconds kept the panel at "Switching ..." for good.
+        _inSwitch = true;
+        try { SwitchCore(running, false); }
+        finally { _inSwitch = false; }
     }
 
     public sealed class EqSlotData
@@ -896,7 +961,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             _lastGame = game;
             _lastSettings = settings;
             ClearRestartNotice(game);
-            ApplyConnected(game, settings); // a missing output is replaced in the profile by the app (ConnectedOutput)
+            // On the audio thread as a whole: a reconnect running at the same moment sets _running when it ends, so
+            // looking at _running from here could miss it, and the old output came back after the new one was chosen.
+            // (A missing output is replaced in the profile by the app, see ConnectedOutput.)
+            _audio.Invoke(() => ApplyConnected(game, settings));
         }
     }
 
@@ -1082,6 +1150,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
             Status = Detail = "";
+            ClearAsioGone();
             return;
         }
 
@@ -1104,7 +1173,16 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // The chosen output is not connected: Windows keeps playing as usual (not to Hi-Fi Cable, where nothing
             // would be heard) and surround starts as soon as it is there (the watchdog looks every 3 s).
             // The output: an ASIO driver (Real Surround, or Normal / Virtual Surround through ASIO) or a Windows device.
-            var asioOut = want.StartsWith("speakers") ? _asio : IsAsio(_device) ? AsioName(_device) : null;
+            var asioOut = want.StartsWith("speakers") ? (_asio != "" ? _asio : AsioDriver ?? "") : IsAsio(_device) ? AsioName(_device) : null;
+            if (asioOut is null) ClearAsioGone();
+            else if (asioOut != "" && AsioDrivers().Contains(asioOut) && !OpenAsio(asioOut))
+            {
+                // Before anything is changed in Windows, so a retry never touches the Windows output.
+                _waitingFor = asioOut;
+                Status = AsioGone(asioOut) ? $"{asioOut} is not connected, or another program is using it" : "";
+                _running = want;
+                return;
+            }
             var missing = asioOut is not null
                 ? (asioOut != "" && !AsioDrivers().Contains(asioOut) ? asioOut : null)
                 : (_device != "" && IsGone(enumerator, _device) ? DeviceName(enumerator, _device) : null);
@@ -1184,6 +1262,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             StopStreams();
             Status = "Surround could not start";
             _running = want;
+        }
+        finally
+        {
+            // Opened, but the chain did not get as far as using it.
+            try { _openedAsio?.Dispose(); } catch { }
+            _openedAsio = null;
         }
     }
 
@@ -1349,7 +1433,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             {
                 // No Windows volume on ASIO: Hi-Fi Cable's volume becomes Sidebar's own gain, from the first sound on.
                 volume = AsioVolume(cable, asioDriver, true);
-                var asio = new AsioOut(asioDriver);
+                var asio = TakeAsio(asioDriver);
                 output = asio;
                 asio.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
             }
@@ -1416,7 +1500,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // ASIO has no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. Made before playing (it only
             // reads the cable's volume), so the first sound already has it.
             volume = AsioVolume(cable, driver, false);
-            asio = new AsioOut(driver);
+            asio = TakeAsio(driver);
             asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f));
             asio.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("ASIO output", e.Exception); };
             capture.Failed += ex => StreamFailed("Hi-Fi Cable loopback", ex);
@@ -1443,8 +1527,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var drivers = AsioOut.GetDriverNames();
-        var driver = _asio != "" && drivers.Contains(_asio) ? _asio
-            : _config.AsioDriver is { } d && drivers.Contains(d) ? d : drivers.FirstOrDefault();
+        var driver = _asio != "" && drivers.Contains(_asio) ? _asio : AsioDriver; // the same one SwitchCore opened
         if (driver is null)
         {
             Status = "No ASIO driver found";
@@ -1458,14 +1541,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         // plain order 1 to 8 use "Swap side and rear" (the same thing); "straight" is only left from older profiles.
         int[] map = channels == 6 ? _config.Map51 : straight ? [0, 1, 2, 3, 4, 5, 6, 7] : _config.Map71;
         AsioOut asio;
-        try { asio = new AsioOut(driver); }
-        catch (Exception ex)
-        {
-            Log.Once("asio-open", $"[surround] ASIO driver {driver} could not be opened: {ex.Message}");
-            capture.Dispose();
-            Status = "ASIO device is in use. Close VB-Audio ASIO Bridge.";
-            return;
-        }
+        try { asio = TakeAsio(driver); }
+        catch { capture.Dispose(); throw; }
         var outChannels = Math.Min(asio.DriverOutputChannelCount, map.Max() + 1);
         var buffer = new DriftBuffer(outChannels, inRate, inRate, inRate / 100, Math.Clamp(_config.BufferSamples, 64, 1024)); // ASIO runs at the cable's rate
         var frame = new float[outChannels];
@@ -1537,6 +1614,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         public int Read(byte[] dest, int offset, int count)
         {
+            if (!proAudio) Volatile.Write(ref _asioRead, Environment.TickCount64); // see Watchdog
             if (proAudio && !_registered) { _registered = true; Native.ProAudioThread(); }
             var frames = count / (4 * buffer.Channels);
             var needed = frames * buffer.Channels;

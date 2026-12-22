@@ -108,6 +108,8 @@ public sealed class EngineHost : IDisposable
     public event Action? StatusChanged;
     public event Action? DevicesChanged;
     public string? GoneSoundDevice => _surround.GoneDevice;
+    public bool AsioGone(string driver) => _surround.AsioGone(driver);
+    public void ClearAsioGone() => _surround.ClearAsioGone();
     /// <summary>The output was changed in Windows (device id, whether it is Hi-Fi Cable).</summary>
     public event Action<string, bool, string>? WindowsOutputChanged;
     public event Action<bool>? SoundSwitching;

@@ -248,7 +248,7 @@ opened again after a moment; one that is missing is opened when it comes back.
 - **Virtual Surround Host and the VB-Audio ASIO Bridge** are closed while Sidebar runs (see *Desktop versions*): both
   would take the same sound from Hi-Fi Cable and play it a second time. Live Meter only measures and may keep running.
 - **The ASIO interface must be free.** Another program holding the ASIO driver (a DAW, the ASIO Bridge) blocks it; the
-  Sound page says *ASIO device is in use*.
+  interface then counts as not connected.
 - **Same sample rate for Real Surround:** the ASIO interface runs at Hi-Fi Cable's rate. If it refuses that rate, the
   Sound page says so; set both to the same rate (e.g. 48 kHz).
 
@@ -259,7 +259,7 @@ opened again after a moment; one that is missing is opened when it comes back.
 | *Restart the game so it uses the new speaker layout* | Restart the game. |
 | *Set Hi-Fi Cable Input to … in the Windows sound settings* | Windows refused the speaker layout: set it there by hand (*Configure*). |
 | *… cannot take …* / *Hi-Fi Cable Input does not take …* | Choose another sample rate or bit depth under *Format of the chain*. |
-| *ASIO device is in use* | Close the program that holds the ASIO driver. |
+| *… is not connected, or another program is using it* | Connect the interface, or close the program that holds its ASIO driver. Only shown if there is no other output to play on. |
 | *ASIO device refused … kHz* | Set the interface and Hi-Fi Cable to the same sample rate. |
 | *No ASIO driver found* | Install your interface's ASIO driver. |
 | *Audio device stopped* | Turn on *Auto-reconnect*, or choose the output again. |
