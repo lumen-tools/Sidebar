@@ -90,19 +90,53 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private long _asioFailingSince;
     private bool _asioGone;
     private AsioOut? _openedAsio;   // opened by the check in SwitchCore, taken over by the chain that starts
-    private static readonly long StartedAt = Environment.TickCount64;
+    private long _asioStalledAt;    // the interface stopped asking for sound while playing (0: it did not)
+    private long _startedAt = Environment.TickCount64; // Sidebar's start, or the last time the PC woke up
+    private long _asioCheckAt = Environment.TickCount64;
+    private System.Threading.Timer? _asioTimer;
+
+    /// <summary>
+    /// Devices may be away for a moment without being unplugged: Sidebar is changing the output or a format, or the PC
+    /// has just started or woken up.
+    /// </summary>
+    public bool Unsettled => Switching || Environment.TickCount64 - Interlocked.Read(ref _startedAt) < 60_000;
+
+    /// <summary>
+    /// Twice a second. An interface unplugged while it plays: many ASIO drivers report nothing, they just stop asking
+    /// for sound (normally they ask every few milliseconds).
+    /// </summary>
+    private void CheckAsio()
+    {
+        var now = Environment.TickCount64;
+        if (now - Interlocked.Exchange(ref _asioCheckAt, now) > 10_000)
+        {
+            // This check itself was away that long: the PC slept. Interfaces need a moment to come back.
+            Interlocked.Exchange(ref _startedAt, now);
+            if (Volatile.Read(ref _asioRead) < now) Volatile.Write(ref _asioRead, now);
+            return;
+        }
+        if (_stopping || _output is not AsioOut || now - Volatile.Read(ref _asioRead) <= 2000) return;
+        Volatile.Write(ref _asioRead, long.MaxValue / 2); // reported once
+        Log.Info("[surround] the ASIO interface no longer asks for sound");
+        if (!_config.AutoReconnect) { Status = "Audio device stopped (ASIO output)"; return; }
+        lock (_asioGate) _asioStalledAt = now - 2000;
+        Status = "Reconnecting audio device\u2026";
+        _audio.BeginInvoke(() => { _lastReconnect = default; Reconnect(); }); // at once: the silence was the wait
+    }
+
     private static long _asioRead;  // when an ASIO driver last asked for sound
 
     /// <summary>The driver is installed, but its interface could not be opened for some time.</summary>
     public bool AsioGone(string driver) { lock (_asioGate) return _asioGone && _asioFailing == driver; }
 
     /// <summary>Forget that an interface was gone: choosing it again tries it again.</summary>
-    public void ClearAsioGone() { lock (_asioGate) { _asioFailing = null; _asioGone = false; } }
+    public void ClearAsioGone() { lock (_asioGate) { _asioFailing = null; _asioGone = false; _asioStalledAt = 0; } }
 
     /// <summary>Opens the driver for the chain about to start; false if its interface is not there.</summary>
     private bool OpenAsio(string driver)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
+        var began = Environment.TickCount64; // some drivers take seconds to say that the interface is missing: that counts
         try
         {
             _openedAsio = new AsioOut(driver);
@@ -117,8 +151,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var toldNow = false;
             lock (_asioGate)
             {
-                if (_asioFailing != driver) { _asioFailing = driver; _asioFailingSince = now; _asioGone = false; }
-                var patience = now - StartedAt < 60_000 ? 10_000 : 3_000;
+                if (_asioFailing != driver) { _asioFailing = driver; _asioFailingSince = _asioStalledAt != 0 ? _asioStalledAt : began; _asioGone = false; }
+                var patience = now - Interlocked.Read(ref _startedAt) < 60_000 ? 10_000 : 3_000;
                 if (!_asioGone && now - _asioFailingSince >= patience) { _asioGone = true; toldNow = true; }
             }
             // The app changes the profile to another output (ConnectedOutput).
@@ -304,6 +338,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch (Exception ex) { Log.Error("[surround] device notifications could not be set up", ex); }
         _reconnectTimer = new System.Threading.Timer(_ => Watchdog(), null, 5000, 3000);
+        _asioTimer = new System.Threading.Timer(_ => CheckAsio(), null, 500, 500);
         Dispatcher? d = null;
         using var ready = new ManualResetEventSlim();
         var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); })
@@ -512,13 +547,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         if (gone) return;
         if (_running is null) return;
         if (!_config.AutoReconnect) return;
-        // An interface unplugged while it plays: many ASIO drivers report nothing, they just stop asking for sound.
-        if (_output is AsioOut && Environment.TickCount64 - Volatile.Read(ref _asioRead) > 3000)
-        {
-            Volatile.Write(ref _asioRead, long.MaxValue / 2); // reported once
-            StreamFailed("ASIO output", new TimeoutException("the interface no longer asks for sound"));
-            return;
-        }
         if (_output is not null && _output.PlaybackState == PlaybackState.Playing) return;
         _audio.BeginInvoke(Reconnect);
     }
@@ -1614,7 +1642,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
         public int Read(byte[] dest, int offset, int count)
         {
-            if (!proAudio) Volatile.Write(ref _asioRead, Environment.TickCount64); // see Watchdog
+            if (!proAudio) Volatile.Write(ref _asioRead, Environment.TickCount64); // see CheckAsio
             if (proAudio && !_registered) { _registered = true; Native.ProAudioThread(); }
             var frames = count / (4 * buffer.Channels);
             var needed = frames * buffer.Channels;
@@ -1685,6 +1713,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         try { if (_statusWritten) File.Delete(VshStatusFile); } catch { }
         _devicesTimer?.Dispose();
         _reconnectTimer?.Dispose();
+        _asioTimer?.Dispose();
         try
         {
             _audio.Invoke(() =>

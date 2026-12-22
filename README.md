@@ -201,9 +201,9 @@ marked *(ASIO)*. Hi-Fi Cable itself is not listed: it is only the device the gam
   device in the mode it remembers for it. Choosing Hi-Fi Cable by hand in Windows while in *Normal* is switched back,
   because nothing would be heard.
 - **An output that is not connected** (headphones unplugged, a USB interface off) is replaced by the device Windows
-  plays to, in that device's mode, without a warning. A device counts as gone only after three seconds (an ASIO
-  interface right after the start: about ten), because
-  Windows briefly reports devices as inactive while their format changes.
+  plays to, in that device's mode, without a warning. A device counts as gone after a short wait: one second
+  normally, three while Sidebar is switching or shortly after the PC started or woke up (an ASIO interface: three, then
+  ten), because devices are briefly away then without being unplugged.
 - **A running game may need a restart** after the speaker layout changed (it opened Hi-Fi Cable with the old one).
   The Sound page says so until that game has closed.
 - **Swap Side/Rear** (Virtual Surround and 7.1): for games that send the side and rear surrounds the other way round.

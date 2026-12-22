@@ -634,7 +634,8 @@ public sealed class App : Application
         {
             var now = DateTime.UtcNow;
             if (_missingId != missing) { _missingId = missing; _missingAt = now; }
-            var wait = _missingAt + TimeSpan.FromSeconds(3) - now;
+            // Nothing going on that could explain it: unplugged, so 1 s is enough.
+            var wait = _missingAt + TimeSpan.FromSeconds(_engines.SoundUnsettled ? 3 : 1) - now;
             if (wait > TimeSpan.Zero)
             {
                 ThreadPool.QueueUserWorkItem(_ =>
