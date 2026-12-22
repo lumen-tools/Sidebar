@@ -434,30 +434,3 @@ index 374ff9e..72ce11e 100644
  
          auto status = StartTraceW(&mSessionHandle, sessionName, &sessionProps);
          if (status != ERROR_SUCCESS) {
-diff --git a/fork/src/hud_elements.cpp b/fork/src/hud_elements.cpp
-index b30bce5..0dc3d4a 100644
---- a/fork/src/hud_elements.cpp
-+++ b/fork/src/hud_elements.cpp
-@@ -1264,7 +1264,9 @@ void HudElements::battery(){
-                     char time_buffer[32];
-                     snprintf(time_buffer, sizeof(time_buffer), "%02d:%02d", static_cast<int>(hours), static_cast<int>(minutes));
- 
--                    if (!HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_horizontal] && !HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_hud_compact]){
-+                    // Without the wattage (level 3) the time fits right next to the percent, no extra row needed.
-+                    if (!HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_horizontal] && !HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_hud_compact]
-+                        && HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_battery_watt]){
-                         ImGui::TableNextRow();
-                         ImGui::NextColumn();
-                         ImGui::PushFont(HUDElements.sw_stats->font_small);
-diff --git a/fork/src/overlay_params.cpp b/fork/src/overlay_params.cpp
-index 27c2e52..9d9259d 100644
---- a/fork/src/overlay_params.cpp
-+++ b/fork/src/overlay_params.cpp
-@@ -1420,6 +1420,7 @@ void presets(int preset, struct overlay_params *params, bool inherit) {
-          add_to_options(params, "gpu_mem_clock", "1");
-          add_to_options(params, "gpu_core_clock", "1");
-          add_to_options(params, "battery", "1");
-+         add_to_options(params, "battery_time", "1");
-          add_to_options(params, "hdr", "1");
-          add_to_options(params, "debug", "0");
-          break;
