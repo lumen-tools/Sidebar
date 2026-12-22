@@ -249,7 +249,6 @@ function soundRows() {
 // One routing: standard and swapped are the swap switch, everything else is custom.
 const STANDARD_MAP = [0, 1, 2, 3, 6, 7, 4, 5], SWAPPED_MAP = [0, 1, 2, 3, 4, 5, 6, 7];
 const SPEAKERS = ["Left", "Right", "Center", "Subwoofer (LFE)", "Side left", "Side right", "Rear left", "Rear right"];
-const CABLE_CHANNELS = ["Left", "Right", "Center", "LFE", "Rear left", "Rear right", "Side left", "Side right"];
 const ROUTING_TEXT = { standard: "Standard channel routing", swapped: "Side/Rear swapped", custom: "Custom channel routing" };
 
 function routingOf(s) {
@@ -270,10 +269,10 @@ function channelRows() {
   const s = state.settings;
   const map = routingOf(s);
   return [
-    { kind: "note", tone: "info", text: "Which channel of Hi-Fi Cable each speaker plays (7.1). Standard is right for almost everything." },
+    { kind: "note", tone: "info", text: "The channel of Hi-Fi Cable (1 to 8) that each speaker plays. Standard is right for almost everything." },
     { kind: "info", label: "Routing", sub: ROUTING_TEXT[routingName(s)] },
     ...SPEAKERS.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
-      options: [...CABLE_CHANNELS.map((c, n) => [String(n), c]), ["-1", "None"]],
+      options: [["-1", "Off"], ...SPEAKERS.map((_, n) => [String(n), String(n + 1)])],
       set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
     { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(STANDARD_MAP) },
   ];
