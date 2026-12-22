@@ -17,7 +17,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
 {
     /// <summary>While Sidebar's copy runs, a desktop HWiNFO opened meanwhile is closed: both would write to the same place.</summary>
     public bool Active => _process is { HasExited: false };
-    public string[] DesktopNames { get; } = ["HWiNFO64", "HWiNFO32"];
+    public string[] DesktopNames => Active ? ["HWiNFO64", "HWiNFO32"] : []; // otherwise it is yours to use
 
     private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "hwinfo");
     private volatile Process? _process;
