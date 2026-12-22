@@ -1086,15 +1086,15 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
-    /// <summary>A custom channel routing ("0,1,2,3,6,7,4,5"): eight cable channels or -1; null if it is not one.</summary>
-    public static int[]? ParseMap(string? text)
+    /// <summary>A custom channel routing ("0,1,2,3,6,7,4,5"): one cable channel or -1 for each speaker; null if it is not one.</summary>
+    public static int[]? ParseMap(string? text, int channels = 8)
     {
         if (string.IsNullOrEmpty(text) || text.Length > 40) return null;
         var parts = text.Split(',');
-        var map = new int[8];
-        if (parts.Length != 8) return null;
-        for (var i = 0; i < 8; i++)
-            if (!int.TryParse(parts[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out map[i]) || map[i] is < -1 or > 7) return null;
+        var map = new int[channels];
+        if (parts.Length != channels) return null;
+        for (var i = 0; i < channels; i++)
+            if (!int.TryParse(parts[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out map[i]) || map[i] < -1 || map[i] >= channels) return null;
         return map;
     }
 
@@ -1113,6 +1113,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         // A custom routing takes the place of the swap.
         if (want is not null && settings.SurroundMode is "headphones" or "speakers71")
             want += ParseMap(settings.SurroundMap) is { } map ? "|map:" + string.Join(",", map) : settings.SwapSideRear ? "|swap" : "";
+        // 5.1 and stereo through ASIO have their own routing.
+        else if (want is not null && settings.SurroundMode == "speakers51" && ParseMap(settings.SurroundMap51, 6) is { } map51)
+            want += "|map:" + string.Join(",", map51);
+        else if (want is not null && settings.SurroundMode == "passthrough" && ParseMap(settings.SurroundMapStereo, 2) is { } map2)
+            want += "|map:" + string.Join(",", map2);
         var device = settings.SurroundDevice ?? "";
         var asio = settings.SurroundAsio ?? "";
         var outputChanged = device != _device || asio != _asio;
@@ -1347,8 +1352,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var channels = ChannelsFor(want);
             var swap = want.EndsWith("|swap");
             var plain = swap ? want[..^"|swap".Length] : want;
-            var map = swap ? SwappedMap : StandardMap;
-            if (plain.LastIndexOf("|map:", StringComparison.Ordinal) is var at and > 0 && ParseMap(plain[(at + 5)..]) is { } custom)
+            var map = channels < 8 ? Enumerable.Range(0, channels).ToArray() : swap ? SwappedMap : StandardMap;
+            if (plain.LastIndexOf("|map:", StringComparison.Ordinal) is var at and > 0 && ParseMap(plain[(at + 5)..], channels) is { } custom)
             {
                 map = custom;
                 plain = plain[..at];
@@ -1385,7 +1390,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
             Status = "";
             if (plain.StartsWith("headphones|")) StartHeadphones(enumerator, cableOut, plain["headphones|".Length..], map);
-            else if (plain == "passthrough") StartPassthrough(cableOut);
+            else if (plain == "passthrough") StartPassthrough(cableOut, map);
             else StartSpeakers(cableOut, channels, straight, map);
 
             _running = want;
@@ -1616,7 +1621,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     /// goes unchanged to the interface's outputs 1 and 2. The volume keys become Sidebar's own gain (ASIO has no
     /// Windows volume).
     /// </summary>
-    private void StartPassthrough(MMDevice cable)
+    private void StartPassthrough(MMDevice cable, int[] routing)
     {
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var driver = IsAsio(_device) ? AsioName(_device) : _asio;
@@ -1632,8 +1637,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var block = new float[frames * 2];
             for (var f = 0; f < frames; f++)
             {
-                block[f * 2] = samples[f * inChannels];
-                block[f * 2 + 1] = inChannels > 1 ? samples[f * inChannels + 1] : samples[f * inChannels];
+                for (var c = 0; c < 2; c++)
+                    if (routing[c] >= 0) block[f * 2 + c] = samples[f * inChannels + Math.Min(routing[c], inChannels - 1)];
             }
             buffer.Write(block, frames);
         };
@@ -1693,7 +1698,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var frame = new float[outChannels];
         // The routing is applied before the channel order (in the cable's order: L R C LFE, rear pair, side pair).
         var source = Enumerable.Range(0, Math.Max(inChannels, 8)).ToArray();
-        if (inChannels >= 8) source = [routing[0], routing[1], routing[2], routing[3], routing[6], routing[7], routing[4], routing[5]];
+        if (routing.Length == 6) routing.CopyTo(source, 0); // 5.1: L R C LFE and the surround pair, in the cable's order
+        else if (inChannels >= 8) source = [routing[0], routing[1], routing[2], routing[3], routing[6], routing[7], routing[4], routing[5]];
 
         capture.Data += (samples, frames) =>
         {

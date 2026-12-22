@@ -11,7 +11,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -222,9 +222,10 @@ function soundRows() {
       ? [{ kind: "switch", id: "swapSideRear", label: "Swap Side/Rear", value: routingOf(s).slice(4).join() === "4,5,6,7",
           sub: "For games that mix up the surround pairs",
           // The quick way to change the routing: side and rear trade places in it, whatever else it says.
-          set: () => { const m = routingOf(s); setRouting([...m.slice(0, 4), m[6], m[7], m[4], m[5]]); } },
-         { kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") }]
+          set: () => { const m = routingOf(s); setRouting([...m.slice(0, 4), m[6], m[7], m[4], m[5]]); } }]
       : []),
+    // Always there; every format has its own routing.
+    { kind: "action", id: "openChannels", label: "Channels \u203a", sub: ROUTING_TEXT[routingName(s)], run: () => openPage("channels") },
     // As in Virtual Surround Host: volume keys, headphone correction (AutoEq), auto-reconnect.
     { heading: "Output" },
     ...outputRows(off),
@@ -251,12 +252,32 @@ const STANDARD_MAP = [0, 1, 2, 3, 6, 7, 4, 5], SWAPPED_MAP = [0, 1, 2, 3, 4, 5, 
 const SPEAKERS = ["Left", "Right", "Center", "Subwoofer (LFE)", "Side left", "Side right", "Rear left", "Rear right"];
 const ROUTING_TEXT = { standard: "Standard channel routing", swapped: "Side/Rear swapped", custom: "Custom channel routing" };
 
-function routingOf(s) {
-  const m = (s.surroundMap || "").split(",").map(Number);
-  return m.length === 8 ? m : s.swapSideRear ? SWAPPED_MAP : STANDARD_MAP;
+// The setting of the current format, its speakers and its standard.
+function mapFormat(s) {
+  return s.surroundMode === "passthrough" ? { key: "surroundMapStereo", standard: [0, 1], name: "Stereo" }
+    : s.surroundMode === "speakers51" ? { key: "surroundMap51", standard: [0, 1, 2, 3, 4, 5], name: "5.1" }
+    : { key: "surroundMap", standard: STANDARD_MAP, name: "7.1" };
 }
-function routingName(s) { return s.surroundMap ? "custom" : s.swapSideRear ? "swapped" : "standard"; }
+function routingOf(s) {
+  const f = mapFormat(s);
+  const m = (s[f.key] || "").split(",").map(Number);
+  return m.length === f.standard.length ? m : f.key === "surroundMap" && s.swapSideRear ? SWAPPED_MAP : f.standard;
+}
+function routingName(s) {
+  const f = mapFormat(s);
+  return s[f.key] ? "custom" : f.key === "surroundMap" && s.swapSideRear ? "swapped" : "standard";
+}
 function setRouting(map) {
+  const f = mapFormat(state.settings);
+  if (f.key !== "surroundMap") {
+    const own = map.join(",");
+    const one = { [f.key]: own === f.standard.join(",") ? "" : own };
+    Object.assign(state.settings, one);
+    switchingUntil = Date.now() + 3000; setTimeout(render, 3100);
+    send({ type: "setMany", values: one });
+    render();
+    return;
+  }
   const text = map.join(",");
   const swapped = text === SWAPPED_MAP.join(",");
   const values = { surroundMap: swapped || text === STANDARD_MAP.join(",") ? "" : text, swapSideRear: swapped };
@@ -268,13 +289,16 @@ function setRouting(map) {
 function channelRows() {
   const s = state.settings;
   const map = routingOf(s);
+  const { standard, name: format } = mapFormat(s);
+  const speakers = SPEAKERS.slice(0, standard.length);
   return [
-    { kind: "note", tone: "info", text: "The channel of Hi-Fi Cable (1 to 8) that each speaker plays. Standard is right for almost everything." },
-    { kind: "info", label: "Routing", sub: ROUTING_TEXT[routingName(s)] },
-    ...SPEAKERS.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
-      options: [["-1", "Off"], ...SPEAKERS.map((_, n) => [String(n), String(n + 1)])],
+    { kind: "note", tone: "info", text: "The channel of Hi-Fi Cable (1 to " + standard.length + ") that each speaker plays. Standard is right for almost everything." },
+    ...(!s.surround ? [{ kind: "note", tone: "quiet", text: "Normal plays directly through Windows. This applies as soon as Virtual Surround, Real Surround or an ASIO output is on." }] : []),
+    { kind: "info", label: "Routing for " + format, sub: ROUTING_TEXT[routingName(s)] },
+    ...speakers.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
+      options: [["-1", "Off"], ...speakers.map((_, n) => [String(n), String(n + 1)])],
       set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
-    { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(STANDARD_MAP) },
+    { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(standard) },
   ];
 }
 
