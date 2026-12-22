@@ -277,6 +277,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // Virtual Surround's gain, before the limiter, for very loud rooms. It
     // changes while the sound plays on.
     private volatile float _roomGain = 1f;
+    public void SetRoomGain(int db) => _roomGain = (float)Math.Pow(10, Math.Clamp(db, -18, 0) / 20.0);
 
     private void NotePeaks(ReadOnlySpan<float> samples, int frames, int channels, float gain = 1f)
     {
@@ -1188,8 +1189,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private void ApplyConnected(GameInfo? game, PanelSettings settings)
     {
         _statusTimer ??= new System.Threading.Timer(_ => { PublishStatus(); if (_volumeKey is not null) _audio.BeginInvoke(KeepAsioVolume); }, null, 0, 2000);
-        _roomGain = int.TryParse(settings.SurroundGain, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var gainDb)
-            ? (float)Math.Pow(10, Math.Clamp(gainDb, -18, 0) / 20.0) : 1f;
+        SetRoomGain(int.TryParse(settings.SurroundGain, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var gainDb) ? gainDb : 0);
         var want = !settings.Surround ? null
             : settings.SurroundMode == "passthrough" ? "passthrough" // Normal through an ASIO output
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom

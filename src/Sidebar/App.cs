@@ -379,6 +379,9 @@ public sealed class App : Application
                 _engines.SetSurroundOption(on.GetString() ?? "", ov.ValueKind == JsonValueKind.True);
                 Dispatcher.BeginInvoke(PushState);
                 break;
+            case "gainLive" when msg.TryGetProperty("value", out var gl) && gl.TryGetInt32(out var gainDb):
+                _engines.SetRoomGain(gainDb); // the "set" that follows saves it
+                break;
             case "eqSearch" when msg.TryGetProperty("query", out var eqq):
             {
                 var query = eqq.GetString() ?? "";

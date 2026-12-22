@@ -218,7 +218,8 @@ function soundRows() {
       : []),
     ...(mode === "virtual"
       ? [{ kind: "slider", id: "surroundGain", label: "Gain", sub: "For very loud presets", min: -18, max: 0, step: 1,
-          value: parseInt(s.surroundGain || "0", 10), toValue: String, format: (n) => n + " dB" }]
+          value: parseInt(s.surroundGain || "0", 10), toValue: String, format: (n) => n + " dB",
+          live: (n) => send({ type: "gainLive", value: n }) }]
       : []),
     ...(mode === "real"
       ? [{ kind: "seg", id: "surroundMode", label: "Format", sub: "Sets Hi-Fi Cable in Windows to match", value: s.surroundMode,
@@ -1221,6 +1222,7 @@ function slide(row, n, input, label) {
   row.value = n;
   if (input) input.value = n;
   if (label) { if (label.tagName === "INPUT") label.value = !row.zeroIsValue && n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
+  if (row.live) row.live(n); // heard while it moves, saved once it rests
   clearTimeout(slideTimers[row.id]);
   slideTimers[row.id] = setTimeout(() => {
     if (row.commit) { row.commit(n); return; }
