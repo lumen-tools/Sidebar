@@ -18,6 +18,8 @@ internal sealed class VolumeFollower : IDisposable
     private MMDevice? _cableDevice, _phonesDevice;
     private DateTime _lastLookup;
     private int _holdTicks;
+    private float? _start;
+    private bool _otherUse;
     private bool _first = true;
     private bool _cableIsOutput = true;
     private DateTime _lastOutputCheck;
@@ -43,10 +45,17 @@ internal sealed class VolumeFollower : IDisposable
     /// <summary>Hi-Fi Cable's volume (0..1) as last read; NaN before the first read. Kept per mode for ASIO outputs.</summary>
     public float CableVolume { get; private set; } = float.NaN;
 
-    /// <param name="startVolume">ASIO output only: Hi-Fi Cable is set to this volume first (the one this output last
+    /// <summary>The volume this ASIO output started with; only a volume that was really set afterwards is kept.</summary>
+    public float StartedWith { get; private set; } = float.NaN;
+
+    /// <param name="otherUse">Windows device: it played the other way just before (headphones or speakers), so its own
+    /// volume belongs to that.</param>
+    /// <param name="startVolume">Hi-Fi Cable is set to this volume first (the one this output last
     /// had in this mode), so each mode keeps its own volume.</param>
-    public VolumeFollower(string cableId, string phonesId, float? startVolume = null)
+    public VolumeFollower(string cableId, string phonesId, float? startVolume = null, bool otherUse = false)
     {
+        _start = startVolume;
+        _otherUse = otherUse;
         _cableId = cableId;
         _phonesId = phonesId;
         // An ASIO output starts at its volume right away (set and read here, before the first sound), not at 100 %.
@@ -92,7 +101,8 @@ internal sealed class VolumeFollower : IDisposable
                 _cableIsOutput = isOutput;
             }
             if (!_cableIsOutput) { if (!NoPhones) SoftwareGain = 1f; return; }
-            CableVolume = scalar;
+            // Not while the cable still has the volume of the output before.
+            if (NoPhones || (!_first && _holdTicks == 0)) CableVolume = scalar;
 
             // An ASIO output has no Windows volume: the volume of Hi-Fi Cable becomes Sidebar's own gain.
             if (NoPhones)
@@ -110,10 +120,16 @@ internal sealed class VolumeFollower : IDisposable
                 if (_phones is not null)
                     try
                     {
-                        var start = _phones.MasterVolumeLevelScalar;
+                        var own = _phones.MasterVolumeLevelScalar;
+                        // Turned down somewhere else meanwhile: stays down.
+                        var start = _otherUse ? _start ?? Math.Min(own, FirstVolume) : _start is { } kept ? Math.Min(kept, own) : own;
+                        _start = null; _otherUse = false; // back on the cable later: the device's own volume counts
+                        StartedWith = start;
                         if (Math.Abs(start - scalar) > 0.005f)
-                            Log.Info($"[volume] Hi-Fi Cable {Pct(scalar)} -> {Pct(start)} (takes the headphones' volume)");
+                            Log.Info($"[volume] Hi-Fi Cable {Pct(scalar)} -> {Pct(start)} (the volume of this output)");
                         _cable.MasterVolumeLevelScalar = start;
+                        CableVolume = start;
+                        if (Math.Abs(own - start) > 0.005f) _phones.MasterVolumeLevelScalar = start;
                         _cable.Mute = _phones.Mute;
                         _holdTicks = 5; // Windows may report the new volume a moment later
                         return;
@@ -197,7 +213,7 @@ internal sealed class VolumeFollower : IDisposable
                 Log.Info($"[volume] Hi-Fi Cable {Pct(v.MasterVolumeLevelScalar)} -> {Pct(start)} ({(first ? "this output is used for the first time: it starts quietly" : "the volume this output had in this mode")})");
                 v.MasterVolumeLevelScalar = start;
             }
-            CableVolume = v.MasterVolumeLevelScalar;
+            CableVolume = StartedWith = v.MasterVolumeLevelScalar;
             var gain = v.Mute ? 0f : (float)Math.Pow(10, Math.Max(v.MasterVolumeLevel, -100) / 20);
             return gain;
         }

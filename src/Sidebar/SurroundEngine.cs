@@ -36,9 +36,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public int EqSlot { get; set; }    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
         public string? AsioDriver { get; set; }
-        // Hi-Fi Cable's volume per ASIO output: "<driver>|speakers" (Normal and Real Surround share it) and
-        // "<driver>|virtual" (headphones on the interface: a volume of their own).
+        // The volume per output (an ASIO driver or a Windows device id) and mode: "<output>|normal", "|virtual", "|speakers".
         public Dictionary<string, float> AsioVolumes { get; set; } = new();
+        public Dictionary<string, string> VolumeModes { get; set; } = new(); // the mode each Windows device was last used in
+        public bool VolumePerMode { get; set; } // until 2.1.6 Normal and Real Surround shared "|speakers" on ASIO
         // Windows channel order FL FR FC LFE BL BR SL SR (7.1) / FL FR FC LFE SL SR (5.1) -> ASIO output (0-based).
         public int[] Map71 { get; set; } = [0, 1, 2, 3, 6, 7, 4, 5];
         public int[] Map51 { get; set; } = [0, 1, 2, 3, 4, 5];
@@ -63,16 +64,63 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     /// <summary>A follower for an ASIO output, starting at the volume this output last had in this mode.</summary>
     /// ASIO has no volume of its own, so this is not optional: without it the interface would play at full volume.
-    private VolumeFollower? AsioVolume(MMDevice cable, string driver, bool virtualMode)
+    private VolumeFollower? AsioVolume(MMDevice cable, string driver, string mode)
     {
-        _volumeKey = driver + (virtualMode ? "|virtual" : "|speakers");
+        _volumeKey = driver + "|" + mode;
         return new VolumeFollower(cable.ID, "", _config.AsioVolumes.TryGetValue(_volumeKey, out var v) ? v : null);
     }
-    /// <summary>The volume of the running ASIO output is kept as soon as it changes, not only when it stops.</summary>
+    // Every mode (Normal, Virtual Surround, Real Surround) has a volume of its own on every device.
+    private const string NormalMode = "normal", VirtualMode = "virtual", RealMode = "speakers";
+
+    /// <summary>A follower for a Windows device, starting at the volume it last had in this mode.</summary>
+    private VolumeFollower? DeviceVolume(MMDevice cable, MMDevice device, string mode)
+    {
+        if (!_config.VolumeKeys) return null;
+        var (kept, otherUse) = EnterMode(device, mode);
+        _volumeKey = device.ID + "|" + mode;
+        return new VolumeFollower(cable.ID, device.ID, kept, otherUse);
+    }
+
+    /// <summary>
+    /// Normal: Windows plays to the device itself. After another mode it gets back the volume it had in Normal, before
+    /// Windows switches to it.
+    /// </summary>
+    private void NormalVolume(MMDevice device)
+    {
+        if (!_config.VolumeKeys) return;
+        try
+        {
+            var (kept, otherUse) = EnterMode(device, NormalMode);
+            if (!otherUse) return;
+            var volume = device.AudioEndpointVolume;
+            var own = volume.MasterVolumeLevelScalar;
+            var start = kept ?? Math.Min(own, 0.3f);
+            if (Math.Abs(start - own) < 0.005f) return;
+            volume.MasterVolumeLevelScalar = start;
+            Log.Info($"[volume] {device.FriendlyName} {own * 100:0}% -> {start * 100:0}% (its volume in Normal)");
+        }
+        catch (Exception ex) { Log.Once("normal-volume", "[volume] the volume for Normal could not be set: " + ex.Message); }
+    }
+
+    /// <summary>The volume kept for this mode, and whether the device was last used in another one.</summary>
+    private (float? Kept, bool OtherUse) EnterMode(MMDevice device, string mode)
+    {
+        _config.VolumeModes.TryGetValue(device.ID, out var before);
+        // In Normal the volume keys change the device itself, so what it has now is what was set there.
+        if (before == NormalMode && mode != NormalMode)
+            try { _config.AsioVolumes[device.ID + "|" + NormalMode] = device.AudioEndpointVolume.MasterVolumeLevelScalar; } catch { }
+        if (before != mode) { _config.VolumeModes[device.ID] = mode; SaveConfig(); }
+        return (_config.AsioVolumes.TryGetValue(device.ID + "|" + mode, out var v) ? v : null, before is not null && before != mode);
+    }
+
+    /// <summary>The volume of the running output is kept as soon as it changes, not only when it stops.</summary>
     private void KeepAsioVolume()
     {
         if (_volumeKey is not { } key || _volume is not { } volume || float.IsNaN(volume.CableVolume)) return;
-        if (_config.AsioVolumes.TryGetValue(key, out var old) && Math.Abs(old - volume.CableVolume) < 0.002f) return;
+        // Choosing an output (perhaps by mistake) is not using it: only a volume that was set is kept.
+        var known = _config.AsioVolumes.TryGetValue(key, out var old);
+        if (!known && float.IsNaN(volume.StartedWith)) return;
+        if (Math.Abs((known ? old : volume.StartedWith) - volume.CableVolume) < 0.005f) return;
         _config.AsioVolumes[key] = volume.CableVolume;
         SaveConfig();
     }
@@ -1284,10 +1332,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             var d = e.GetDevice(id);
             if (d.State != DeviceState.Active || IsCable(d)) { Log.Info("[surround] normal: the chosen output is not connected"); return; }
             var current = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            if (current.ID == d.ID) return;
+            if (current.ID == d.ID) { NormalVolume(d); return; }
             SwitchState?.Invoke(true);
             try
             {
+                NormalVolume(d);
                 if (SetOwnDefault(d.ID)) Log.Info($"[surround] normal: Windows plays to {d.FriendlyName}");
                 else retry = true;
             }
@@ -1341,7 +1390,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // so on/off is a direct A/B comparison.
             var target = _device != "" ? _device : HeadphonesDevice;
             if (_running is not null && target is { } phones)
-                try { if (SetOwnDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
+                try { using (var e = new MMDeviceEnumerator()) NormalVolume(e.GetDevice(phones)); if (SetOwnDefault(phones)) Log.Info("[surround] off: Windows plays to the headphones again"); }
                 catch (Exception ex) { Log.Error("[surround] headphones could not be made the Windows output", ex); }
             _running = null;
             Status = Detail = "";
@@ -1635,7 +1684,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (asioDriver is not null)
             {
                 // No Windows volume on ASIO: Hi-Fi Cable's volume becomes Sidebar's own gain, from the first sound on.
-                volume = AsioVolume(cable, asioDriver, true);
+                volume = AsioVolume(cable, asioDriver, VirtualMode);
                 var asio = TakeAsio(asioDriver);
                 output = asio;
                 asio.Init(new BufferProvider(buffer, outRate, () => volume?.SoftwareGain ?? 1f));
@@ -1653,7 +1702,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             output.Play();
             // Only once the chain runs: a follower of a chain that did not start would keep changing the volume.
             // ASIO has no Windows volume: the volume keys become Sidebar's own gain.
-            if (asioDriver is null) volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, phones!.ID) : null;
+            if (asioDriver is null) volume = DeviceVolume(cable, phones!, VirtualMode);
         }
         catch
         {
@@ -1705,7 +1754,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             // ASIO has no Windows volume: Hi-Fi Cable's volume becomes Sidebar's own gain. Made before playing (it only
             // reads the cable's volume), so the first sound already has it.
-            volume = AsioVolume(cable, driver, false);
+            volume = AsioVolume(cable, driver, NormalMode);
             asio = TakeAsio(driver);
             asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f));
             asio.PlaybackStopped += (_, e) => { if (e.Exception is not null) StreamFailed("ASIO output", e.Exception); };
@@ -1812,7 +1861,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             StartMeter(inChannels);
             capture.Start();
             output.Play();
-            volume = _config.VolumeKeys ? new VolumeFollower(cable.ID, device.ID) : null;
+            volume = DeviceVolume(cable, device, RealMode);
         }
         catch
         {
@@ -1882,8 +1931,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         };
 
         // Same as Normal and Virtual Surround on an ASIO output: Hi-Fi Cable's volume becomes Sidebar's own gain, so
-        // switching the mode keeps the volume.
-        var volume = AsioVolume(cable, driver, false);
+        // the volume keys work here too (each mode has its own volume).
+        var volume = AsioVolume(cable, driver, RealMode);
         try { asio.Init(new BufferProvider(buffer, inRate, () => volume?.SoftwareGain ?? 1f)); }
         catch (Exception ex)
         {
@@ -1959,11 +2008,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         StartMeter(0);
         _stopping = true;
         // An ASIO output's volume is kept for its mode (Normal/Real Surround or Virtual Surround).
-        if (_volume is not null && _volumeKey is not null && !float.IsNaN(_volume.CableVolume))
-        {
-            _config.AsioVolumes[_volumeKey] = _volume.CableVolume;
-            try { SaveConfig(); } catch { }
-        }
+        try { KeepAsioVolume(); } catch { }
         _volumeKey = null;
         try { _volume?.Dispose(); } catch { }
         _volume = null;
@@ -1982,6 +2027,10 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         try { if (File.Exists(_configPath)) _config = JsonSerializer.Deserialize<Config>(File.ReadAllText(_configPath)) ?? new(); }
         catch (Exception ex) { Log.Error("surround.json could not be read", ex); }
+        if (_config.VolumePerMode) return;
+        _config.VolumePerMode = true;
+        foreach (var (key, volume) in _config.AsioVolumes.ToArray())
+            if (key.EndsWith("|" + RealMode)) _config.AsioVolumes.TryAdd(key[..^RealMode.Length] + NormalMode, volume);
     }
 
     /// <summary>"Reset all settings": headphones, ASIO driver, format, buffer and correction back to their defaults.</summary>
