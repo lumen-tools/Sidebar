@@ -1033,6 +1033,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _restartFor = null;
     }
 
+    private volatile string? _playsTo; // the device the sound goes to, for Live Meter (1.2.0 or newer)
+
     private void PublishStatus()
     {
         ClearRestartNotice(_lastGame); // checked every 2 s: a closed game window is not reported as a game change
@@ -1050,7 +1052,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 _cableName = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).FirstOrDefault(IsCable)?.FriendlyName;
             }
             // "name=Sidebar": Live Meter (1.1.6 or newer) then says "Sidebar: ..." instead of "VSH: ...".
-            var text = $"routing={(running.Contains("|map:") ? "custom" : running.EndsWith("|swap") ? "swapped" : "standard")}\ndevice={_cableName ?? "Hi-Fi Cable Input"}\nname=Sidebar\n";
+            var text = $"routing={(running.Contains("|map:") ? "custom" : running.EndsWith("|swap") ? "swapped" : "standard")}\ndevice={_cableName ?? "Hi-Fi Cable Input"}\nname=Sidebar\n"
+                + (_playsTo is { Length: > 0 } output ? $"output={output}\n" : "");
             Directory.CreateDirectory(Path.GetDirectoryName(VshStatusFile)!);
             if (File.Exists(VshStatusFile) && File.ReadAllText(VshStatusFile) == text) File.SetLastWriteTime(VshStatusFile, DateTime.Now);
             else File.WriteAllText(VshStatusFile, text);
@@ -1485,6 +1488,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             if (phones is null) throw new InvalidOperationException("no headphones device");
         }
+        _playsTo = asioDriver is not null ? asioDriver + " (ASIO)" : phones!.FriendlyName;
 
         var capture = new LoopbackSource(cable);
         var inRate = capture.SampleRate;
@@ -1617,6 +1621,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         CloseDesktop(); // the ASIO Bridge would hold the ASIO driver and play the cable a second time
         var driver = IsAsio(_device) ? AsioName(_device) : _asio;
         if (driver == "" || !AsioDrivers().Contains(driver)) { Status = "No ASIO driver found"; return; }
+        _playsTo = driver + " (ASIO)";
         var capture = new LoopbackSource(cable);
         var inRate = capture.SampleRate;
         var inChannels = capture.Channels;
@@ -1672,6 +1677,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             Status = "No ASIO driver found";
             return;
         }
+        _playsTo = driver + " (ASIO)";
 
         var capture = new LoopbackSource(cable);
         var inRate = capture.SampleRate;
