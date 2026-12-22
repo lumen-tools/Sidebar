@@ -7,7 +7,8 @@ namespace Sidebar;
 /// Which ASIO drivers are not running, for "(STOPPED)" in the Output list. A driver stays installed while its interface
 /// is unplugged or used up by another program; only opening it shows whether it runs. So while the panel is open, every
 /// driver is opened for a moment (never the one Sidebar plays on): all of them when the panel opens or a device comes or
-/// goes, the stopped ones again every 5 s, so an interface plugged in loses the mark by itself. With the panel closed
+/// goes, the stopped ones again every 5 s in the minute after that (an interface needs a moment to start), else every
+/// minute: opening a driver can hold up Windows' own handling of the same sound chip. With the panel closed
 /// nothing is opened. On a thread of its own: some drivers take seconds to say that the interface is missing.
 /// </summary>
 internal sealed class AsioPresence : IDisposable
@@ -17,7 +18,7 @@ internal sealed class AsioPresence : IDisposable
     public event Action? Changed;
 
     private readonly Func<string?> _inUse;
-    private readonly Func<bool> _busy;
+    private readonly Func<bool> _busy, _recent;
     private readonly object _lock = new();
     private readonly HashSet<string> _stopped = [];
     private readonly AutoResetEvent _wake = new(false);
@@ -32,7 +33,8 @@ internal sealed class AsioPresence : IDisposable
 
     /// <param name="inUse">The driver Sidebar plays on (null: none); it is not opened a second time.</param>
     /// <param name="busy">The output is being switched: no check meanwhile.</param>
-    public AsioPresence(Func<string?> inUse, Func<bool> busy) { _inUse = inUse; _busy = busy; }
+    /// <param name="recent">A device came or went a short time ago: stopped drivers are looked at more often.</param>
+    public AsioPresence(Func<string?> inUse, Func<bool> busy, Func<bool> recent) { _inUse = inUse; _busy = busy; _recent = recent; }
 
     public string[] Stopped { get { lock (_lock) return [.. _stopped]; } }
 
@@ -90,7 +92,7 @@ internal sealed class AsioPresence : IDisposable
                 }
                 bool again;
                 lock (_lock) again = _stopped.Count > 0;
-                if (!_all) _wake.WaitOne(again ? 5000 : Timeout.Infinite);
+                if (!_all) _wake.WaitOne(!again ? Timeout.Infinite : _recent() ? 5000 : 60_000);
             }
             catch (Exception ex) { Log.Error("[asio] check failed", ex); Thread.Sleep(5000); }
         }

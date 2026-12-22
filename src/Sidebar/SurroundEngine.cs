@@ -347,8 +347,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public SurroundEngine()
     {
         LoadConfig();
-        Asio = new AsioPresence(() => _asioInUse, () => Switching);
-        _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(), null, 0, 3000);
+        Asio = new AsioPresence(() => _asioInUse, () => Switching || DeviceEventWithin(2500), () => DeviceEventWithin(60_000));
+        _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(true), null, 0, 3000);
         // Windows tells at once when the output is changed (in Windows) or a device comes or goes.
         try
         {
@@ -460,31 +460,97 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private (int Rate, int Bits)? _cableFormat; // Hi-Fi Cable Input's format in Windows (from the background cache) // what Sidebar picks when none is chosen (a device Windows knows as headphones)
     private System.Threading.Timer? _devicesTimer, _reconnectTimer;
 
-    private void RefreshDevices()
+    // What is known of a device by its id: its name is slow to read, so after a device came or went only new ones are
+    // read. The look every 3 s reads everything again (a renamed device).
+    private readonly record struct DeviceInfo(string Name, bool Cable, bool Headphones);
+    private readonly Dictionary<string, DeviceInfo> _known = new(); // only inside _refreshGate
+    private readonly object _refreshGate = new();                   // one look at a time: an older one never overwrites a newer one
+    private long _deviceEventAt = -1_000_000;                       // when Windows last said that a device came or went
+    private int _deviceEvents, _followingEvents;
+
+    /// <summary>Windows says that a device came or went: the list is read at once, and a few more times shortly after,
+    /// because Windows often tells a moment before the device can be used.</summary>
+    private void DeviceEvent()
     {
+        Interlocked.Exchange(ref _deviceEventAt, Environment.TickCount64);
+        Interlocked.Increment(ref _deviceEvents);
+        if (Interlocked.Exchange(ref _followingEvents, 1) == 1) return; // the running round starts again by itself
+        new Thread(() =>
+        {
+            int seen;
+            do
+            {
+                do
+                {
+                    seen = Volatile.Read(ref _deviceEvents);
+                    foreach (var wait in new[] { 0, 100, 200, 400, 800, 1500 })
+                    {
+                        if (wait > 0) Thread.Sleep(wait);
+                        RefreshDevices(false);
+                        if (Volatile.Read(ref _deviceEvents) != seen) break; // something new: from the start
+                    }
+                } while (Volatile.Read(ref _deviceEvents) != seen);
+                Interlocked.Exchange(ref _followingEvents, 0);
+                Asio.CheckAll(); // perhaps an interface came or went; looked for once the devices have settled
+            } while (Volatile.Read(ref _deviceEvents) != seen && Interlocked.Exchange(ref _followingEvents, 1) == 0);
+        }) { IsBackground = true, Name = "Sidebar.Devices" }.Start();
+    }
+
+    /// <summary>A device came or went a moment ago (milliseconds): no ASIO driver is opened then, that can hold it up.</summary>
+    private bool DeviceEventWithin(int ms) => Environment.TickCount64 - Interlocked.Read(ref _deviceEventAt) < ms;
+
+    private void RefreshDevices(bool full)
+    {
+        // The regular look can wait for the next time.
+        if (full) { if (!Monitor.TryEnter(_refreshGate)) return; }
+        else Monitor.Enter(_refreshGate);
         try
         {
             using var e = new MMDeviceEnumerator();
-            var list = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Where(d => !IsCable(d)).ToList();
-            var devices = list.Select(d => (d.ID, d.FriendlyName)).ToList();
-            var auto = (list.FirstOrDefault(IsHeadphones) ?? list.FirstOrDefault())?.ID;
+            if (full) _known.Clear();
+            var list = new List<(string Id, DeviceInfo Info)>();
+            foreach (var d in e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                var id = d.ID;
+                if (!_known.TryGetValue(id, out var info)) _known[id] = info = new(d.FriendlyName, IsCable(d), IsHeadphones(d));
+                list.Add((id, info));
+            }
+            var devices = list.Where(d => !d.Info.Cable).Select(d => (d.Id, d.Info.Name)).ToList();
+            var auto = list.Where(d => !d.Info.Cable && d.Info.Headphones).Select(d => d.Id).FirstOrDefault() ?? devices.Select(d => d.Id).FirstOrDefault();
             string? windowsOutput = null;
-            try { var d = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); if (!IsCable(d)) windowsOutput = d.ID; } catch { }
+            try
+            {
+                var id = e.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID;
+                if (devices.Any(d => d.Id == id)) windowsOutput = id;
+            }
+            catch { }
             // The format Hi-Fi Cable Input runs at in Windows now: the panel shows these numbers.
-            var cable = Find(e, DataFlow.Render, "Hi-Fi Cable");
-            var cableFormat = cable is null ? null : PolicyConfig.GetDeviceFormat(cable.ID);
-            bool first;
+            var cable = list.Where(d => d.Info.Cable).Select(d => d.Id).FirstOrDefault();
+            var cableFormat = cable is null ? null : PolicyConfig.GetDeviceFormat(cable);
+            bool first, start;
+            string[] came, went;
             lock (_devicesGate)
             {
-                first = !_devicesKnown || !_devices.SequenceEqual(devices);
+                start = !_devicesKnown;
+                first = start || !_devices.SequenceEqual(devices);
+                came = devices.Where(d => _devices.All(o => o.Id != d.Id)).Select(d => d.Name).ToArray();
+                went = _devices.Where(o => devices.All(d => d.Id != o.Id)).Select(o => o.Name).ToArray();
                 _devices = devices; _autoHeadphones = auto; _cableFormat = cableFormat; _devicesKnown = true;
                 if (windowsOutput is not null) _windowsOutput = windowsOutput;
             }
             Log.Clear("devices");
-            if (first) Asio.CheckAll(); // perhaps an interface came or went
-            if (first) DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
+            if (!first) return;
+            if (!start && (came.Length > 0 || went.Length > 0))
+            {
+                var after = Environment.TickCount64 - Interlocked.Read(ref _deviceEventAt);
+                Log.Info($"[surround] devices:{(came.Length > 0 ? " + " + string.Join(", ", came) : "")}{(went.Length > 0 ? " - " + string.Join(", ", went) : "")}"
+                    + (after < 10_000 ? $" ({after} ms after Windows reported it)" : " (found by the regular look)"));
+            }
+            if (start) Asio.CheckAll();
+            DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
         }
         catch (Exception ex) { Log.Once("devices", "[surround] playback devices could not be listed: " + ex.Message); }
+        finally { Monitor.Exit(_refreshGate); }
     }
 
     /// <summary>Every active playback device except Hi-Fi Cable itself (from the background cache).</summary>
@@ -849,7 +915,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             _config.BitDepth = bits;
             _config.BufferSamples = bufferSamples;
             SaveConfig();
-            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(500); RefreshDevices(); });
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(500); RefreshDevices(false); });
             Log.Info($"[surround] chain: {(rate == 0 ? "Windows' rate" : rate + " Hz")}, {(bits == 0 ? "Windows' bit depth" : bits + " bit")}, buffer {bufferSamples} samples");
             var running = _running;
             if (running is not null) { _running = null; Switch(running, false); }
@@ -1075,9 +1141,9 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             if (flow != DataFlow.Render || role != Role.Multimedia || string.IsNullOrEmpty(defaultDeviceId)) return;
             ThreadPool.QueueUserWorkItem(_ => owner.DefaultChanged(defaultDeviceId));
         }
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
-        public void OnDeviceAdded(string pwstrDeviceId) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
-        public void OnDeviceRemoved(string deviceId) => ThreadPool.QueueUserWorkItem(_ => owner.RefreshDevices());
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => owner.DeviceEvent();
+        public void OnDeviceAdded(string pwstrDeviceId) => owner.DeviceEvent();
+        public void OnDeviceRemoved(string deviceId) => owner.DeviceEvent();
         public void OnPropertyValueChanged(string pwstrDeviceId, NAudio.CoreAudioApi.PropertyKey key) { }
     }
 
@@ -1118,7 +1184,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         // At once, with what Windows reported: reading the whole device list can take seconds while Windows is
         // switching devices, so it is refreshed afterwards and nothing waits for it.
         WindowsOutputChanged?.Invoke(id, cable, name);
-        ThreadPool.QueueUserWorkItem(_ => RefreshDevices());
+        ThreadPool.QueueUserWorkItem(_ => RefreshDevices(false));
     }
 
     /// <summary>Makes this device the Windows output (Normal), as Sidebar's own change.</summary>
