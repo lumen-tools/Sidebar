@@ -55,7 +55,7 @@ Something not working? `%LocalAppData%\Sidebar\log.txt` says what each part did.
 
 The shader and Lossless Scaling are used one at a time: each captures the game and shows it in a window of its own. The one that is already on stays on; the other cannot be turned on until it is off.
 
-Settings can be global or per game (*Per-game profile* switch at the top of the panel).
+Settings can be global or per game (*Per-game profile* switch at the top of the panel). The sound output and its mode are always global.
 
 ## Lossless Scaling
 
@@ -190,7 +190,8 @@ marked *(ASIO)*. Hi-Fi Cable itself is not listed: it is only the device the gam
 | **Real Surround** | – (needs an ASIO interface) | 5.1 or 7.1, every channel on its own output of the interface |
 
 - **Every output remembers its own mode.** All outputs start in *Normal*; a mode is stored only when you change it on the
-  Sound page. Choosing an output later brings its mode back. Per-game profiles keep their own output and mode.
+  Sound page. Choosing an output later brings its mode back. Output and mode are the same in every game, because they
+  depend on what is connected; room and Swap Side/Rear can be set per game.
 - **Windows output:** for *Virtual Surround*, *Real Surround* and *Normal* on an ASIO interface, Sidebar makes
   *Hi-Fi Cable Input* the Windows output and sets its speaker layout (stereo, 5.1 or 7.1). For *Normal* on a Windows
   device, that device becomes the Windows output. You do not need to set anything in the Windows sound settings.
@@ -200,7 +201,8 @@ marked *(ASIO)*. Hi-Fi Cable itself is not listed: it is only the device the gam
   device in the mode it remembers for it. Choosing Hi-Fi Cable by hand in Windows while in *Normal* is switched back,
   because nothing would be heard.
 - **An output that is not connected** (headphones unplugged, a USB interface off) is replaced by the device Windows
-  plays to, in that device's mode, without a warning. A device counts as gone only after three seconds, because
+  plays to, in that device's mode, without a warning. A device counts as gone only after three seconds (an ASIO
+  interface right after the start: about ten), because
   Windows briefly reports devices as inactive while their format changes.
 - **A running game may need a restart** after the speaker layout changed (it opened Hi-Fi Cable with the old one).
   The Sound page says so until that game has closed.

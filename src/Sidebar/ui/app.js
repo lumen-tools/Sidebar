@@ -87,7 +87,7 @@ function homeRows() {
   const ls = lsSwitchRow(s);
   return [
     { kind: "switch", id: "perGame", label: "Per-game profile",
-      sub: state.game ? "All plugins use settings for this game only" : "Open the panel over a game to use this",
+      sub: state.game ? "Settings for this game only; the sound output stays the same everywhere" : "Open the panel over a game to use this",
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
     { kind: "plugin", page: "overlay", label: "Overlay", muted: s.overlayEngine === "rtss" && missing("rtss"),

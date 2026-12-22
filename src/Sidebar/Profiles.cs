@@ -326,9 +326,32 @@ public sealed class ProfileStore
         Save();
     }
 
+    /// <summary>The sound output and its mode are the same everywhere: they depend on what is connected, not on the game.</summary>
+    private static bool Shared(string key) => key is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio";
+
+    /// <summary>Gives every per-game profile the global sound output and mode (room and side/rear swap stay per game).</summary>
+    private static void ShareOutput(FileModel model)
+    {
+        foreach (var settings in model.Games.Values.Select(g => g.Settings))
+        {
+            if (settings is null) continue;
+            settings.Surround = model.Global.Surround;
+            settings.SurroundMode = model.Global.SurroundMode;
+            settings.SurroundDevice = model.Global.SurroundDevice;
+            settings.SurroundAsio = model.Global.SurroundAsio;
+            settings.SurroundLayout = model.Global.SurroundLayout;
+        }
+    }
+
     public bool TrySet(string? exe, string key, JsonElement value)
     {
-        var ok = Effective(exe).TrySet(key, value);
+        bool ok;
+        if (Shared(key))
+        {
+            ok = _model.Global.TrySet(key, value);
+            if (ok) ShareOutput(_model);
+        }
+        else ok = Effective(exe).TrySet(key, value);
         if (ok) Save();
         return ok;
     }
@@ -341,6 +364,7 @@ public sealed class ProfileStore
             var loaded = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(_path), JsonOptions);
             if (loaded is null) return;
             loaded.Games = new Dictionary<string, GameProfile>(loaded.Games, StringComparer.OrdinalIgnoreCase);
+            ShareOutput(loaded);
             if (loaded.Version < 2)
             {
                 // Version 2: Lossless Scaling's cursor options are on by default (clip, speed, hide, scale), so a click
