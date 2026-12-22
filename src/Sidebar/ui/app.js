@@ -286,16 +286,18 @@ function setRouting(map) {
   send({ type: "setMany", values });
   render();
 }
+// The numbers follow the speakers (5/6 side, 7/8 rear), so the standard reads 1 to 8. Windows itself sends the rear pair
+// first; that order only exists in the stored values.
 function channelRows() {
   const s = state.settings;
   const map = routingOf(s);
   const { standard, name: format } = mapFormat(s);
   const speakers = SPEAKERS.slice(0, standard.length);
   return [
-    { kind: "note", tone: "info", text: "The channel of Hi-Fi Cable (1 to " + standard.length + ") that each speaker plays. Standard is right for almost everything." },
+    { kind: "note", tone: "info", text: "The channel (1 to " + standard.length + ") that each speaker plays. Standard is right for almost everything." },
     { kind: "info", label: "Routing for " + format, sub: ROUTING_TEXT[routingName(s)] },
     ...speakers.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
-      options: [["-1", "Off"], ...speakers.map((_, n) => [String(n), String(n + 1)])],
+      options: [["-1", "Off"], ...standard.map((channel, n) => [String(channel), String(n + 1)])],
       set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
     ...(standard.length === 8 ? [{ kind: "action", id: "channelsSwap", label: "Swap side and rear",
       run: () => setRouting([...map.slice(0, 4), map[6], map[7], map[4], map[5]]) }] : []),
