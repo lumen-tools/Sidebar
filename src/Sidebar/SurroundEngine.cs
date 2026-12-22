@@ -274,7 +274,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private readonly float[] _peaks = new float[8];
     private int _meterChannels;
 
-    private void NotePeaks(ReadOnlySpan<float> samples, int frames, int channels)
+    // Virtual Surround's gain, before the limiter: a loud room is turned down with it when a hard kick crackles. It
+    // changes while the sound plays on.
+    private volatile float _roomGain = 1f;
+
+    private void NotePeaks(ReadOnlySpan<float> samples, int frames, int channels, float gain = 1f)
     {
         var n = Math.Min(channels, 8);
         Span<float> local = stackalloc float[8];
@@ -285,7 +289,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (v > local[c]) local[c] = v;
             }
         lock (_meterLock)
-            for (var c = 0; c < n; c++) if (local[c] > _peaks[c]) _peaks[c] = local[c];
+            for (var c = 0; c < n; c++) if (local[c] * gain > _peaks[c]) _peaks[c] = local[c] * gain;
     }
 
     /// <summary>
@@ -1184,6 +1188,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     private void ApplyConnected(GameInfo? game, PanelSettings settings)
     {
         _statusTimer ??= new System.Threading.Timer(_ => { PublishStatus(); if (_volumeKey is not null) _audio.BeginInvoke(KeepAsioVolume); }, null, 0, 2000);
+        _roomGain = int.TryParse(settings.SurroundGain, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var gainDb)
+            ? (float)Math.Pow(10, Math.Clamp(gainDb, -18, 0) / 20.0) : 1f;
         var want = !settings.Surround ? null
             : settings.SurroundMode == "passthrough" ? "passthrough" // Normal through an ASIO output
             : settings.SurroundMode == "headphones" ? "headphones|" + settings.SurroundRoom
@@ -1669,10 +1675,11 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var right = new float[B];
         var stereo = new float[B * 2];
         var fill = 0;
+        var gain = _roomGain;
 
         capture.Data += (samples, frames) =>
         {
-            NotePeaks(samples, frames, inChannels);
+            NotePeaks(samples, frames, inChannels, _roomGain);
             var speakerChannel = Volatile.Read(ref speakerChannels);
             var lfeChannel = speakerChannel[7];
             for (var f = 0; f < frames; f++)
@@ -1687,11 +1694,13 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 fill = 0;
 
                 convolver.Process(blocks, left, right);
+                var step = (_roomGain - gain) / B; // no step in the sound while the slider moves
                 for (var i = 0; i < B; i++)
                 {
                     var bass = lfe.Next(lfeBlock[i]);
-                    left[i] = (left[i] + bass) * MixGain;
-                    right[i] = (right[i] + bass) * MixGain;
+                    gain += step;
+                    left[i] = (left[i] + bass) * MixGain * gain;
+                    right[i] = (right[i] + bass) * MixGain * gain;
                 }
                 eq?.Process(left, right, B);
                 limiter.Process(left, right, B);

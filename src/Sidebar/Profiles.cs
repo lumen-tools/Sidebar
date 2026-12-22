@@ -60,6 +60,7 @@ public sealed class PanelSettings
     public string SurroundMode { get; set; } = "headphones"; // headphones, speakers51, speakers71, passthrough (Normal through ASIO)
     public string SpeakerOrder { get; set; } = "standard";  // standard (1 2 3 4 7 8 5 6), straight (1 2 3 4 5 6 7 8)
     public string SurroundRoom { get; set; } = "Studio Small - WDR Control Room 1";
+    public string SurroundGain { get; set; } = "0";    // Virtual Surround: dB before its limiter, -18 to 0
     // The Sound page's Output: the Windows device (Normal, Virtual Surround) and the ASIO driver (Real Surround).
     // Empty: the one Sidebar picks, as before (the device Windows had, the first ASIO driver).
     public string SurroundDevice { get; set; } = "";
@@ -210,6 +211,9 @@ public sealed class PanelSettings
                 SpeakerOrder = value.GetString()!; return true;
             case "surroundRoom" when value.ValueKind == JsonValueKind.String && IsRoomId(value.GetString()):
                 SurroundRoom = value.GetString()!; return true;
+            case "surroundGain" when value.ValueKind == JsonValueKind.String &&
+                int.TryParse(value.GetString(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var gainDb) && gainDb is >= -18 and <= 0:
+                SurroundGain = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && IsPresetId(value.GetString()):
                 // Parameters belong to one preset: another preset starts with its own defaults (as in Decky Glass).
                 if (ShaderPreset != value.GetString()) { ShaderParams = []; ShaderState = ""; }
