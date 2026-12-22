@@ -147,7 +147,7 @@ function soundRows() {
         : ((devices.find((d) => d.name === output.device) || {}).id || state.headphonesDevice)) || (devices[0] || {}).id;
       return [{ kind: "cycle", stack: true, id: "soundOutput", label: "Output",
         value: soundOutput(s).startsWith("asio:") ? soundOutput(s) : windowsValue,
-        options: [...devices.map((d) => [d.id, d.name]), ...asio.map((a) => ["asio:" + a, a + " (ASIO)"])],
+        options: [...devices.map((d) => [d.id, d.name]), ...asio.map((a) => ["asio:" + a, a + " (ASIO)" + ((state.asioStopped || []).includes(a) ? " (STOPPED)" : "")])],
         set: (v) => {
           switching();
           if (v.startsWith("asio:"))

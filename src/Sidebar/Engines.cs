@@ -59,6 +59,7 @@ public sealed class EngineHost : IDisposable
         _surround.DevicesChanged += () => { StatusChanged?.Invoke(); DevicesChanged?.Invoke(); }; // the device list came or changed
         _surround.WindowsOutputChanged += (id, cable, name) => WindowsOutputChanged?.Invoke(id, cable, name);
         _surround.SwitchState += on => SoundSwitching?.Invoke(on);
+        _surround.Asio.Changed += () => StatusChanged?.Invoke(); // "(STOPPED)" in the Output list
     }
 
     /// <summary>Short notes for the panel, e.g. why a setting cannot work right now.</summary>
@@ -87,7 +88,9 @@ public sealed class EngineHost : IDisposable
     public bool FrameGenActive => _frameGen.Active;
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
-    public void PanelChanged(bool open) => _frameGen.PanelChanged(open);
+    public void PanelChanged(bool open) { _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); }
+    /// <summary>ASIO drivers that are not running (interface not connected, or used by another program).</summary>
+    public string[] AsioStopped => _surround.Asio.Stopped;
 
     public Dictionary<string, string> Status() => new()
     {

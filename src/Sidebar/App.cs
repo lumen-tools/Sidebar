@@ -753,6 +753,7 @@ public sealed class App : Application
             status = _engines.Status(),
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             asioDrivers = SurroundEngine.AsioDrivers(),
+            asioStopped = _engines.AsioStopped,
             asioDriver = _engines.AsioDriver,
             // null until Sidebar has looked once (right after the start): the panel says "Looking for devices ..."
             headphoneDevices = _engines.DevicesKnown ? _engines.HeadphoneDevices().Select(d => new { id = d.Id, name = d.Name }).ToArray() : null,

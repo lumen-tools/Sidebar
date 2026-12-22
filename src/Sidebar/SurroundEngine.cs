@@ -139,7 +139,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         var began = Environment.TickCount64; // some drivers take seconds to say that the interface is missing: that counts
         try
         {
-            _openedAsio = new AsioOut(driver);
+            _openedAsio = NewAsio(driver);
             ClearAsioGone();
             Log.Clear("asio-open");
             return true;
@@ -161,9 +161,28 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
+    /// <summary>"(STOPPED)" in the Output list: see AsioPresence.</summary>
+    public AsioPresence Asio { get; }
+    private volatile string? _asioInUse; // the driver opened for playing
+
+    /// <summary>Opens a driver to play on it. A check of the Output list under way finishes first.</summary>
+    private AsioOut NewAsio(string driver)
+    {
+        var mine = Monitor.TryEnter(Asio.Gate, 4000);
+        try
+        {
+            var asio = new AsioOut(driver);
+            _asioInUse = driver;
+            Asio.Set(driver, true);
+            return asio;
+        }
+        catch { Asio.Set(driver, false); throw; }
+        finally { if (mine) Monitor.Exit(Asio.Gate); }
+    }
+
     private AsioOut TakeAsio(string driver)
     {
-        var asio = _openedAsio ?? new AsioOut(driver);
+        var asio = _openedAsio ?? NewAsio(driver);
         _openedAsio = null;
         Volatile.Write(ref _asioRead, Environment.TickCount64);
         return asio;
@@ -328,6 +347,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public SurroundEngine()
     {
         LoadConfig();
+        Asio = new AsioPresence(() => _asioInUse, () => Switching);
         _devicesTimer = new System.Threading.Timer(_ => RefreshDevices(), null, 0, 3000);
         // Windows tells at once when the output is changed (in Windows) or a device comes or goes.
         try
@@ -461,6 +481,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (windowsOutput is not null) _windowsOutput = windowsOutput;
             }
             Log.Clear("devices");
+            if (first) Asio.CheckAll(); // perhaps an interface came or went
             if (first) DevicesChanged?.Invoke(); // the panel shows the list at once (also right after the start)
         }
         catch (Exception ex) { Log.Once("devices", "[surround] playback devices could not be listed: " + ex.Message); }
@@ -1294,6 +1315,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         finally
         {
             // Opened, but the chain did not get as far as using it.
+            if (_openedAsio is not null) _asioInUse = null;
             try { _openedAsio?.Dispose(); } catch { }
             _openedAsio = null;
         }
@@ -1679,6 +1701,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         try { _capture?.Dispose(); } catch { }
         try { _output?.Stop(); } catch { }
         try { _output?.Dispose(); } catch { }
+        _asioInUse = null;
         _stopping = false;
         _capture = null;
         _output = null;
@@ -1714,6 +1737,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _devicesTimer?.Dispose();
         _reconnectTimer?.Dispose();
         _asioTimer?.Dispose();
+        Asio.Dispose();
         try
         {
             _audio.Invoke(() =>

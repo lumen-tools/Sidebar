@@ -179,7 +179,9 @@ The panel can also be opened from the Start menu: **Open Sidebar** (it can be pi
 The Sound page works in two steps: first the **Output**, then the **Mode**.
 
 **Output** lists every playback device Windows knows (headphones, speakers, monitors, HDMI) and every ASIO driver,
-marked *(ASIO)*. Hi-Fi Cable itself is not listed: it is only the device the games play into.
+marked *(ASIO)*. An ASIO driver that is not running, because its interface is not connected or another program uses
+it, is also marked *(STOPPED)*; Sidebar checks this while the panel is open. Hi-Fi Cable itself is not listed: it is
+only the device the games play into.
 
 **Mode**
 
