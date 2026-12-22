@@ -297,6 +297,8 @@ function channelRows() {
     ...speakers.map((name, i) => ({ kind: "cycle", id: "channel" + i, label: name, value: String(map[i]),
       options: [["-1", "Off"], ...speakers.map((_, n) => [String(n), String(n + 1)])],
       set: (v) => { const m = [...map]; m[i] = Number(v); setRouting(m); } })),
+    ...(standard.length === 8 ? [{ kind: "action", id: "channelsSwap", label: "Swap side and rear",
+      run: () => setRouting([...map.slice(0, 4), map[6], map[7], map[4], map[5]]) }] : []),
     { kind: "action", id: "channelsStandard", label: "Reset to standard", disabled: routingName(s) === "standard", run: () => setRouting(standard) },
   ];
 }
