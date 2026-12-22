@@ -6,7 +6,7 @@ namespace Sidebar;
 /// Keeps Sidebar's HWiNFO copy apart from the desktop HWiNFO. Its general settings are in the INI file next to the
 /// program (the copy has its own), but everything about sensors - renamed, hidden or switched off ones, their order,
 /// custom ones - is in the registry, in one place that every HWiNFO on the PC shares. The RTSS overlay finds the
-/// battery by its sensor's name ("Charge Level"), so a sensor renamed or switched off on the desktop could lose it.
+/// battery by its sensors' original names ("Charge Level"), so a sensor switched off on the desktop could lose it.
 /// Before Sidebar's HWiNFO starts, the desktop's settings are saved and the place is emptied: the copy runs with
 /// HWiNFO's defaults (an empty key is what HWiNFO's own "Reset Preferences" leaves). When the copy has ended, the
 /// desktop's settings are put back exactly and whatever the copy wrote is gone. The saved settings are in the registry

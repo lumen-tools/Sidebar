@@ -102,6 +102,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             };
             started.EnableRaisingEvents = true;
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
+            new Thread(() => HwInfoBattery.Watch(started)) { IsBackground = true, Name = "HWiNFO battery" }.Start();
         }
         catch (Exception ex)
         {
