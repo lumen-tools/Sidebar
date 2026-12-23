@@ -47,6 +47,8 @@ internal sealed class LsController : IDisposable
     public bool Active => _ours;
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
+    /// <summary>Lossless Scaling's countdown before it scales: every number, then null once it is over or cut off.</summary>
+    public event Action<int?>? Countdown;
 
     public LsController()
     {
@@ -114,6 +116,7 @@ internal sealed class LsController : IDisposable
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
             var generation = ++_generation;
             new Thread(() => EnsureScaled(window, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
+            new Thread(() => WatchCountdown(generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
             GiveFocusBack(window);
         }
         catch (Exception ex)
@@ -203,7 +206,7 @@ internal sealed class LsController : IDisposable
     /// its size back), and ends it after 4 seconds.</summary>
     private void CloseAll()
     {
-        _generation++;
+        lock (_countdownGate) { _generation++; Countdown?.Invoke(null); }
         foreach (var p in Process.GetProcessesByName(ProcessName))
         {
             try
@@ -252,6 +255,16 @@ internal sealed class LsController : IDisposable
         Log.Info("[lossless] still no picture after the hotkey");
         // Shown on the Lossless Scaling page: the game could not be scaled with these settings.
         if (generation == _generation && _ours) SetStatus("Could not scale. Try to change settings");
+    }
+
+    private readonly object _countdownGate = new(); // no number of a Lossless Scaling that is closed already
+
+    private void WatchCountdown(int generation)
+    {
+        void Report(int? number) { lock (_countdownGate) if (generation == _generation) Countdown?.Invoke(number); }
+        try { LsCountdown.Watch(ProcessName, () => generation == _generation && !_stopping, n => Report(n)); }
+        catch (Exception ex) { Log.Error("[lossless] countdown", ex); }
+        finally { Report(null); }
     }
 
     /// <summary>Seconds after the start before Sidebar presses the hotkey: the auto scale delay plus a margin.</summary>
@@ -421,7 +434,7 @@ internal sealed class LsController : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
 
-    private static List<IntPtr> WindowsOf(uint pid)
+    internal static List<IntPtr> WindowsOf(uint pid)
     {
         var list = new List<IntPtr>();
         EnumWindows((h, _) =>

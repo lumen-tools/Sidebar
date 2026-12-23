@@ -115,6 +115,11 @@ public sealed class App : Application
         // Shader over the whole screen: the panel stays out of it (see ShaderEngine).
         ShaderEngine.DesktopShadingChanged += on => Dispatcher.BeginInvoke(() => _panel?.SetCaptureExcluded(on));
         _panel.MessageReceived += OnUiMessage;
+        _engines.ScalingCountdown += number => Dispatcher.BeginInvoke(() =>
+        {
+            if (number is null && _countdown is null) return;
+            (_countdown ??= new CountdownWindow()).ShowNumber(_panel?.IsOpen == true ? null : number, _games?.Current?.Window ?? IntPtr.Zero);
+        });
         _panel.GameWindow = () => _games?.Current?.Window ?? IntPtr.Zero;
         await _panel.InitializeAsync();
 
@@ -181,6 +186,7 @@ public sealed class App : Application
         OpenIfWaiting();
     }
 
+    private CountdownWindow? _countdown;
     private bool _startupDone;
     private DateTime _pageReadyAt;
     private System.Windows.Threading.DispatcherTimer? _settleTimer;

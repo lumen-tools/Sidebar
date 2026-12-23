@@ -21,6 +21,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     private const int AutoScaleDelay = 5;
 
     public void PanelChanged(bool open) => _ls.PanelChanged(open);
+    /// <summary>Lossless Scaling's own countdown before it scales; null: none (any more).</summary>
+    public event Action<int?>? Countdown { add => _ls.Countdown += value; remove => _ls.Countdown -= value; }
     public event Action? StatusChanged { add => _ls.StatusChanged += value; remove => _ls.StatusChanged -= value; }
 
     public void Apply(GameInfo? game, PanelSettings settings)

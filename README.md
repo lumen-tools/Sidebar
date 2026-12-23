@@ -81,6 +81,9 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   its own size); closing the panel starts it again, and it scales the game a few seconds later. If it does not start
   scaling by itself, Sidebar presses its scale hotkey once (whatever hotkey is set in Lossless Scaling); if the game
   still cannot be scaled, the Lossless Scaling page says *Could not scale. Try to change settings*.
+- **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
+  white at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
+  did not work.
 - **Lossless Scaling's own settings** outside the profiles (hotkey, theme, language) stay yours: it is the same program.
 - **Never started yet:** a freshly installed Lossless Scaling has no settings until it has run once. Sidebar then shows
   *Start Lossless Scaling once*; start it once yourself (through Steam), then switch it on in Sidebar again.

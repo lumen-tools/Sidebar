@@ -88,6 +88,7 @@ public sealed class EngineHost : IDisposable
     public void SetOutputMode(string output, string mode) => _surround.SetOutputMode(output, mode);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
     public bool FrameGenActive => _frameGen.Active;
+    public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
     public void PanelChanged(bool open) { _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); }
