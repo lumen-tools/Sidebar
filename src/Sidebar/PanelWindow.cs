@@ -278,7 +278,7 @@ public sealed class PanelWindow : Window
         _returnFocusTo = Native.GetForegroundWindow();
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
-        var monitor = Native.MonitorFromWindow(anchor, Native.MONITOR_DEFAULTTONEAREST);
+        var monitor = Native.MonitorOf(anchor);
         var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
         Native.GetMonitorInfo(monitor, ref info);
         Native.GetDpiForMonitor(monitor, 0, out var dpi, out _);

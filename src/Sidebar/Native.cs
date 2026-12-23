@@ -86,6 +86,18 @@ internal static class Native
     }
 
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    /// <summary>
+    /// The monitor of a window. A window that has just closed has none (a game between two windows, a short Windows
+    /// message): then the monitor of the window in front, else the primary one. Never "no monitor".
+    /// </summary>
+    public static IntPtr MonitorOf(IntPtr window)
+    {
+        foreach (var hwnd in new[] { window, GetForegroundWindow() })
+            if (hwnd != IntPtr.Zero && MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) is var monitor && monitor != IntPtr.Zero)
+                return monitor;
+        return MonitorFromWindow(IntPtr.Zero, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+    }
+
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 

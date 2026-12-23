@@ -302,7 +302,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>The height of the game's screen (or the primary screen), for the overlay's size.</summary>
     private static int ScreenHeight(GameInfo? game)
     {
-        var monitor = Native.MonitorFromWindow(game?.Window ?? Native.GetDesktopWindow(), Native.MONITOR_DEFAULTTONEAREST);
+        var monitor = Native.MonitorOf(game?.Window ?? Native.GetDesktopWindow());
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
         return Native.GetMonitorInfo(monitor, ref info) ? info.rcMonitor.Bottom - info.rcMonitor.Top : 0;
     }

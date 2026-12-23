@@ -405,7 +405,7 @@ internal sealed class Presenter : IDisposable
     public static int RefreshRate(IntPtr window)
     {
         var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
-        if (!GetMonitorInfoW(MonitorFromWindow(window, 2), ref info)) return 60;
+        if (!GetMonitorInfoW(Native.MonitorOf(window), ref info)) return 60;
         var mode = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
         return EnumDisplaySettingsW(info.szDevice, -1 /* ENUM_CURRENT_SETTINGS */, ref mode) && mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 60;
     }
