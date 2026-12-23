@@ -99,6 +99,7 @@ public sealed class EngineHost : IDisposable
     {
         ["fpsLimit"] = _fps.Status,
         ["frameGen"] = _frameGen.Status,
+        ["scalingFailed"] = _frameGen.Failed,
         ["surround"] = _surround.Status,
         ["surroundDevice"] = _surround.Detail,
     };

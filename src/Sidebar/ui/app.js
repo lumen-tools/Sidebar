@@ -776,11 +776,13 @@ function shaderSub(s) {
 function lsfgName(s) { return "LSFG " + (s.fgModel === "4.0" ? "4.0" : "3.1"); }
 
 function frameGenSub(s) {
-  const status = (state.status || {}).frameGen;
-  if (status) return status;
+  return (state.status || {}).frameGen || frameGenInfo(s);
+}
+
+function frameGenInfo(s) {
   if (s.frameGen === "adaptive") return `${lsfgName(s)} \u00b7 adaptive \u00b7 ${s.fgTarget === "0" ? hz() : s.fgTarget} fps`;
   if (s.frameGen === "fractional") return `${lsfgName(s)} \u00b7 fractional \u00d7${parseFloat(s.fgFraction || "2.5").toFixed(1)}`;
-  return lsfgName(s) + (s.fgPerformance && s.fgModel !== "4.0" ? " \u00b7 performance" : "");
+  return lsfgName(s) + (/^x\d+$/.test(s.frameGen || "") ? ` \u00b7 \u00d7${s.frameGen.slice(1)}` : "") + (s.fgPerformance && s.fgModel !== "4.0" ? " \u00b7 performance" : "");
 }
 
 /// The Lossless Scaling switch: everything below can be set first; Frame Gen and scaling start when it is on.
@@ -798,12 +800,15 @@ const NEEDS = {
 
 function lsSwitchRow(s) {
   const parts = [];
-  if (s.frameGen && s.frameGen !== "off") parts.push(frameGenSub(s));
-  if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]);
-  else parts.push("Borderless \u00b7 no upscaling");
+  // What is set, always: frame generation (type and mode), then scaling (type and mode).
+  if (s.frameGen && s.frameGen !== "off") parts.push(frameGenInfo(s));
+  else parts.push("Frame Gen off");
+  if (s.scaling !== "none") parts.push((SCALING_OPTIONS.find(([v]) => v === s.scaling) || [, s.scaling])[1]
+    + ((s.scaleMode || "auto") === "custom" ? ` \u00d7${(parseFloat(s.scaleFactor) || 1.5).toFixed(2)}` : ""));
+  else parts.push("Scaling off");
   const what = parts.join(" \u00b7 ");
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
-    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).frameGen || what) };
+    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).scalingFailed ? "\u26a0 " + state.status.scalingFailed : (state.status || {}).frameGen || what) };
 }
 
 
@@ -866,8 +871,8 @@ function losslessRows() {
       ? [{ kind: "slider", id: "scaleFactor", label: "Factor", min: 1, max: 10, step: 0.05,
           value: parseFloat(s.scaleFactor) || 1.5, toValue: (n) => String(Math.round(n * 100) / 100), format: (n) => `\u00d7${n.toFixed(2)}` },
          { kind: "switch", id: "scaleResize", label: "Resize before scaling", value: s.scaleResize,
-          sub: scaled ? "Makes the game window smaller by the factor first (for borderless games)"
-            : "Type Off: stretches the game window to the screen, borderless, without upscaling" }]
+          sub: scaled ? "Makes the game window smaller by the factor first"
+            : "Type Off: fills the screen without upscaling" }]
       : [{ kind: "seg", id: "scaleFit", label: "Fit", value: s.scaleFit,
           options: [["stretch", "Fullscreen"], ["fit", "Aspect ratio"]] }]),
 

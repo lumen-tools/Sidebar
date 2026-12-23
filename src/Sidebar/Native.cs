@@ -158,6 +158,7 @@ internal static class Native
     public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmod, WinEventDelegate proc, uint idProcess, uint idThread, uint flags);
 
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] public static extern void NotifyWinEvent(uint eventType, IntPtr hwnd, int idObject, int idChild);
 
     // XInput (the Xbox button is not needed: the panel opens with View + Y).
     [StructLayout(LayoutKind.Sequential)]

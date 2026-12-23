@@ -469,7 +469,6 @@ public sealed class PanelWindow : Window
     {
         if (!Native.IsIconic(game)) return false;
         Native.ShowWindowAsync(game, 9 /* SW_RESTORE */); // not waited for: a busy game must not hold up the panel
-        LsController.MinimizedItself = Native.PidOf(game);
         Log.Info("[panel] the game had minimized itself (exclusive full screen); brought back");
         return true;
     }

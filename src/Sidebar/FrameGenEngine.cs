@@ -14,6 +14,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public string Name => "frame-gen";
     public bool Active => _ls.Active;
+    /// <summary>The last scaling did not work (for a few seconds in the panel).</summary>
+    public string Failed => _ls.Failed;
     public string Status => _ls.Status != "" ? _ls.Status : _notice;
     private volatile string _notice = "";
 
