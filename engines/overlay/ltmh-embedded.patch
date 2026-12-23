@@ -434,3 +434,65 @@ index 374ff9e..72ce11e 100644
  
          auto status = StartTraceW(&mSessionHandle, sessionName, &sessionProps);
          if (status != ERROR_SUCCESS) {
+diff --git a/fork/src/battery_win32.cpp b/fork/src/battery_win32.cpp
+index 14dd2db..bab949a 100644
+--- a/fork/src/battery_win32.cpp
++++ b/fork/src/battery_win32.cpp
+@@ -3,11 +3,31 @@
+ #include <setupapi.h>
+ #include <devguid.h>
+ #include <batclass.h>
++#include <algorithm>
+ #include <vector>
+ #include <string>
++#include <deque>
++#include <numeric>
+ 
+ BatteryStats Battery_Stats;
+ 
++// The last readings of the power draw (W) on battery. The remaining time is the remaining capacity divided by
++// their average, as MangoHud does on Linux and SteamOS: it keeps 25 readings, one every 500 ms (12.5 seconds).
++// The MangoHud RTSS overlays calculate it the same way.
++static constexpr size_t DRAW_READINGS = 25;
++static std::deque<float> draw_readings;
++
++static float average_draw(float watts)
++{
++    if (watts > 0.f)
++        draw_readings.push_back(watts);
++    if (draw_readings.size() > DRAW_READINGS)
++        draw_readings.pop_front();
++    if (draw_readings.empty())
++        return 0.f;
++    return std::accumulate(draw_readings.begin(), draw_readings.end(), 0.f) / (float)draw_readings.size();
++}
++
+ // Reads charge rate (mW) and remaining capacity (mWh) from every battery via
+ // the Windows battery class driver (IOCTL_BATTERY_QUERY_STATUS). No admin needed.
+ // Returns false if no battery could be read.
+@@ -102,10 +122,14 @@ void BatteryStats::update()
+         // non-zero so the HUD never falls back to the plug icon on battery.
+         current_watt = watts > 0.05f ? watts : 0.1f;
+ 
+-        if (sps.BatteryLifeTime != (DWORD)-1)
++        // Not Windows' own estimate (BatteryLifeTime): it follows a change of the load slowly. It is only used
++        // when the battery does not report its capacity or its power draw.
++        // Right after unplugging, the battery can still report the charging power for a moment: not counted.
++        float draw = average_draw(discharging ? watts : 0.f);
++        if (cap_mwh > 0 && draw > 0.f)
++            remaining_time = std::min((float)cap_mwh / 1000.f / draw, 5999.f / 60.f); // at most 99:59
++        else if (sps.BatteryLifeTime != (DWORD)-1)
+             remaining_time = (float)sps.BatteryLifeTime / 3600.f;
+-        else if (have && watts > 0.05f && cap_mwh > 0)
+-            remaining_time = (float)cap_mwh / 1000.f / watts;
+         else
+             remaining_time = 0;
+     } else {
+@@ -113,6 +137,7 @@ void BatteryStats::update()
+         current_status = sps.ACLineStatus == 1 ? "Charging" : "Unknown";
+         current_watt = 0;
+         remaining_time = 0;
++        draw_readings.clear(); // unplugged again, the average starts over
+     }
+ }
+ 
