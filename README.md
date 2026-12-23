@@ -115,6 +115,11 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 **Update:** run the new setup, over the old version. Your settings are kept. **Uninstall:** see [Uninstall](#uninstall).
 
+**Why there is only an installer:** Windows lets the panel show above full screen games only if Sidebar is signed and installed in Program Files (see [Above full screen games](#above-full-screen-games)).
+
+- **Advantages:** the panel opens above borderless and most full screen games; the setup also installs the controller drivers; everything is removed in Windows Settings › Apps.
+- **Disadvantages:** needs administrator rights; adds the certificate of this build to Windows' trusted certificates (uninstalling removes it); a large download; cannot be run from a USB stick.
+
 Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon). Requirements: Windows 10 (2004) or 11, 64-bit.
 
 ### What comes with the setup, and what you install yourself
