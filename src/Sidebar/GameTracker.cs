@@ -99,8 +99,11 @@ public sealed class GameTracker : IDisposable
             // No new window yet: while the game is still running (it is between two windows, e.g. switching display
             // mode or loading), it is kept, so its per-game settings stay on; forgotten only once it has ended or
             // has shown no window for 15 seconds.
+            // An exclusive full screen game can close its window when the panel takes the focus: then it is kept until it
+            // ends, however long the panel is out (or the desktop is looked at after it).
+            if (_goneSince is null) _goneForPanel = PanelOpen || DateTime.UtcNow - _panelClosedAt < TimeSpan.FromSeconds(3);
             _goneSince ??= DateTime.UtcNow;
-            if (ProcessRunning(old.Path) && DateTime.UtcNow - _goneSince < TimeSpan.FromSeconds(15)) return;
+            if (ProcessRunning(old.Path) && (_goneForPanel || DateTime.UtcNow - _goneSince < TimeSpan.FromSeconds(15))) return;
         }
         else Log.Info($"[game] {old.Exe} has a new window");
         _goneSince = null;
@@ -109,6 +112,20 @@ public sealed class GameTracker : IDisposable
     }
 
     private DateTime? _goneSince;
+    private bool _goneForPanel; // the window went away because of the panel
+    private bool _panelOpen;
+    private DateTime _panelClosedAt;
+
+    /// <summary>Set by the app as the panel comes and goes.</summary>
+    public bool PanelOpen
+    {
+        get => _panelOpen;
+        set
+        {
+            if (_panelOpen && !value) _panelClosedAt = DateTime.UtcNow;
+            _panelOpen = value;
+        }
+    }
 
     private static bool ProcessRunning(string path)
     {
@@ -132,7 +149,7 @@ public sealed class GameTracker : IDisposable
             var info = Identify(hwnd);
             if (info is null || !string.Equals(info.Path, path, StringComparison.OrdinalIgnoreCase)) return true;
             if (!Native.GetClientRect(hwnd, out var r)) return true;
-            long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+            var area = Math.Max(1, (long)(r.Right - r.Left) * (r.Bottom - r.Top)); // minimized: none, but still the game's
             if (area > bestArea) { bestArea = area; best = info; }
             return true;
         }, IntPtr.Zero);
@@ -153,7 +170,8 @@ public sealed class GameTracker : IDisposable
         if (path is null) return null;
         var exe = System.IO.Path.GetFileName(path);
         if (NotGames.Contains(exe) || LooksLikeHelper(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return null;
-        if (Native.GetClientRect(hwnd, out var client) && (client.Right - client.Left < MinGameWidth || client.Bottom - client.Top < MinGameHeight))
+        // A minimized window has no size of its own.
+        if (!Native.IsIconic(hwnd) && Native.GetClientRect(hwnd, out var client) && (client.Right - client.Left < MinGameWidth || client.Bottom - client.Top < MinGameHeight))
             return null;
         if ((Native.GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return null;
 

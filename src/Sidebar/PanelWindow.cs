@@ -29,6 +29,10 @@ public sealed class PanelWindow : Window
     private bool _open;
     private bool _closingForGood;
     private IntPtr _returnFocusTo;
+    private bool _openedOverGame; // the game was in front when the panel opened
+
+    /// <summary>The game's present window (it can make a new one while the panel is out).</summary>
+    public Func<IntPtr>? GameWindow { get; set; }
 
     // Geometry of the current slide, in physical pixels.
     private int _top, _height, _width, _xShown, _xHidden;
@@ -276,6 +280,7 @@ public sealed class PanelWindow : Window
         if (_open) return;
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
         _returnFocusTo = Native.GetForegroundWindow();
+        _openedOverGame = gameWindow != IntPtr.Zero && gameWindow == _returnFocusTo;
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
         var monitor = Native.MonitorOf(anchor);
@@ -446,11 +451,26 @@ public sealed class PanelWindow : Window
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
         StartSlide();
-        if (returnFocus && _returnFocusTo != IntPtr.Zero && Native.IsWindow(_returnFocusTo))
-        {
-            Native.SetForegroundWindow(_returnFocusTo);
-            KeepFocusOnGame(_returnFocusTo);
-        }
+        if (!returnFocus) return;
+        var back = _returnFocusTo;
+        if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
+        if (back == IntPtr.Zero || !Native.IsWindow(back)) return;
+        if (_openedOverGame) RestoreGame(back);
+        Native.SetForegroundWindow(back);
+        KeepFocusOnGame(back, _openedOverGame);
+    }
+
+    /// <summary>
+    /// A game in exclusive full screen minimizes itself when the panel takes the focus. Closed with the hotkey, B or the
+    /// panel's button, the panel brings it back, so it need not be opened from the taskbar. A click on the desktop or
+    /// another program (no returnFocus) leaves it minimized.
+    /// </summary>
+    private static bool RestoreGame(IntPtr game)
+    {
+        if (!Native.IsIconic(game)) return false;
+        Native.ShowWindowAsync(game, 9 /* SW_RESTORE */); // not waited for: a busy game must not hold up the panel
+        Log.Info("[panel] the game had minimized itself (exclusive full screen); brought back");
+        return true;
     }
 
     /// <summary>
@@ -459,14 +479,22 @@ public sealed class PanelWindow : Window
     /// take the focus a moment later: for two seconds the focus goes back to the game whenever Sidebar or one of its
     /// helpers has it. A window the user chooses (another program) is left alone.
     /// </summary>
-    private void KeepFocusOnGame(IntPtr game)
+    private void KeepFocusOnGame(IntPtr game, bool restore)
     {
+        var restored = false;
         var until = DateTime.UtcNow.AddSeconds(2);
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         var logged = false;
         timer.Tick += (_, _) =>
         {
             if (_open || DateTime.UtcNow > until || !Native.IsWindow(game)) { timer.Stop(); return; }
+            // Closed again so quickly that the game only minimizes now: brought back once more, then it is left alone.
+            if (restore && !restored && until - DateTime.UtcNow > TimeSpan.FromSeconds(1.2) && RestoreGame(game))
+            {
+                restored = true;
+                Native.SetForegroundWindow(game);
+                return;
+            }
             var front = Native.GetForegroundWindow();
             if (front == game) return;
             Native.GetWindowThreadProcessId(front, out var frontPid);

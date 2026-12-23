@@ -115,6 +115,7 @@ public sealed class App : Application
         // Shader over the whole screen: the panel stays out of it (see ShaderEngine).
         ShaderEngine.DesktopShadingChanged += on => Dispatcher.BeginInvoke(() => _panel?.SetCaptureExcluded(on));
         _panel.MessageReceived += OnUiMessage;
+        _panel.GameWindow = () => _games?.Current?.Window ?? IntPtr.Zero;
         await _panel.InitializeAsync();
 
         _hotkey = new HotkeyService();
@@ -125,6 +126,7 @@ public sealed class App : Application
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
+            _games.PanelOpen = open;
             _bridge.PanelOpen = open;
             if (open) ControllerBridge.LogRumble();
             _engines.PanelChanged(open);

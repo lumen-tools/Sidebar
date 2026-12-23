@@ -277,7 +277,8 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 
 ## Known limits
 
-- Exclusive fullscreen games can minimise when the panel opens. Borderless fullscreen works.
+- Exclusive fullscreen games can minimise when the panel opens. Closed with the hotkey, B or its button, the panel
+  brings them back. Per-game settings work meanwhile. Borderless fullscreen stays visible all the time.
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).
 - HidHide's setup puts a shortcut to its configuration app on the desktop; delete it if you do not need it.
 - Lossless Scaling is off while the panel is out and needs a few seconds to scale again after it closes.
