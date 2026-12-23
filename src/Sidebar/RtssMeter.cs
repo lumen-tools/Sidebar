@@ -71,6 +71,7 @@ internal sealed class RtssMeter : IDisposable
         var lastBars = new int[8];
         var forced = 0L;
         var setup = "";
+        var (statusAt, statusFor, other) = (0L, "", (Output: "", Routing: ""));
         while (!_end)
         {
             var target = _target;
@@ -92,7 +93,17 @@ internal sealed class RtssMeter : IDisposable
                 var (device, output, routing) = meter is not null ? _playing() : ("", "", "");
                 if (meter is null) { if (!_windows.Running) _windows.Start(); meter = _windows.Take(); }
                 else if (_windows.Running) _windows.Stop();
-                if (device.Length == 0) device = _windows.Device;
+                if (device.Length == 0)
+                {
+                    device = _windows.Device;
+                    // Sidebar's own sound is off: perhaps another program tells what it does with this device's sound.
+                    if (Environment.TickCount64 - statusAt >= 1000 || device != statusFor)
+                    {
+                        (statusAt, statusFor) = (Environment.TickCount64, device);
+                        other = StatusFile("Virtual Surround Host", "VSH", device) ?? StatusFile("Skylight Horizon 360", "Skylight", device) ?? ("", "");
+                    }
+                    (output, routing) = other;
+                }
                 if (meter is { } known) setup = Setup(known.Names.Length);
 
                 // Up at once, down slowly: 7 % less every 33 ms, as in Live Meter.
@@ -120,6 +131,30 @@ internal sealed class RtssMeter : IDisposable
         }
         _windows.Stop();
         if (shownIn) Clear();
+    }
+
+    /// <summary>
+    /// The small file in which Virtual Surround Host (3.5.2) and Skylight Horizon 360 (0.3.3) tell Live Meter the device
+    /// they record, their channel routing and their output, read as Live Meter does. It is written every two seconds.
+    /// </summary>
+    private static (string Output, string Routing)? StatusFile(string folder, string writer, string measured)
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), folder, "status.txt"));
+            if (measured.Length == 0 || !file.Exists || DateTime.UtcNow - file.LastWriteTimeUtc > TimeSpan.FromSeconds(6)) return null;
+            var values = new Dictionary<string, string>();
+            foreach (var line in File.ReadAllLines(file.FullName))
+                if (line.IndexOf('=') is var at and > 0) values[line[..at]] = line[(at + 1)..].Trim();
+            if (!string.Equals(values.GetValueOrDefault("device"), measured, StringComparison.OrdinalIgnoreCase)) return null;
+            var routing = values.GetValueOrDefault("routing") switch
+            {
+                "standard" => "Standard routing", "swapped" => "Side/Rear swapped", "custom" => "Custom routing", _ => null,
+            };
+            var name = values.GetValueOrDefault("name") is { Length: > 0 } own ? own : writer;
+            return routing is null ? null : (values.GetValueOrDefault("output") ?? "", $"{name}: {routing}");
+        }
+        catch { return null; } // being written at this moment: read again in a second
     }
 
     /// <summary>The bar a channel belongs to, by its name: 5.1's Ls and Rs are the side channels.</summary>
@@ -204,7 +239,7 @@ internal sealed class RtssMeter : IDisposable
         Line(left + padding, top + padding, width - 2 * padding, header, 0, HeaderFont, Header(labels, (width - 2 * padding) / (HeaderFont * scale * CharWidth)));
         if (output > 0)
             Line(left + padding, top + padding + header - Px(3), width - 2 * padding, label, 0, 10,
-                Shorten("\u00bb " + Plain(labels.Output), (width - 2 * padding) / (10 * scale * CharWidth)));
+                Shorten("to " + Plain(labels.Output), (width - 2 * padding) / (10 * scale * CharWidth)));
         var y = top + padding + header + output;
         for (var i = 0; i < 8; i++)
         {
@@ -226,7 +261,7 @@ internal sealed class RtssMeter : IDisposable
     /// <summary>The speaker setup always stays; only a long device name is shortened, as in Live Meter.</summary>
     internal static string Header(Labels labels, double characters)
     {
-        var setup = labels.Setup.Length > 0 ? " \u00b7 " + labels.Setup : "";
+        var setup = labels.Setup.Length > 0 ? " - " + labels.Setup : "";
         var room = Math.Max(4, (int)characters - setup.Length);
         return Shorten(Plain(labels.Device), room) + setup;
     }
@@ -237,9 +272,15 @@ internal sealed class RtssMeter : IDisposable
         return text.Length <= room ? text : text[..(room - 3)].TrimEnd(' ', '(') + "...";
     }
 
-    /// <summary>A device name must not become a tag, and RTSS reads one byte per character.</summary>
-    private static string Plain(string text) =>
-        new(text.Where(c => c is not ('<' or '>' or '%') && c >= ' ').Select(c => c < 256 ? c : '?').ToArray());
+    /// <summary>A device name must not become a tag, and RTSS draws only the ASCII letters: "Kopfhörer" is "Kopfhoerer".</summary>
+    internal static string Plain(string text)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in text)
+            sb.Append(c switch { 'ä' => "ae", 'ö' => "oe", 'ü' => "ue", 'Ä' => "Ae", 'Ö' => "Oe", 'Ü' => "Ue", 'ß' => "ss", _ => c.ToString() });
+        // Accents come off (é is e); what is left besides ASCII is not drawn.
+        return new string(sb.ToString().Normalize(NormalizationForm.FormD).Where(c => c is >= ' ' and <= '~' and not ('<' or '>' or '%')).ToArray());
+    }
 
     private const int FirstLayer = 26;   // the overlays use 0 to 25
     private const int Samples = 512;     // as many as the Overlay editor gives its graphs
@@ -256,7 +297,7 @@ internal sealed class RtssMeter : IDisposable
             head[0] = 0x47523030;                     // 'GR00'
             head[1] = ObjectSize;
             head[2] = 0; head[3] = 0; head[4] = 0;    // width and height 0: the whole layer; no margin
-            head[5] = 8;                              // bar
+            head[5] = 8 | 32;                         // bar, vertical (from the bottom up)
             var values = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(at);
             values[6] = 0f; values[7] = 100f;         // range
             head[8] = Samples;

@@ -1135,8 +1135,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public (string Device, string Output, string Routing) LiveMeterLabels()
     {
         var running = _running ?? "";
-        return (_cableName ?? "Hi-Fi Cable Input", _playsTo ?? "", running.Contains("|map:") ? "Custom channel routing"
-            : running.EndsWith("|swap") ? "Side/Rear swapped" : "Standard channel routing");
+        return (_cableName ?? "Hi-Fi Cable Input", _playsTo ?? "", running.Contains("|map:") ? "Sidebar: Custom routing"
+            : running.EndsWith("|swap") ? "Sidebar: Side/Rear swapped" : "Sidebar: Standard routing");
     }
 
     private void PublishStatus()
