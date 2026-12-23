@@ -353,6 +353,11 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
+            case "lsScale" when _games?.Current is { } toScale && _profiles.Effective(toScale.Exe).LsEnabled:
+                _engines.ScaleNow();
+                _panel?.ReturnTo(toScale.Window);
+                ClosePanel();
+                break;
             case "overlayResetPct":
                 _engines.ResetOnePercentLow();
                 break;

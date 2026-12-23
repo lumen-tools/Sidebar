@@ -23,6 +23,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     private const int AutoScaleDelay = 5;
 
     public void PanelChanged(bool open) => _ls.PanelChanged(open);
+    /// <summary>The Scale button (scaling mode Manual): scales once the panel has closed.</summary>
+    public void ScaleNow() => _ls.ScaleNow();
     /// <summary>Lossless Scaling's own countdown before it scales; null: none (any more).</summary>
     public event Action<int?>? Countdown { add => _ls.Countdown += value; remove => _ls.Countdown -= value; }
     public event Action? StatusChanged { add => _ls.StatusChanged += value; remove => _ls.StatusChanged -= value; }
@@ -61,7 +63,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
                 LsModels.AddLsfg4Values(profile, models);
             }
         }
-        _ls.Want(exe, game.Window, profile);
+        _ls.Want(exe, game.Window, profile, manual: settings.ScaleStart == "manual");
     }
 
     /// <summary>Sidebar's settings as Lossless Scaling's profile values (names and values as Lossless Scaling writes them).</summary>

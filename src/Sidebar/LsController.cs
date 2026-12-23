@@ -39,6 +39,9 @@ internal sealed class LsController : IDisposable
     private IntPtr _gameWindow;
     private uint _gamePid; // kept when the game makes a new window
     private bool _panelOpen;
+    private bool _manual;   // only after the Scale button, not whenever the panel closes
+    private bool _pressed;  // the Scale button, since the panel was opened
+    private uint _pressedFor; // the game it was pressed for
 
     // What runs.
     private string? _written;  // the profile as last written
@@ -59,12 +62,12 @@ internal sealed class LsController : IDisposable
     }
 
     /// <summary>What Lossless Scaling should do: the profile's values (element name → value), or null for off.</summary>
-    public void Want(string? lsExe, IntPtr gameWindow, Dictionary<string, string>? profile)
+    public void Want(string? lsExe, IntPtr gameWindow, Dictionary<string, string>? profile, bool manual = false)
     {
         var pid = Native.PidOf(gameWindow);
         lock (_gate)
         {
-            _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile;
+            _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile; _manual = manual;
             if (pid != 0 || gameWindow == IntPtr.Zero) _gamePid = pid;
         }
         _wake.Set();
@@ -72,7 +75,11 @@ internal sealed class LsController : IDisposable
 
     public void PanelChanged(bool open)
     {
-        lock (_gate) _panelOpen = open;
+        lock (_gate)
+        {
+            _panelOpen = open;
+            if (open) { _pressed = false; _pressedFor = 0; }
+        }
         if (open)
         {
             lock (_bad) { _bad.Clear(); _stops.Clear(); _tries = 0; } // opening the panel is a fresh start
@@ -83,6 +90,13 @@ internal sealed class LsController : IDisposable
         _wake.Set();
     }
 
+    /// <summary>The Scale button in the panel, which closes right after it.</summary>
+    public void ScaleNow()
+    {
+        lock (_gate) { _pressed = true; _pressedFor = 0; }
+        Log.Info("[lossless] Scale pressed in the panel");
+    }
+
     private void Work()
     {
         while (!_stopping)
@@ -90,7 +104,13 @@ internal sealed class LsController : IDisposable
             _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel;
-            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen; }
+            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
+                if (_manual && profile is not null)
+                {
+                    if (_pressed && !panel && _pressedFor == 0) _pressedFor = pid;
+                    if (!_pressed || _pressedFor != pid) profile = null; // waits for the button
+                }
+            }
             try { Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }

@@ -9,7 +9,7 @@ let state = {
   game: null,
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
-    cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleFactor: "1.5", scaleResize: false,
+    cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
@@ -821,12 +821,21 @@ function losslessRows() {
   const scaled = s.scaling !== "none";
   const sharpened = ["ls1", "fsr", "nis"].includes(s.scaling);
   const custom = (s.scaleMode || "auto") === "custom";
+  const manual = s.scaleStart === "manual";
   const gpus = state.gpus || [];
   const displays = state.displays || [];
   const crop = (id, label) => ({ kind: "slider", id, label, min: 0, max: 1000, step: 1, editable: true, unit: "px", zeroIsValue: true,
     value: parseInt(s[id], 10) || 0, toValue: String, format: (n) => `${n} px` });
   return [
     lsSwitchRow(s),
+    { kind: "seg", id: "scaleStart", label: "Scaling mode", value: manual ? "manual" : "auto",
+      sub: manual ? "Scales only when you press Scale" : "Scales by itself when the panel closes",
+      options: [["auto", "Auto"], ["manual", "Manual"]] },
+    ...(manual
+      ? [{ kind: "action", id: "lsScale", label: "Scale", disabled: !s.lsEnabled || !state.game,
+          sub: !s.lsEnabled ? "Turn on Lossless Scaling first" : !state.game ? "Open the panel over a game" : "Closes the panel and scales the game",
+          run: () => send({ type: "lsScale" }) }]
+      : []),
     { heading: "Frame generation" },
     { kind: "seg", id: "fgModel", label: "Type", value: s.fgModel === "4.0" ? "4.0" : "3.1",
       sub: s.fgModel === "4.0" ? "Cleaner picture, lower latency; \u00d72 needs more GPU. Lossless Scaling 3.3 or newer" : "Lighter on the GPU at \u00d72",

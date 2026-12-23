@@ -33,6 +33,7 @@ public sealed class PanelSettings
     public string CropRight { get; set; } = "0";
     public string CropBottom { get; set; } = "0";
     public string ScaleMode { get; set; } = "auto";     // auto, custom
+    public string ScaleStart { get; set; } = "auto";    // auto: when the panel closes; manual: only with the Scale button
     public string ScaleFactor { get; set; } = "1.5";    // custom mode: 1.0–10.0
     public bool ScaleResize { get; set; }               // custom mode: resize the game window before scaling
     public bool FgHdr { get; set; }                     // HDR support
@@ -155,6 +156,8 @@ public sealed class PanelSettings
                 CropRight = value.GetString()!; return true;
             case "cropBottom" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 0, 4000):
                 CropBottom = value.GetString()!; return true;
+            case "scaleStart" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "auto", "manual"):
+                ScaleStart = value.GetString()!; return true;
             case "scaleMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "auto", "custom"):
                 ScaleMode = value.GetString()!; return true;
             case "scaleFactor" when value.ValueKind == JsonValueKind.String && Decimal(value.GetString(), 1, 10):
