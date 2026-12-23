@@ -106,7 +106,16 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 ## Install
 
-Run `Sidebar-Setup-<version>.exe` (from a release). Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon). Requirements: Windows 10 (2004) or 11, 64-bit.
+**Type:** Windows **installer**. There is no portable version, and none for Mac or Linux.
+
+1. Download `Sidebar-Setup-<version>.exe` from [Releases](../../releases/latest).
+2. Run it. Windows asks for administrator rights. If SmartScreen warns (the program is not commercially signed): *More info → Run anyway*.
+3. Restart once if the setup asks for it (controller drivers).
+4. Sidebar opens on its setup page: install the programs you want to use from there (see the table below), then press **Done**.
+
+**Update:** run the new setup, over the old version. Your settings are kept. **Uninstall:** see [Uninstall](#uninstall).
+
+Sidebar starts with Windows (a scheduled task with administrator rights, no UAC prompt, no tray icon). Requirements: Windows 10 (2004) or 11, 64-bit.
 
 ### What comes with the setup, and what you install yourself
 
