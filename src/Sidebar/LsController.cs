@@ -41,7 +41,8 @@ internal sealed class LsController : IDisposable
     private bool _panelOpen;
     private bool _manual;   // only after the Scale button, not whenever the panel closes
     private bool _pressed;  // the Scale button, since the panel was opened
-    private uint _pressedFor; // the game it was pressed for
+    /// <summary>Scaling mode Manual: the countdown runs over any window, the desktop too.</summary>
+    public bool Manual { get { lock (_gate) return _manual; } }
 
     // What runs.
     private string? _written;  // the profile as last written
@@ -78,7 +79,7 @@ internal sealed class LsController : IDisposable
         lock (_gate)
         {
             _panelOpen = open;
-            if (open) { _pressed = false; _pressedFor = 0; }
+            if (open) _pressed = false;
         }
         if (open)
         {
@@ -93,7 +94,7 @@ internal sealed class LsController : IDisposable
     /// <summary>The Scale button in the panel, which closes right after it.</summary>
     public void ScaleNow()
     {
-        lock (_gate) { _pressed = true; _pressedFor = 0; }
+        lock (_gate) _pressed = true;
         Log.Info("[lossless] Scale pressed in the panel");
     }
 
@@ -103,17 +104,101 @@ internal sealed class LsController : IDisposable
         {
             _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
-            string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel;
+            string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
             lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
-                if (_manual && profile is not null)
-                {
-                    if (_pressed && !panel && _pressedFor == 0) _pressedFor = pid;
-                    if (!_pressed || _pressedFor != pid) profile = null; // waits for the button
-                }
-            }
-            try { Sync(exe, profile, window, pid, panel); }
+                manual = _manual; pressed = _pressed; }
+            try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }
+    }
+
+    /// <summary>
+    /// Scaling mode Manual: nothing until Scale is pressed in the panel. Then as in Lossless Scaling itself: one
+    /// countdown, whatever is in front, and one try with the window in front at the end. Nothing is waited for or tried
+    /// again; opening the panel ends it.
+    /// </summary>
+    private void SyncManual(string? exe, Dictionary<string, string>? profile, bool panelOpen)
+    {
+        _waiting = false; _frontSince = null; _restart = false;
+        if (profile is null || exe is null || panelOpen)
+        {
+            if (!_ours) return;
+            Log.Info(panelOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed");
+            CloseAll();
+            _ours = false;
+            return;
+        }
+        if (_ours) return; // started by this press; a changed game or its settings wait for the next one
+        CloseAll();
+        if (!WriteProfile(profile)) { lock (_gate) _pressed = false; return; }
+        _written = null; // Auto starts afresh after this
+        try
+        {
+            StartWithoutFocus(exe);
+            _startedAt = DateTime.UtcNow;
+            _ours = true;
+            SetStatus("");
+            SetFailed("");
+            Log.Info("[lossless] started (scaling mode Manual): " + string.Join(";", profile.Select(kv => kv.Key + "=" + kv.Value)));
+            var generation = ++_generation;
+            new Thread(() => ScaleOnce(generation)) { IsBackground = true, Name = "Lossless Scaling manual" }.Start();
+        }
+        catch (Exception ex)
+        {
+            lock (_gate) _pressed = false;
+            SetStatus("Lossless Scaling could not be started");
+            Log.Error("[lossless] could not be started", ex);
+        }
+    }
+
+    private void ScaleOnce(int generation)
+    {
+        bool Go() => generation == _generation && !_stopping;
+        void Report(int? number) { lock (_countdownGate) if (generation == _generation) Countdown?.Invoke(number); }
+        // The window the user is in; Lossless Scaling's own never counts.
+        var front = IntPtr.Zero;
+        void Look() { var now = GetForegroundWindow(); if (now != front && now != IntPtr.Zero && Native.PidOf(now) != (uint)Environment.ProcessId && !IsLossless(now)) front = now; }
+        void Keep(int seconds)
+        {
+            var (window, pid) = (front, Native.PidOf(front));
+            new Thread(() => KeepGameUp(window, pid, generation, seconds, times: 1)) { IsBackground = true, Name = "Lossless Scaling focus" }.Start();
+        }
+        var counted = false;
+        try
+        {
+            Look();
+            // The press gives Lossless Scaling the focus, and it would count itself as the window to scale.
+            counted = LsCountdown.Manual(ProcessName, () => { Look(); return Go(); }, n => Report(n), pressed: () => Keep(2));
+        }
+        catch (Exception ex) { Log.Error("[lossless] countdown", ex); }
+        finally { Report(null); }
+        if (!Go()) return;
+        if (counted)
+        {
+            Log.Info($"[lossless] scales the window in front: {Native.GetProcessPath(Native.PidOf(front)) ?? "?"}");
+            Keep(3);
+            DateTime? shown = null;
+            var until = DateTime.UtcNow.AddSeconds(6);
+            while (DateTime.UtcNow < until || shown is not null)
+            {
+                Thread.Sleep(200);
+                if (!Go()) return;
+                if (!PictureShown()) { shown = null; continue; }
+                if (DateTime.UtcNow - (shown ??= DateTime.UtcNow) < TimeSpan.FromSeconds(2)) continue;
+                Log.Info("[lossless] scaling");
+                return;
+            }
+        }
+        Log.Info($"[lossless] could not scale {LsCountdown.Message(ProcessName)}");
+        SetFailed("Could not scale");
+        lock (_gate) _pressed = false; // over: closed again
+        _wake.Set();
+    }
+
+    private static bool IsLossless(IntPtr window)
+    {
+        try { using var p = Process.GetProcessById((int)Native.PidOf(window)); return p.ProcessName.Equals(ProcessName, StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
     }
 
     private bool _waiting;         // for the game to be in front
@@ -387,7 +472,7 @@ internal sealed class LsController : IDisposable
 
         var size = SizeOf(gamePid);
         Log.Info($"[lossless] could not scale the game at {size?.Item1}x{size?.Item2} {LsCountdown.Message(ProcessName)}");
-        SetFailed("Could not scale the game");
+        SetFailed("Could not scale");
         if (size is not null) lock (_bad) _bad.Add(size.Value);
         // Waits for another size of the game, one that has not failed.
         (int, int)? other = null;

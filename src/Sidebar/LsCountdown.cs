@@ -98,6 +98,52 @@ internal static class LsCountdown
         return true;
     }
 
+    /// <summary>
+    /// Scaling mode Manual, as in Lossless Scaling itself: its Scale button is pressed, it counts down and scales the
+    /// window that is in front at the end, whatever it is. False if it did not count.
+    /// </summary>
+    public static bool Manual(string processName, Func<bool> go, Action<int> number, Action pressed)
+    {
+        AutomationElement? button = null;
+        int? last = null;
+        var until = DateTime.UtcNow.AddSeconds(15);
+        var done = false;
+        while (go() && (last is not null || DateTime.UtcNow < until))
+        {
+            try
+            {
+                button ??= Find(processName, ButtonName);
+                if (button is not null)
+                {
+                    if (int.TryParse(button.Current.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var n))
+                    {
+                        if (n != last) { last = n; number(n); }
+                    }
+                    else if (last is not null)
+                    {
+                        Log.Info($"[lossless] its countdown is over at {last}");
+                        return true;
+                    }
+                    else if (!done)
+                    {
+                        done = true;
+                        Log.Info("[lossless] its Scale button is pressed");
+                        Press(button);
+                        pressed();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                button = null;
+                if (last is not null) return true;
+                if (DateTime.UtcNow > until) Log.Info("[lossless] its Scale button could not be used: " + ex.Message);
+            }
+            Thread.Sleep(button is null ? 200 : 50);
+        }
+        return false;
+    }
+
     /// <summary>What Lossless Scaling says about the last try ("StatusString" in its window), for the log.</summary>
     public static string Message(string processName)
     {

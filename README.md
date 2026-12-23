@@ -85,10 +85,11 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   picture and its FPS counter are shown.
 - **Off while the panel is out:** opening the panel closes Lossless Scaling (no Frame Gen, no scaling, the game window has
   its own size); closing the panel starts it again, and it scales the game a few seconds later. If that did not work,
-  the panel says *Could not scale the game* for a few seconds the next time it is opened.
-- **Scaling mode Auto or Manual:** Auto scales whenever the panel closes. With Manual nothing happens when it closes: press
-  *Scale* on the Lossless Scaling page, then the panel closes and the game is scaled. Opening the panel ends it; press
-  *Scale* again to go on.
+  the panel says *Could not scale* for a few seconds the next time it is opened.
+- **Scaling mode Auto (the default) or Manual:** Auto scales the game whenever the panel closes; the points below are about
+  Auto. Manual works like Lossless Scaling's own Scale button: nothing happens when the panel closes. Press *Scale* on the
+  Lossless Scaling page: the panel closes, the countdown runs over whatever is in front, and at the end the window in front
+  is scaled, a game or not. Until then you can switch to another window. It tries once; opening the panel ends it.
 - **Only over the game:** Lossless Scaling is started once the game is really in front. On the desktop, or while the game
   is minimized, Sidebar waits; leaving the game during the countdown cancels it, and it counts again when you come back.
 - **It follows the game:** if scaling stops because the game changes (another resolution, full screen, a window), Sidebar

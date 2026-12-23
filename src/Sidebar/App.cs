@@ -117,8 +117,10 @@ public sealed class App : Application
         _panel.MessageReceived += OnUiMessage;
         _engines.ScalingCountdown += number => Dispatcher.BeginInvoke(() =>
         {
-            var game = _games?.Current?.Window ?? IntPtr.Zero;
-            if (_panel?.IsOpen == true || !Native.InFront(Native.PidOf(game))) number = null; // over the game only, never over the desktop
+            // Auto: over the game only, never over the desktop. Manual: over whatever is in front.
+            var manual = _engines.ManualScaling;
+            var game = manual ? Native.GetForegroundWindow() : _games?.Current?.Window ?? IntPtr.Zero;
+            if (_panel?.IsOpen == true || (!manual && !Native.InFront(Native.PidOf(game)))) number = null;
             if (number is null && _countdown is null) return;
             (_countdown ??= new CountdownWindow()).ShowNumber(number, game);
         });
@@ -353,9 +355,8 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
-            case "lsScale" when _games?.Current is { } toScale && _profiles.Effective(toScale.Exe).LsEnabled:
+            case "lsScale" when _profiles.Effective(_games?.Current?.Exe) is { LsEnabled: true, ScaleStart: "manual" }:
                 _engines.ScaleNow();
-                _panel?.ReturnTo(toScale.Window);
                 ClosePanel();
                 break;
             case "overlayResetPct":

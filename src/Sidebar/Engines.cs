@@ -88,6 +88,7 @@ public sealed class EngineHost : IDisposable
     public void SetOutputMode(string output, string mode) => _surround.SetOutputMode(output, mode);
     public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
     public bool FrameGenActive => _frameGen.Active;
+    public bool ManualScaling => _frameGen.ManualScaling;
     public void ScaleNow() => _frameGen.ScaleNow();
     public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }
 

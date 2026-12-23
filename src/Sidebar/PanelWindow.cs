@@ -441,14 +441,6 @@ public sealed class PanelWindow : Window
         Close(returnFocus: false);
     }
 
-    /// <summary>Closing now goes to this game, also if the panel was opened over the desktop.</summary>
-    public void ReturnTo(IntPtr game)
-    {
-        if (!Native.IsWindow(game)) return;
-        _returnFocusTo = game;
-        _openedOverGame = true;
-    }
-
     public void Close(bool returnFocus)
     {
         if (!_open) return;

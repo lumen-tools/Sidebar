@@ -832,8 +832,8 @@ function losslessRows() {
       sub: manual ? "Scales only when you press Scale" : "Scales by itself when the panel closes",
       options: [["auto", "Auto"], ["manual", "Manual"]] },
     ...(manual
-      ? [{ kind: "action", id: "lsScale", label: "Scale", disabled: !s.lsEnabled || !state.game,
-          sub: !s.lsEnabled ? "Turn on Lossless Scaling first" : !state.game ? "Open the panel over a game" : "Closes the panel and scales the game",
+      ? [{ kind: "action", id: "lsScale", label: "Scale", disabled: !s.lsEnabled,
+          sub: !s.lsEnabled ? "Turn on Lossless Scaling first" : "Closes the panel, counts down and scales the window in front",
           run: () => send({ type: "lsScale" }) }]
       : []),
     { heading: "Frame generation" },

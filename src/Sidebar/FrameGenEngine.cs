@@ -23,6 +23,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     private const int AutoScaleDelay = 5;
 
     public void PanelChanged(bool open) => _ls.PanelChanged(open);
+    public bool ManualScaling => _ls.Manual;
     /// <summary>The Scale button (scaling mode Manual): scales once the panel has closed.</summary>
     public void ScaleNow() => _ls.ScaleNow();
     /// <summary>Lossless Scaling's own countdown before it scales; null: none (any more).</summary>
@@ -35,8 +36,10 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         // type off: Auto + Aspect ratio then shows the window full screen without upscaling (borderless). Sidebar used
         // to skip that case as "nothing to do".
         _notice = "";
-        var active = settings.LsEnabled && game is not null && Native.IsWindow(game.Window);
-        if (!active || string.IsNullOrEmpty(game!.Path))
+        // Scaling mode Manual: the window in front once Lossless Scaling has counted down, a game or not.
+        var manual = settings.ScaleStart == "manual";
+        var active = settings.LsEnabled && (manual || (game is not null && Native.IsWindow(game.Window) && !string.IsNullOrEmpty(game.Path)));
+        if (!active)
         {
             _ls.Want(null, IntPtr.Zero, null);
             return;
@@ -51,7 +54,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             _ls.Want(null, IntPtr.Zero, null);
             return;
         }
-        var profile = Profile(game, settings);
+        var profile = Profile(game, settings, manual);
         if (settings.FgModel == "4.0" && profile["FrameGeneration"] != "Off")
         {
             var models = LsModels.Read(dir!);
@@ -63,11 +66,11 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
                 LsModels.AddLsfg4Values(profile, models);
             }
         }
-        _ls.Want(exe, game.Window, profile, manual: settings.ScaleStart == "manual");
+        _ls.Want(exe, game?.Window ?? IntPtr.Zero, profile, manual);
     }
 
     /// <summary>Sidebar's settings as Lossless Scaling's profile values (names and values as Lossless Scaling writes them).</summary>
-    private static Dictionary<string, string> Profile(GameInfo game, PanelSettings s)
+    private static Dictionary<string, string> Profile(GameInfo? game, PanelSettings s, bool manual)
     {
         static string B(bool v) => v ? "true" : "false";
         static int I(string v, int fallback) => int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i) ? i : fallback;
@@ -78,7 +81,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         if (s.FrameGen.StartsWith('x')) { frameGen = "LSFG3"; multiplier = I(s.FrameGen[1..], 2); }
         else if (s.FrameGen == "adaptive") { frameGen = "LSFG3"; mode = "ADAPTIVE"; }
         var target = I(s.FgTarget, 0);
-        if (target <= 0) target = FrameGen.Presenter.RefreshRate(game.Window);
+        if (target <= 0) target = FrameGen.Presenter.RefreshRate(game?.Window ?? IntPtr.Zero);
         if (s.FrameGen == "fractional")
         {
             // Lossless Scaling has no fractional multiplier. With Sidebar's FPS limit on, the game's frame rate is
@@ -104,8 +107,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
         return new Dictionary<string, string>
         {
-            ["Path"] = game.Path,
-            ["AutoScale"] = "true",
+            ["Path"] = manual ? "*" : game!.Path, // * : every program (Lossless Scaling's own wildcard)
+            ["AutoScale"] = B(!manual),
             ["AutoScaleDelay"] = AutoScaleDelay.ToString(inv),
             ["ScalingMode"] = s.ScaleMode == "custom" ? "Custom" : "Auto",
             ["ScalingFitMode"] = s.ScaleFit == "stretch" ? "Fullscreen" : "AspectRatio",
