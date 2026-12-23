@@ -244,7 +244,8 @@ internal sealed class RtssMeter : IDisposable
         for (var i = 0; i < 8; i++)
         {
             var x = left + padding + i * (barWidth + gap);
-            Area(x, y, barWidth, barHeight, Px(2), "FF3A3A3C");
+            // A light veil that makes Live Meter's 3A3A3C out of the background and stays as see-through as that is.
+            Area(x, y, barWidth, barHeight, Px(2), "337A7A84");
             sb.Append(CultureInfo.InvariantCulture, $"<P={x},{y}><L{layer++}><E={barWidth},{barHeight}><C=0A84FF><OBJ={i * ObjectSize:X}><C>");
             Line(x - gap, y + barHeight + 2, barWidth + 2 * gap, label, 4, 10, Channels[i]); // 4: centred
         }
