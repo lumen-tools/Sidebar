@@ -86,7 +86,10 @@ pacing and the FPS counter are exactly Lossless Scaling's.
 - **Off while the panel is out:** opening the panel closes Lossless Scaling (no Frame Gen, no scaling, the game window has
   its own size); closing the panel starts it again, and it scales the game a few seconds later. If it does not start
   counting down by itself, Sidebar presses its *Scale* button, and as a last resort its scale hotkey (whatever hotkey is
-  set in Lossless Scaling); if the game still cannot be scaled, the Lossless Scaling page says *Could not scale. Try to change settings*.
+  set in Lossless Scaling); if the game still cannot be scaled, the Lossless Scaling page says so.
+- **Only over the game:** Lossless Scaling is started once the game is really in front. On the desktop, or while the game
+  is minimized, Sidebar waits; leaving the game during the countdown cancels it, and it counts again when you come back.
+  Lossless Scaling cannot scale exclusive full screen: set such a game to borderless or windowed.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
   white at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.

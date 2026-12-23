@@ -117,8 +117,10 @@ public sealed class App : Application
         _panel.MessageReceived += OnUiMessage;
         _engines.ScalingCountdown += number => Dispatcher.BeginInvoke(() =>
         {
+            var game = _games?.Current?.Window ?? IntPtr.Zero;
+            if (_panel?.IsOpen == true || !Native.InFront(Native.PidOf(game))) number = null; // over the game only, never over the desktop
             if (number is null && _countdown is null) return;
-            (_countdown ??= new CountdownWindow()).ShowNumber(_panel?.IsOpen == true ? null : number, _games?.Current?.Window ?? IntPtr.Zero);
+            (_countdown ??= new CountdownWindow()).ShowNumber(number, game);
         });
         _panel.GameWindow = () => _games?.Current?.Window ?? IntPtr.Zero;
         await _panel.InitializeAsync();

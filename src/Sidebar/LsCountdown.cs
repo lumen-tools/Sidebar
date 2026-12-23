@@ -20,19 +20,25 @@ internal static class LsCountdown
 
     /// <summary>
     /// Waits for the countdown and reports every number once, until it is over or <paramref name="go"/> says no.
+    /// If the user leaves the game while it counts, the countdown is cancelled (reported as null), as Lossless Scaling
+    /// would scale the window in front at the end, whatever it is; it counts again when the game comes back.
     /// Runs on a thread of its own (a question to another program can take a moment).
     /// </summary>
-    public static void Watch(string processName, IntPtr game, Func<bool> go, Action<int> number)
+    public static void Watch(string processName, uint gamePid, Func<bool> go, Action<int?> number)
     {
         AutomationElement? button = null;
         int? last = null;
         string? idleText = null; // "Scale" in the user's language: what the button says at first
         string? error = null;
         var presses = 0;
+        DateTime? away = null; // since when the game has not been in front
         DateTime? idle = null; // since when the game has been in front without a countdown
         var until = DateTime.UtcNow.AddSeconds(20); // it starts once the game is in front
         while (go() && (last is not null || DateTime.UtcNow < until))
         {
+            var inFront = Native.InFront(gamePid);
+            if (inFront) away = null; else away ??= DateTime.UtcNow;
+            if (!inFront && last is null) until = DateTime.UtcNow.AddSeconds(20);
             try
             {
                 button ??= FindButton(processName);
@@ -41,6 +47,15 @@ internal static class LsCountdown
                     var text = button.Current.Name;
                     if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n))
                     {
+                        if (n > 0 && DateTime.UtcNow - away > TimeSpan.FromMilliseconds(400))
+                        {
+                            Log.Info($"[lossless] the game is not in front any more: countdown cancelled at {n}");
+                            Press(button);
+                            last = null; idle = null; presses = 0;
+                            number(null);
+                            Thread.Sleep(300);
+                            continue;
+                        }
                         if (n != last)
                         {
                             if (last is null) Log.Info($"[lossless] its countdown runs, from {n}");
@@ -54,14 +69,14 @@ internal static class LsCountdown
                         return;
                     }
                     else if (text != (idleText ??= text)) return; // "Unscale" without a countdown: scaled with the hotkey already
-                    else if (!InFront(game)) idle = null; // it counts by itself once the game comes to the front
+                    else if (!inFront) idle = null; // it counts by itself once the game comes to the front
                     else if (DateTime.UtcNow - (idle ??= DateTime.UtcNow) > TimeSpan.FromSeconds(1) && presses < 2)
                     {
                         // A second time only if the first press met a countdown that had just begun (it ends it).
                         presses++;
                         idle = null;
                         Log.Info("[lossless] does not count although the game is in front: its Scale button is pressed");
-                        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                        Press(button);
                     }
                 }
             }
@@ -78,13 +93,7 @@ internal static class LsCountdown
             Log.Info("[lossless] no countdown seen (" + (error ?? (button is null ? "its Scale button was not found" : "it did not count")) + ")");
     }
 
-    private static bool InFront(IntPtr game)
-    {
-        if (game == IntPtr.Zero) return false;
-        Native.GetWindowThreadProcessId(game, out var gamePid);
-        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var frontPid);
-        return gamePid != 0 && gamePid == frontPid;
-    }
+    private static void Press(AutomationElement button) => ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
 
     private static AutomationElement? FindButton(string processName)
     {

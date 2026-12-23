@@ -37,6 +37,7 @@ internal sealed class LsController : IDisposable
     private string? _lsExe;
     private Dictionary<string, string>? _profile; // null = Lossless Scaling not wanted
     private IntPtr _gameWindow;
+    private uint _gamePid; // kept when the game makes a new window
     private bool _panelOpen;
 
     // What runs.
@@ -60,7 +61,12 @@ internal sealed class LsController : IDisposable
     /// <summary>What Lossless Scaling should do: the profile's values (element name → value), or null for off.</summary>
     public void Want(string? lsExe, IntPtr gameWindow, Dictionary<string, string>? profile)
     {
-        lock (_gate) { _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile; }
+        var pid = Native.PidOf(gameWindow);
+        lock (_gate)
+        {
+            _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile;
+            if (pid != 0 || gameWindow == IntPtr.Zero) _gamePid = pid;
+        }
         _wake.Set();
     }
 
@@ -74,21 +80,25 @@ internal sealed class LsController : IDisposable
     {
         while (!_stopping)
         {
-            _wake.WaitOne(2000);
+            _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
-            string? exe; Dictionary<string, string>? profile; IntPtr window; bool panel;
-            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; panel = _panelOpen; }
-            try { Sync(exe, profile, window, panel); }
+            string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel;
+            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen; }
+            try { Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }
     }
 
-    private void Sync(string? exe, Dictionary<string, string>? profile, IntPtr window, bool panelOpen)
+    private bool _waiting;         // for the game to be in front
+    private DateTime? _frontSince; // since when it has been
+
+    private void Sync(string? exe, Dictionary<string, string>? profile, IntPtr window, uint gamePid, bool panelOpen)
     {
         var wanted = profile is not null && exe is not null && !panelOpen;
-        var running = Process.GetProcessesByName(ProcessName).Length > 0;
+        var running = _ours && Process.GetProcessesByName(ProcessName).Length > 0;
         if (!wanted)
         {
+            _waiting = false; _frontSince = null;
             if (_ours)
             {
                 Log.Info(panelOpen && profile is not null ? "[lossless] closed while Sidebar's panel is out" : "[lossless] off: closed");
@@ -100,6 +110,18 @@ internal sealed class LsController : IDisposable
         var text = string.Join(";", profile!.Select(kv => kv.Key + "=" + kv.Value));
         if (_ours && text == _written && (running || DateTime.UtcNow < _startedAt.AddSeconds(20))) return; // still starting (Steam)
 
+        // Only with the game on screen: with the panel closed by a click on the desktop, or an exclusive full screen
+        // game that has minimized itself, Lossless Scaling would count over the desktop and scale whatever is there. A
+        // moment after the game has come, so that it (and the focus) has settled.
+        if (!Native.InFront(gamePid))
+        {
+            if (!_waiting) Log.Info("[lossless] waits until the game is in front");
+            _waiting = true; _frontSince = null;
+            return;
+        }
+        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(700)) { _waiting = true; return; }
+        _waiting = false; _frontSince = null;
+
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
         CloseAll();
         _ours = false;
@@ -109,15 +131,15 @@ internal sealed class LsController : IDisposable
         {
             // Always LosslessScaling.exe itself, never through Steam. Sidebar gives it 20 seconds to come up before it
             // checks again (1.4.3/1.4.4 checked every 2 seconds and started it again while it was still starting).
-            Process.Start(new ProcessStartInfo(exe!) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe!)! });
+            StartWithoutFocus(exe!);
             _startedAt = DateTime.UtcNow;
             _ours = true;
             SetStatus("");
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
             var generation = ++_generation;
-            new Thread(() => EnsureScaled(window, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
-            new Thread(() => WatchCountdown(window, generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
-            GiveFocusBack(window);
+            new Thread(() => EnsureScaled(gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
+            new Thread(() => WatchCountdown(window, gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
+            KeepGameUp(window, gamePid, generation, seconds: 4, times: 2);
         }
         catch (Exception ex)
         {
@@ -219,38 +241,38 @@ internal sealed class LsController : IDisposable
         }
     }
 
-    /// <summary>Lossless Scaling takes the focus when it starts; the game gets it back (auto scale waits for the game
-    /// to be in front).</summary>
     private volatile int _generation; // a new start or a close ends the watch of the one before
 
     /// <summary>
     /// Watches whether Lossless Scaling's picture comes. After its countdown it has tried: no picture a few seconds
     /// later means it could not scale the game. If it never counted (see LsCountdown, which presses its Scale button),
     /// Sidebar presses its scale hotkey (as set in Lossless Scaling) with the game in front - once, and never after a
-    /// countdown, as the hotkey switches scaling off as well as on.
+    /// countdown, as the hotkey switches scaling off as well as on. Only the time with the game in front counts, and
+    /// the game is never brought there: if the user has left it, Lossless Scaling counts when they come back.
     /// </summary>
-    private void EnsureScaled(IntPtr game, int generation)
+    private void EnsureScaled(uint gamePid, int generation)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(AutoScaleWait);
-        while (DateTime.UtcNow < deadline)
+        var since = DateTime.UtcNow;
+        while (true)
         {
-            Thread.Sleep(250);
+            var inFront = Native.InFront(gamePid);
+            Thread.Sleep(inFront ? 250 : 1000);
             if (generation != _generation || !_ours || _stopping) return;
             if (PictureShown()) { Log.Info("[lossless] scaling"); return; }
-            if (_countedFor == generation) deadline = new DateTime(Interlocked.Read(ref _countedAt), DateTimeKind.Utc).AddSeconds(6);
+            if (!inFront) { since = DateTime.UtcNow; continue; }
+            var counted = _countedFor == generation;
+            var countedAt = counted ? new DateTime(Interlocked.Read(ref _countedAt), DateTimeKind.Utc) : since;
+            if (DateTime.UtcNow - (countedAt > since ? countedAt : since) > TimeSpan.FromSeconds(counted ? 6 : AutoScaleWait)) break;
         }
         if (_countedFor == generation)
         {
             Log.Info("[lossless] no picture after its countdown");
-            if (generation == _generation && _ours) SetStatus("Could not scale. Try to change settings");
+            if (generation == _generation && _ours) SetStatus(CouldNotScale(gamePid));
             return;
         }
-        if (generation != _generation || !_ours || _stopping || game == IntPtr.Zero || !IsWindow(game)) return;
+        if (generation != _generation || !_ours || _stopping) return;
         if (!ReadHotkey(out var key, out var modifiers)) { Log.Info("[lossless] no picture and no scale hotkey found in its settings"); return; }
-        // Never while the panel is out: bringing the game to the front would push the panel away.
-        if (PanelIsOpen) return;
-        SetForegroundWindow(game);
-        Thread.Sleep(150);
+        if (PanelIsOpen || !Native.InFront(gamePid)) return;
         PressHotkey(key, modifiers);
         Log.Info("[lossless] no countdown: scale hotkey pressed");
         for (var i = 0; i < 20; i++)
@@ -261,7 +283,7 @@ internal sealed class LsController : IDisposable
         }
         Log.Info("[lossless] still no picture after the hotkey");
         // Shown on the Lossless Scaling page: the game could not be scaled with these settings.
-        if (generation == _generation && _ours) SetStatus("Could not scale. Try to change settings");
+        if (generation == _generation && _ours) SetStatus(CouldNotScale(gamePid));
     }
 
     private readonly object _countdownGate = new(); // no number of a Lossless Scaling that is closed already
@@ -269,21 +291,32 @@ internal sealed class LsController : IDisposable
     private volatile int _countedFor; // the start whose countdown was seen
     private long _countedAt;          // when its last number came (UTC ticks)
 
-    private void WatchCountdown(IntPtr game, int generation)
+    private void WatchCountdown(IntPtr window, uint gamePid, int generation)
     {
-        void Report(int? number)
+        void Report(int? number, bool cancelled = false)
         {
             lock (_countdownGate)
             {
                 if (generation != _generation) return;
                 if (number is not null) { Interlocked.Exchange(ref _countedAt, DateTime.UtcNow.Ticks); _countedFor = generation; }
+                if (cancelled) _countedFor = 0;
                 Countdown?.Invoke(number);
             }
         }
-        try { LsCountdown.Watch(ProcessName, game, () => generation == _generation && !_stopping, n => Report(n)); }
+        try { LsCountdown.Watch(ProcessName, gamePid, () => generation == _generation && !_stopping, n => Report(n, cancelled: n is null)); }
         catch (Exception ex) { Log.Error("[lossless] countdown", ex); }
         finally { Report(null); }
+        // Now it takes over the picture: once more, that must not leave the game minimized.
+        if (_countedFor == generation) KeepGameUp(window, gamePid, generation, seconds: 3, times: 1);
     }
+
+    /// <summary>The game that minimized itself when the focus went elsewhere (exclusive full screen, which Lossless
+    /// Scaling cannot scale).</summary>
+    public static volatile uint MinimizedItself;
+
+    private static string CouldNotScale(uint gamePid) => gamePid != 0 && gamePid == MinimizedItself
+        ? "Could not scale. Set the game to borderless or windowed"
+        : "Could not scale. Try to change settings";
 
     /// <summary>Seconds after the start before Sidebar presses the hotkey: the auto scale delay plus a margin.</summary>
     public static int AutoScaleWait { get; set; } = 8;
@@ -320,8 +353,8 @@ internal sealed class LsController : IDisposable
     private struct INPUT { public uint type; public KEYBDINPUT ki; public long pad1; }
     [StructLayout(LayoutKind.Sequential)]
     private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
 
     private static void PressHotkey(ushort key, List<ushort> modifiers)
     {
@@ -337,21 +370,70 @@ internal sealed class LsController : IDisposable
 
     private bool PanelIsOpen { get { lock (_gate) return _panelOpen; } }
 
-    private void GiveFocusBack(IntPtr game)
+    /// <summary>
+    /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game
+    /// gets it back, and a game that minimizes itself because of it is brought back (at most as often as given, so the
+    /// two never fight). Lossless Scaling is asked not to take the focus in the first place, see StartWithoutFocus. A
+    /// user who leaves the game is left alone.
+    /// </summary>
+    private void KeepGameUp(IntPtr game, uint gamePid, int generation, int seconds, int times)
     {
+        foreach (var key in new[] { 0x12, 0x5B, 0x5C }) GetAsyncKeyState(key); // forgets presses from before
         if (game == IntPtr.Zero) return;
-        var until = DateTime.UtcNow.AddSeconds(4);
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        var taken = false;
+        var restored = 0;
         while (DateTime.UtcNow < until)
         {
             Thread.Sleep(100);
-            if (PanelIsOpen) return; // the panel has the focus now: leave it there
+            if (PanelIsOpen || _stopping || generation != _generation) return; // the panel has the focus now: leave it there
             var front = GetForegroundWindow();
             GetWindowThreadProcessId(front, out var pid);
             string? name = null;
             try { name = Process.GetProcessById((int)pid).ProcessName; } catch { }
-            if (string.Equals(name, ProcessName, StringComparison.OrdinalIgnoreCase)) SetForegroundWindow(game);
+            var byLossless = string.Equals(name, ProcessName, StringComparison.OrdinalIgnoreCase);
+            if (byLossless && !taken) { taken = true; Log.Info("[lossless] took the focus: given back to the game"); }
+            // The user leaving the game (Alt+Tab, the Windows key) is not undone.
+            foreach (var key in new[] { 0x12 /* Alt */, 0x5B, 0x5C /* Windows */ })
+                if (GetAsyncKeyState(key) != 0) return;
+            if (Native.IsIconic(game))
+            {
+                // It was in front a moment ago.
+                if (restored++ >= times) return;
+                LsController.MinimizedItself = gamePid;
+                Log.Info("[lossless] the game had minimized itself: brought back");
+                Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
+                SetForegroundWindow(game);
+                Thread.Sleep(400);
+            }
+            else if (byLossless) SetForegroundWindow(game);
         }
     }
+
+    /// <summary>Starts it with its window shown but not activated, so the game keeps the focus.</summary>
+    private static void StartWithoutFocus(string exe)
+    {
+        var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 4 /* SW_SHOWNOACTIVATE */ };
+        if (!CreateProcessW(exe, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        Native.CloseHandle(process.hThread);
+        Native.CloseHandle(process.hProcess);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STARTUPINFO
+    {
+        public int cb;
+        public IntPtr lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessW(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
+        bool inheritHandles, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
 
     /// <summary>While Sidebar runs, Lossless Scaling is never seen: every window it shows is hidden at once.</summary>
     private void HideWindows()

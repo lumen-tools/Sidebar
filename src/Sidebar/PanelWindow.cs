@@ -280,7 +280,7 @@ public sealed class PanelWindow : Window
         if (_open) return;
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
         _returnFocusTo = Native.GetForegroundWindow();
-        _openedOverGame = gameWindow != IntPtr.Zero && gameWindow == _returnFocusTo;
+        _openedOverGame = gameWindow != IntPtr.Zero && Native.PidOf(gameWindow) is var gamePid && gamePid != 0 && gamePid == Native.PidOf(_returnFocusTo);
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
         var monitor = Native.MonitorOf(anchor);
@@ -469,6 +469,7 @@ public sealed class PanelWindow : Window
     {
         if (!Native.IsIconic(game)) return false;
         Native.ShowWindowAsync(game, 9 /* SW_RESTORE */); // not waited for: a busy game must not hold up the panel
+        LsController.MinimizedItself = Native.PidOf(game);
         Log.Info("[panel] the game had minimized itself (exclusive full screen); brought back");
         return true;
     }
@@ -500,6 +501,8 @@ public sealed class PanelWindow : Window
             Native.GetWindowThreadProcessId(front, out var frontPid);
             var ours = front == IntPtr.Zero || frontPid == (uint)Environment.ProcessId || HelperInFront() is not null;
             if (!ours) { timer.Stop(); return; }
+            // Minimized by one of ours taking the focus just now: only the focus would leave it down there.
+            if (Native.IsIconic(game)) { if (!restore) { timer.Stop(); return; } RestoreGame(game); }
             Native.SetForegroundWindow(game);
             if (!logged) { logged = true; Log.Info($"[panel] focus given back to the game (it was at {ForegroundName()})"); }
         };

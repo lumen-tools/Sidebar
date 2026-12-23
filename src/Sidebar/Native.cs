@@ -44,6 +44,21 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+    public static uint PidOf(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return 0;
+        GetWindowThreadProcessId(hWnd, out var pid);
+        return pid;
+    }
+    /// <summary>
+    /// The game is really on screen: one of its windows is in front and not minimized. (A minimized window can still be
+    /// the one "in front" for Windows, with the desktop to be seen.)
+    /// </summary>
+    public static bool InFront(uint gamePid)
+    {
+        var front = GetForegroundWindow();
+        return gamePid != 0 && front != IntPtr.Zero && PidOf(front) == gamePid && !IsIconic(front);
+    }
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hWnd, StringBuilder name, int max);
