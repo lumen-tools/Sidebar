@@ -31,6 +31,12 @@ Desktop versions of RTSS, LT MangoHud Windows, WinGlass, HWiNFO or Virtual Surro
 their settings are used. Lossless Scaling is the one exception: Sidebar drives your own Lossless Scaling with a profile
 of its own, which it removes again when it ends (see *Lossless Scaling* below).
 
+## Remaining battery time in the overlay: a rarity on Windows
+
+**See how long your battery will last while you play, as real hours and minutes: `2:30`, not a decimal number such as `2.5 h`.**
+SteamOS has this built in. On Windows there is hardly any known way to get it as an overlay in games, and it usually means setting up several programs by hand.
+Sidebar shows it with both overlay engines, on laptops and handhelds running on battery: **LT MangoHud** (levels 2 and 4) needs no other program, **RTSS** (level 2) needs [HWiNFO](https://www.hwinfo.com/). The time is calculated as MangoHud does it on SteamOS, from the remaining capacity and the average power draw of the last 12.5 seconds, so it follows what the game really uses.
+
 ## Quick start
 
 1. Run `Sidebar-Setup-<version>.exe` from a release and restart once if the setup asks (controller drivers).
