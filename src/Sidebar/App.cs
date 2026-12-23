@@ -288,7 +288,6 @@ public sealed class App : Application
             return;
         }
         Log.Info($"[panel] opened by {why}");
-        _frontApp = FrontApp();
         _games?.ForgetIfClosed();
         PushState();
         _panel.SlideDelayMs = _engines.FrameGenActive ? 250 : 0;
@@ -296,24 +295,6 @@ public sealed class App : Application
         if (why.StartsWith("second start") || why.StartsWith("--open")) _panel.StartGrace = TimeSpan.FromSeconds(2);
         _panel.Open(_games?.Current?.Window ?? IntPtr.Zero);
         CheckDevices(); // a wrong output is shown as soon as the panel is there
-    }
-
-    private string? _frontApp;
-
-    /// <summary>The program in front (not Sidebar, not the desktop), by file name.</summary>
-    private static string? FrontApp()
-    {
-        try
-        {
-            var front = Native.GetForegroundWindow();
-            if (front == IntPtr.Zero) return null;
-            Native.GetWindowThreadProcessId(front, out var pid);
-            if (pid == Environment.ProcessId) return null;
-            var path = Native.GetProcessPath(pid);
-            var name = path is null ? null : System.IO.Path.GetFileName(path);
-            return name is null || name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) ? null : name;
-        }
-        catch { return null; }
     }
 
     private void ClosePanel()
@@ -765,8 +746,8 @@ public sealed class App : Application
         {
             type = "state",
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
-            // The program the overlay can be hidden in: the game, else the program in front when the panel opened.
-            overlayApp = game?.Exe ?? _frontApp,
+            // The game the overlay can be hidden in.
+            overlayApp = game?.Exe,
             overlayHidden = _profiles.OverlayHidden,
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),

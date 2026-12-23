@@ -617,15 +617,14 @@ function setHidden(exe, hidden) {
   render();
 }
 
-// "Hide in <program>": the game, or the program that was in front when the panel opened.
-function hideRow() {
+// "Hide in <game>": only while there is a game. Any other program is chosen with "Hide in a program...".
+function hideRows() {
   const app = state.overlayApp;
-  if (!app) return { kind: "switch", id: "overlayHide", label: "Hide in this program", value: false, disabled: true,
-    sub: "Open the panel over a game or program" };
+  if (!app) return [];
   const hidden = hiddenList().some((e) => e.toLowerCase() === app.toLowerCase());
-  return { kind: "switch", id: "overlayHide", label: "Hide in " + app, value: hidden,
-    sub: hidden ? "The overlay never shows here" : "The overlay never shows in this program",
-    set: (v) => setHidden(app, v) };
+  return [{ kind: "switch", id: "overlayHide", label: "Hide in " + app, value: hidden,
+    sub: hidden ? "The overlay is off in this game" : "Turn on to hide the overlay in this game",
+    set: (v) => setHidden(app, v) }];
 }
 
 // The programs the overlay is hidden in; A or a click shows it there again.
@@ -664,7 +663,7 @@ function overlayRows() {
       sub: "The sound level of 8 channels, top right" }] : []),
     // Programs the overlay never shows in (both engines), e.g. ones wrongly taken for games.
     { heading: "Exceptions" },
-    hideRow(),
+    ...hideRows(),
     { kind: "action", id: "overlayHidePick", label: "Hide in a program\u2026", sub: "Choose its .exe",
       run: () => send({ type: "overlayHidePick" }) },
     // The list is on its own page: each program with a red X to remove it.
