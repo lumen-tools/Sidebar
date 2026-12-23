@@ -3,6 +3,12 @@
 A SteamOS-style quick access menu for Windows that works over any game, from any launcher.
 Press **Ctrl + Alt + P** or **View + Y** on the controller and the panel slides in from the right.
 
+<p align="center">
+  <img src="docs/images/screenshot.png" width="1000" alt="Sidebar: overview, Overlay, Lossless Scaling and Sound pages">
+  <br>
+  <sub>Overview, Overlay, Lossless Scaling and Sound, with example values.</sub>
+</p>
+
 Think of it as the Steam Deck's **Quick Access Menu** and **Decky Loader** in one, with the plugins already installed:
 
 - **What SteamOS has built in**, from the Performance tab of the Quick Access Menu: the performance overlay with its
