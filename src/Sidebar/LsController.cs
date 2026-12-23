@@ -116,7 +116,7 @@ internal sealed class LsController : IDisposable
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
             var generation = ++_generation;
             new Thread(() => EnsureScaled(window, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
-            new Thread(() => WatchCountdown(generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
+            new Thread(() => WatchCountdown(window, generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
             GiveFocusBack(window);
         }
         catch (Exception ex)
@@ -224,10 +224,10 @@ internal sealed class LsController : IDisposable
     private volatile int _generation; // a new start or a close ends the watch of the one before
 
     /// <summary>
-    /// "Auto scale" alone only caught the game now and then (1.4.6: scaled about one time in ten). If Lossless
-    /// Scaling shows no picture a few seconds after its delay, Sidebar presses its scale hotkey (as set in Lossless
-    /// Scaling) with the game in front - once, and only while nothing is scaled, as the hotkey switches scaling off
-    /// as well as on.
+    /// Watches whether Lossless Scaling's picture comes. After its countdown it has tried: no picture a few seconds
+    /// later means it could not scale the game. If it never counted (see LsCountdown, which presses its Scale button),
+    /// Sidebar presses its scale hotkey (as set in Lossless Scaling) with the game in front - once, and never after a
+    /// countdown, as the hotkey switches scaling off as well as on.
     /// </summary>
     private void EnsureScaled(IntPtr game, int generation)
     {
@@ -236,7 +236,14 @@ internal sealed class LsController : IDisposable
         {
             Thread.Sleep(250);
             if (generation != _generation || !_ours || _stopping) return;
-            if (PictureShown()) { Log.Info("[lossless] scaling (auto scale)"); return; }
+            if (PictureShown()) { Log.Info("[lossless] scaling"); return; }
+            if (_countedFor == generation) deadline = new DateTime(Interlocked.Read(ref _countedAt), DateTimeKind.Utc).AddSeconds(6);
+        }
+        if (_countedFor == generation)
+        {
+            Log.Info("[lossless] no picture after its countdown");
+            if (generation == _generation && _ours) SetStatus("Could not scale. Try to change settings");
+            return;
         }
         if (generation != _generation || !_ours || _stopping || game == IntPtr.Zero || !IsWindow(game)) return;
         if (!ReadHotkey(out var key, out var modifiers)) { Log.Info("[lossless] no picture and no scale hotkey found in its settings"); return; }
@@ -245,7 +252,7 @@ internal sealed class LsController : IDisposable
         SetForegroundWindow(game);
         Thread.Sleep(150);
         PressHotkey(key, modifiers);
-        Log.Info($"[lossless] auto scale did not start: scale hotkey pressed");
+        Log.Info("[lossless] no countdown: scale hotkey pressed");
         for (var i = 0; i < 20; i++)
         {
             Thread.Sleep(250);
@@ -259,10 +266,21 @@ internal sealed class LsController : IDisposable
 
     private readonly object _countdownGate = new(); // no number of a Lossless Scaling that is closed already
 
-    private void WatchCountdown(int generation)
+    private volatile int _countedFor; // the start whose countdown was seen
+    private long _countedAt;          // when its last number came (UTC ticks)
+
+    private void WatchCountdown(IntPtr game, int generation)
     {
-        void Report(int? number) { lock (_countdownGate) if (generation == _generation) Countdown?.Invoke(number); }
-        try { LsCountdown.Watch(ProcessName, () => generation == _generation && !_stopping, n => Report(n)); }
+        void Report(int? number)
+        {
+            lock (_countdownGate)
+            {
+                if (generation != _generation) return;
+                if (number is not null) { Interlocked.Exchange(ref _countedAt, DateTime.UtcNow.Ticks); _countedFor = generation; }
+                Countdown?.Invoke(number);
+            }
+        }
+        try { LsCountdown.Watch(ProcessName, game, () => generation == _generation && !_stopping, n => Report(n)); }
         catch (Exception ex) { Log.Error("[lossless] countdown", ex); }
         finally { Report(null); }
     }

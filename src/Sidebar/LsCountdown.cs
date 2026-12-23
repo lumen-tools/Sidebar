@@ -9,6 +9,10 @@ namespace Sidebar;
 /// counts down once a second to 0 on its "Scale" button and tries to scale at 0; then the button says "Unscale". Its
 /// window is hidden while Sidebar runs, but the button can still be read through UI Automation (as a screen reader
 /// does). Nothing is counted here: without Lossless Scaling's number there is none.
+///
+/// Lossless Scaling starts to count only when a window comes to the front. A game that is in front already when
+/// Lossless Scaling starts (the panel was closed with a click into the game) never does, and it would wait for good:
+/// then its Scale button is pressed, which counts and scales the same way.
 /// </summary>
 internal static class LsCountdown
 {
@@ -18,11 +22,14 @@ internal static class LsCountdown
     /// Waits for the countdown and reports every number once, until it is over or <paramref name="go"/> says no.
     /// Runs on a thread of its own (a question to another program can take a moment).
     /// </summary>
-    public static void Watch(string processName, Func<bool> go, Action<int> number)
+    public static void Watch(string processName, IntPtr game, Func<bool> go, Action<int> number)
     {
         AutomationElement? button = null;
         int? last = null;
+        string? idleText = null; // "Scale" in the user's language: what the button says at first
         string? error = null;
+        var presses = 0;
+        DateTime? idle = null; // since when the game has been in front without a countdown
         var until = DateTime.UtcNow.AddSeconds(20); // it starts once the game is in front
         while (go() && (last is not null || DateTime.UtcNow < until))
         {
@@ -46,6 +53,16 @@ internal static class LsCountdown
                         Log.Info($"[lossless] its countdown is over at {last}");
                         return;
                     }
+                    else if (text != (idleText ??= text)) return; // "Unscale" without a countdown: scaled with the hotkey already
+                    else if (!InFront(game)) idle = null; // it counts by itself once the game comes to the front
+                    else if (DateTime.UtcNow - (idle ??= DateTime.UtcNow) > TimeSpan.FromSeconds(1) && presses < 2)
+                    {
+                        // A second time only if the first press met a countdown that had just begun (it ends it).
+                        presses++;
+                        idle = null;
+                        Log.Info("[lossless] does not count although the game is in front: its Scale button is pressed");
+                        ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                    }
                 }
             }
             catch (Exception ex)
@@ -59,6 +76,14 @@ internal static class LsCountdown
         }
         if (last is null && go())
             Log.Info("[lossless] no countdown seen (" + (error ?? (button is null ? "its Scale button was not found" : "it did not count")) + ")");
+    }
+
+    private static bool InFront(IntPtr game)
+    {
+        if (game == IntPtr.Zero) return false;
+        Native.GetWindowThreadProcessId(game, out var gamePid);
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var frontPid);
+        return gamePid != 0 && gamePid == frontPid;
     }
 
     private static AutomationElement? FindButton(string processName)
