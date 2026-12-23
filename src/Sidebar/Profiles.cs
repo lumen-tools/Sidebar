@@ -12,6 +12,7 @@ public sealed class PanelSettings
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
+    public bool OverlayLiveMeter { get; set; }          // RTSS engine: Live Meter's eight bars at the top right
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
@@ -119,6 +120,8 @@ public sealed class PanelSettings
                 OverlayMode = value.GetString()!; return true;
             case "overlayOnePct" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayOnePct = value.GetBoolean(); return true;
+            case "overlayLiveMeter" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                OverlayLiveMeter = value.GetBoolean(); return true;
             case "overlaySmoothLs" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):

@@ -53,6 +53,7 @@ public sealed class EngineHost : IDisposable
             _shader,
             _hwinfo,
         ];
+        _fps.Meter = new RtssMeter(_surround.TakeOverlayMeter, _surround.LiveMeterLabels, System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
         _frameGen.StatusChanged += () => StatusChanged?.Invoke();

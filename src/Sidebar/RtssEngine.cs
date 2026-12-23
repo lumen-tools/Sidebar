@@ -46,6 +46,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
+        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout);
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -120,6 +121,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             Log.Error("RTSS profile could not be changed", ex);
         }
     }
+
+    /// <summary>Live Meter in the RTSS overlay.</summary>
+    public RtssMeter? Meter { get; set; }
 
     public event Action? StatusChanged;
 
@@ -833,6 +837,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Dispose()
     {
+        Meter?.Dispose();
         StopCopy();
     }
 

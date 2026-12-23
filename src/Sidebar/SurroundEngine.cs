@@ -272,6 +272,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     // Channel meter: the highest level of every cable channel since the panel last looked (as they arrive, before routing).
     private readonly object _meterLock = new();
     private readonly float[] _peaks = new float[8];
+    private readonly float[] _overlayPeaks = new float[8]; // the same for the live meter in the RTSS overlay
     private int _meterChannels;
 
     // Virtual Surround's gain, before the limiter, for very loud rooms. It
@@ -290,21 +291,31 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (v > local[c]) local[c] = v;
             }
         lock (_meterLock)
-            for (var c = 0; c < n; c++) if (local[c] * gain > _peaks[c]) _peaks[c] = local[c] * gain;
+            for (var c = 0; c < n; c++) 
+            {
+                var peak = local[c] * gain;
+                if (peak > _peaks[c]) _peaks[c] = peak;
+                if (peak > _overlayPeaks[c]) _overlayPeaks[c] = peak;
+            }
     }
 
     /// <summary>
     /// The channel meter for the panel, like Decky Headphone Surround and Live Meter: names in the order
     /// L, R, C, Lfe, Lss, Rss, Lrs, Rrs (Ls, Rs for 5.1) and each channel's peak since the last call. Null while surround is off.
     /// </summary>
-    public (string[] Names, float[] Levels)? TakeMeter()
+    public (string[] Names, float[] Levels)? TakeMeter() => TakeMeter(_peaks);
+
+    /// <summary>The same for the live meter in the RTSS overlay, which looks on its own.</summary>
+    public (string[] Names, float[] Levels)? TakeOverlayMeter() => TakeMeter(_overlayPeaks);
+
+    private (string[] Names, float[] Levels)? TakeMeter(float[] from)
     {
         int channels; var peaks = new float[8];
         lock (_meterLock)
         {
             channels = _meterChannels;
-            Array.Copy(_peaks, peaks, 8);
-            Array.Clear(_peaks);
+            Array.Copy(from, peaks, 8);
+            Array.Clear(from);
         }
         if (channels == 0) return null;
         (int Index, string Name)[] order = channels switch
@@ -319,7 +330,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private void StartMeter(int channels)
     {
-        lock (_meterLock) { _meterChannels = channels; Array.Clear(_peaks); }
+        lock (_meterLock) { _meterChannels = channels; Array.Clear(_peaks); Array.Clear(_overlayPeaks); }
     }
     private IWavePlayer? _output;
     private DriftBuffer? _buffer;
@@ -1119,6 +1130,14 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     }
 
     private volatile string? _playsTo; // the device the sound goes to, for Live Meter (1.2.0 or newer)
+
+    /// <summary>What Live Meter shows of Sidebar's sound: the measured device, where it plays to and the channel routing.</summary>
+    public (string Device, string Output, string Routing) LiveMeterLabels()
+    {
+        var running = _running ?? "";
+        return (_cableName ?? "Hi-Fi Cable Input", _playsTo ?? "", running.Contains("|map:") ? "Custom channel routing"
+            : running.EndsWith("|swap") ? "Side/Rear swapped" : "Standard channel routing");
+    }
 
     private void PublishStatus()
     {
