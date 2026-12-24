@@ -17,7 +17,7 @@ internal static class RtssOverlays
     /// The layout file for the panel's settings. "Like Linux" is the 1080p file on every screen (as LT MangoHud's
     /// 24 px); "Same size" is the file for the screen's height (the nearest one), so it has the same share of it.
     /// </summary>
-    public static string? LayoutFor(PanelSettings settings, int screenHeight, bool driverFrames = false)
+    public static string? LayoutFor(PanelSettings settings, int screenHeight, bool shownFrames = false)
     {
         var level = Math.Clamp(int.TryParse(settings.Overlay, out var l) ? l : 1, 1, 3); // level 4 is LT MangoHud only
         var height = settings.OverlaySize == "screen" && screenHeight > 0
@@ -25,10 +25,10 @@ internal static class RtssOverlays
             : 1080;
         var size = height == 1080 ? "1080p (Linux-Skalierung)" : $"{height}p";
         var onePct = settings.OverlayOnePct && level >= 2 ? " + 1% Low" : "";
-        if (driverFrames)
+        if (shownFrames)
         {
             // The same overlay with the frames measured on screen (engines/rtss-overlays/displayed_frames.py).
-            var shown = Path.Combine(Folder, $"MangoHud Level {level}{onePct} (Driver frames) - {size}.ovl");
+            var shown = Path.Combine(Folder, $"MangoHud Level {level}{onePct} (Shown frames) - {size}.ovl");
             if (File.Exists(shown)) return shown;
         }
         var path = Path.Combine(Folder, $"MangoHud Level {level}{onePct} - {size}.ovl");

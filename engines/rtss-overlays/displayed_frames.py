@@ -1,7 +1,7 @@
-"""Makes the "Driver frames" variant of the MangoHud RTSS overlays.
+"""Makes the "Shown frames" variant of the MangoHud RTSS overlays.
 
-RTSS counts the frames a game hands over. Frame generation in the graphics driver (NVIDIA Smooth Motion, AMD AFMF) adds
-its frames after that. RTSS's Overlay editor has a second way to measure: its PresentMon data provider reads from Windows
+RTSS counts the frames a game hands over. Frame generation (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF) adds its
+frames after that. RTSS's Overlay editor has a second way to measure: its PresentMon data provider reads from Windows
 when frames are shown on screen. The variant takes FPS, frame times and 1% low from there (as RTSS's own sample
 presentmon_framegen.ovl), and RTSS's own values until PresentMon delivers.
 
@@ -73,13 +73,13 @@ def convert(text):
 def main(folder):
     count = 0
     for f in sorted(pathlib.Path(folder).glob("MangoHud Level *.ovl")):
-        if "(Driver frames)" in f.name:
+        if "(Shown frames)" in f.name:
             continue
         new = convert(f.read_bytes().decode("latin-1"))
         for need in ("PMFps", "<IF PMReady>%PMFps%"):
             if need not in new:
                 sys.exit(f"{f.name}: {need} is missing, the overlay has changed")
-        target = f.with_name(f.name.replace(" - ", " (Driver frames) - ", 1))
+        target = f.with_name(f.name.replace(" - ", " (Shown frames) - ", 1))
         target.write_bytes(new.encode("latin-1"))
         count += 1
     if not count:

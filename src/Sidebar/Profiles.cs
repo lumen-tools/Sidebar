@@ -12,8 +12,7 @@ public sealed class PanelSettings
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
-    public bool OverlayLsFrames { get; set; }           // RTSS engine: in Lossless Scaling's picture, so the generated frames count
-    public bool OverlayDriverFrames { get; set; }       // RTSS engine: frames measured on screen (NVIDIA Smooth Motion, AMD AFMF)
+    public bool OverlayGeneratedFrames { get; set; }    // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
     public bool OverlayLiveMeter { get; set; }          // RTSS engine: Live Meter's eight bars at the top right
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
@@ -104,9 +103,6 @@ public sealed class PanelSettings
         // What is already running wins: turning on the second one is refused (it stays off) until the first is off.
         if (key == "shader" && Shader && LsEnabled) Shader = false;
         if (key == "lsEnabled" && LsEnabled && Shader) LsEnabled = false;
-        // The RTSS overlay counts generated frames in one place: the one switched on last.
-        if (key == "overlayLsFrames" && OverlayLsFrames) OverlayDriverFrames = false;
-        if (key == "overlayDriverFrames" && OverlayDriverFrames) OverlayLsFrames = false;
         return true;
     }
 
@@ -126,10 +122,8 @@ public sealed class PanelSettings
                 OverlayMode = value.GetString()!; return true;
             case "overlayOnePct" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayOnePct = value.GetBoolean(); return true;
-            case "overlayLsFrames" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                OverlayLsFrames = value.GetBoolean(); return true;
-            case "overlayDriverFrames" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                OverlayDriverFrames = value.GetBoolean(); return true;
+            case "overlayGeneratedFrames" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                OverlayGeneratedFrames = value.GetBoolean(); return true;
             case "overlayLiveMeter" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayLiveMeter = value.GetBoolean(); return true;
             case "overlaySmoothLs" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
