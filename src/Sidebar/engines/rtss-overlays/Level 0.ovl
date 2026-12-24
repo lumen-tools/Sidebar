@@ -1,0 +1,25 @@
+[Master]
+Implementation=2
+FontFace=Unispace
+FontHeight=-20
+FontWeight=700
+ZoomRatio=1
+[Settings]
+Name=Level 0 (Sidebar: Live Meter only)
+RefreshPeriod=500
+LockUserSettings=1
+EmbeddedImage=
+PingAddr=
+[General]
+Sources=0
+Tables=0
+Layers=1
+[Layer0]
+Name=Empty
+Text=
+PositionX=0
+PositionY=0
+ExtentX=1
+ExtentY=1
+ExtentOrigin=0
+FixedAlignment=1

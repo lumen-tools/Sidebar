@@ -32,7 +32,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 
     /// <summary>The RTSS overlay shows the frames LT MangoHud counts (generated ones too): it runs unseen for that.</summary>
     public static bool FeedsRtss(PanelSettings settings) =>
-        settings.OverlayOn && settings.OverlayEngine == "rtss" && settings.OverlayGeneratedFrames;
+        settings.OverlayOn && settings.OverlayEngine == "rtss" && settings.OverlayGeneratedFrames && settings.Overlay != "0";
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {

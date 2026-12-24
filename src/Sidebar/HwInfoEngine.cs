@@ -39,7 +39,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             HwInfoTrace.EndOrphan();
             HwInfoTrace.EndOrphan("PresentMonDataProvider", "PresentMon"); // RTSS's, if Sidebar was ended in between
         }
-        var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
+        var want = settings.OverlayOn && settings.OverlayEngine == "rtss" && settings.Overlay != "0"; // level 0 shows no battery
         if (!want) { Stop(); _endedByItself = false; _failed = false; return; }
         if (_process is { HasExited: false } || _failed) return;
         if (_process is { HasExited: true })

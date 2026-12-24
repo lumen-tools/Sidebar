@@ -1,14 +1,19 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index fbe0e9e..3182731 100644
+index fbe0e9e..4f5127a 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -50,6 +50,16 @@ struct Settings
+@@ -50,6 +50,21 @@ struct Settings
  };
  
  Settings settings;
-+// Started by Sidebar (--embedded): no tray icon, shortcut, settings window or settings file; the meter shows while the
-+// window of Sidebar's LT MangoHud overlay does (its level, its games, its exceptions).
++// Started by Sidebar (--embedded): no tray icon, shortcut, settings window or settings file. When the meter shows is
++// told by Sidebar with embeddedMessage: wParam 0 while the window of Sidebar's LT MangoHud overlay does (its level, its
++// games, its exceptions); on its own, without that overlay: 1 while the program lParam (a process id) is in front,
++// 2 always, except while the program lParam is in front.
 +bool embedded = false;
++constexpr UINT embeddedMessage = WM_APP + 10;
++int embeddedMode = -1; // nothing told yet: hidden
++DWORD embeddedPid = 0;
 +HWND mangoHud()
 +{
 +    static HWND known = nullptr;
@@ -19,7 +24,7 @@ index fbe0e9e..3182731 100644
  std::wstring iniPath;
  bool firstStart = false;
  
-@@ -644,7 +654,12 @@ void placeOverlay()
+@@ -644,7 +659,12 @@ void placeOverlay()
      // At the top a little lower, below a bar overlay at the screen edge (e.g. LT MangoHud): two
      // overlays that overlap keep pushing each other to the front.
      const int topOffset = (int) std::lround (40 * scale);
@@ -27,23 +32,78 @@ index fbe0e9e..3182731 100644
 +    int y = (settings.corner < 2) ? m.top + margin + topOffset : m.bottom - margin - l.height;
 +    // Embedded: in any case below LT MangoHud's bar, whatever its size.
 +    RECT bar {};
-+    if (embedded && settings.corner < 2 && mangoHud() != nullptr && GetWindowRect (mangoHud(), &bar)
++    if (embeddedMode == 0 && settings.corner < 2 && mangoHud() != nullptr && GetWindowRect (mangoHud(), &bar)
 +        && bar.right > x && bar.left < x + l.width && bar.top < y && bar.bottom > y && bar.bottom - bar.top < 120 * scale)
 +        y = bar.bottom + (int) std::lround (8 * scale);
  
      RECT current;
      GetWindowRect (overlayWindow, &current);
-@@ -831,7 +846,8 @@ void updateOverlayPlace()
+@@ -823,6 +843,43 @@ bool drawInRtss()
+     return rtss::draw (meter, pid, client.right, client.bottom) != rtss::Result::notThere;
+ }
+ 
++bool embeddedVisible()
++{
++    if (embeddedMode == 0)
++        return mangoHud() != nullptr && IsWindowVisible (mangoHud()) != FALSE;
++    if (embeddedMode < 0 || (embeddedMode == 1 && embeddedPid == 0))
++        return false;
++    static HWND lastFront = nullptr;
++    static bool lastOurs = false;
++    HWND front = GetForegroundWindow();
++    DWORD pid = 0;
++    if (front != nullptr)
++        GetWindowThreadProcessId (front, &pid);
++    if (front != lastFront)
++    {
++        // Sidebar's panel or Lossless Scaling in front: the game is still the one that is played.
++        lastFront = front;
++        lastOurs = front == nullptr;
++        if (HANDLE process = pid != 0 ? OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr)
++        {
++            wchar_t path[MAX_PATH] {};
++            DWORD size = MAX_PATH;
++            if (QueryFullProcessImageNameW (process, 0, path, &size))
++            {
++                const std::wstring exe (path, size);
++                const auto name = exe.substr (exe.find_last_of (L"\\/") + 1);
++                for (auto* ours : { L"Sidebar.exe", L"LosslessScaling.exe" })
++                    lastOurs = lastOurs || CompareStringOrdinal (name.c_str(), -1, ours, -1, TRUE) == CSTR_EQUAL;
++            }
++            CloseHandle (process);
++        }
++    }
++    static bool visible = false;
++    if (! lastOurs)
++        visible = (pid == embeddedPid) == (embeddedMode == 1);
++    return visible;
++}
++
+ // Overlay window or RTSS: called with every update of the levels, and when a setting changes.
+ void updateOverlayPlace()
+ {
+@@ -831,7 +888,7 @@ void updateOverlayPlace()
      if (shownInRtss && ! inRtss)
          rtss::clear();
      shownInRtss = inRtss;
 -    const bool window = settings.showOverlay && ! inRtss;
-+    const bool window = embedded ? mangoHud() != nullptr && IsWindowVisible (mangoHud()) != FALSE
-+                                 : settings.showOverlay && ! inRtss;
++    const bool window = embedded ? embeddedVisible() : settings.showOverlay && ! inRtss;
      if (window == (IsWindowVisible (overlayWindow) != FALSE))
          return;
      if (window)
-@@ -948,7 +964,7 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+@@ -943,12 +1000,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+             showTrayMenu();
+         return 0;
+     }
++    if (msg == embeddedMessage && embedded)
++    {
++        embeddedMode = (int) wParam;
++        embeddedPid = (DWORD) lParam;
++        updateOverlayPlace();
++        return 0;
++    }
+     if (msg == showSettingsMessage)
+     {
          showSettings();
          return 0;
      }
@@ -52,7 +112,7 @@ index fbe0e9e..3182731 100644
      {
          addTrayIcon(); // Explorer restarted
          return 0;
-@@ -1200,6 +1216,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
+@@ -1200,6 +1264,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
  
  int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
  {
@@ -66,7 +126,7 @@ index fbe0e9e..3182731 100644
     #ifndef LM_UIACCESS
      // Installed with the Windows setup, LiveMeterUIAccess.exe sits next to this program: the same meter with
      // UIAccess, the band above all normal windows (as the on-screen keyboard), so the overlay shows above fullscreen
-@@ -1220,10 +1243,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1220,10 +1291,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      }
     #endif
      // One running copy: a second start opens the settings of the first one.
@@ -79,7 +139,7 @@ index fbe0e9e..3182731 100644
              PostMessageW (other, showSettingsMessage, 0, 0);
          return 0;
      }
-@@ -1242,16 +1265,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1242,16 +1313,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, sizeof (metrics), &metrics, 0);
      uiFont = CreateFontIndirectW (&metrics.lfMessageFont);
  
@@ -101,7 +161,7 @@ index fbe0e9e..3182731 100644
  
      // The overlay: on top, click-through, never focused, not in the taskbar or Alt+Tab.
      overlayWindow = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-@@ -1261,8 +1286,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1261,8 +1334,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SetTimer (overlayWindow, 1, 33, nullptr);    // levels, ~30 times per second
      SetTimer (overlayWindow, 2, 1000, nullptr);  // position and staying on top
  

@@ -19,6 +19,12 @@ internal static class RtssOverlays
     /// </summary>
     public static string? LayoutFor(PanelSettings settings, int screenHeight, bool shownFrames = false)
     {
+        if (settings.Overlay == "0")
+        {
+            // Nothing of the overlay itself, only Live Meter (RtssMeter writes it into a slot of its own).
+            var empty = Path.Combine(AppContext.BaseDirectory, "engines", "rtss-overlays", "Level 0.ovl");
+            return File.Exists(empty) ? empty : null;
+        }
         var level = Math.Clamp(int.TryParse(settings.Overlay, out var l) ? l : 1, 1, 3); // level 4 is LT MangoHud only
         var height = settings.OverlaySize == "screen" && screenHeight > 0
             ? Heights.OrderBy(h => Math.Abs(h - screenHeight)).First()

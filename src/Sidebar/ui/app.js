@@ -604,8 +604,8 @@ function rowsFor(p) {
 
 // ---------- Overlay (LT MangoHud) ----------
 
-const OVERLAY_LEVELS = [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
-const OVERLAY_LEVEL_NOTES = { off: "Hidden", "1": "Frame rate", "2": "Horizontal bar", "3": "Extended", "4": "Detailed" };
+const OVERLAY_LEVELS = [["0", "0"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]];
+const OVERLAY_LEVEL_NOTES = { off: "Hidden", "0": "Live Meter only", "1": "Frame rate", "2": "Horizontal bar", "3": "Extended", "4": "Detailed" };
 
 function hiddenList() { return Array.isArray(state.overlayHidden) ? state.overlayHidden : []; }
 
@@ -642,7 +642,7 @@ function overlayRows() {
   // Two engines with the same MangoHud look: LT MangoHud Windows (a window above the game, levels 1-4, also on the
   // desktop) or RTSS with the MangoHud RTSS overlays (drawn inside the game, levels 1-3, only in games).
   const rtss = s.overlayEngine === "rtss";
-  const levels = rtss ? OVERLAY_LEVELS.slice(0, 3) : OVERLAY_LEVELS;
+  const levels = rtss ? OVERLAY_LEVELS.slice(0, 4) : OVERLAY_LEVELS;
   const level = rtss && s.overlay === "4" ? "3" : s.overlay;
   return [
     { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn, disabled: rtss && missing("rtss") && !s.overlayOn,
@@ -652,7 +652,7 @@ function overlayRows() {
       options: [["rtss", "RTSS"], ["ltmh", "LT MangoHud"]],
       sub: rtss ? "Drawn by RTSS inside the game" : "Drawn above the game, also on the desktop" },
     { kind: "seg", id: "overlay", label: "Level", value: level, options: levels,
-      sub: (OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
+      sub: (level === "0" && !s.overlayLiveMeter ? "Shows nothing until Live Meter is on" : OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
     { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux",
       options: [["linux", "Like Linux"], ["screen", "Same size"]],
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },

@@ -41,6 +41,7 @@ public sealed class EngineHost : IDisposable
     {
         _fps.SetHidden(exes);
         _overlay.SetHidden(exes);
+        _liveMeter.SetHidden(exes);
     }
 
     public EngineHost()

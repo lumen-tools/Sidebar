@@ -8,7 +8,7 @@ namespace Sidebar;
 public sealed class PanelSettings
 {
     public bool OverlayOn { get; set; }                  // the Overlay plugin's switch
-    public string Overlay { get; set; } = "1";          // level 1, 2, 3, 4 (kept while the overlay is off)
+    public string Overlay { get; set; } = "1";          // level 0 (only Live Meter), 1, 2, 3, 4 (kept while the overlay is off)
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
@@ -110,7 +110,7 @@ public sealed class PanelSettings
     {
         switch (key)
         {
-            case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3", "4"):
+            case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "0", "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
             case "overlayOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayOn = value.GetBoolean(); return true;

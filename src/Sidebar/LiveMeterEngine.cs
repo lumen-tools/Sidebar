@@ -6,8 +6,9 @@ namespace Sidebar;
 /// <summary>
 /// Live Meter with the LT MangoHud overlay: Sidebar's own copy of the real program, started with --embedded (no tray
 /// icon, no shortcut, no settings of its own). It shows its meter by itself whenever the window of Sidebar's LT MangoHud
-/// overlay is on the screen, so the level, "In games" and the exceptions count for it too. (With the RTSS overlay the
-/// meter is drawn inside the game, see RtssMeter.)
+/// overlay is on the screen, so the level, "In games" and the exceptions count for it too. At level 0 there is no such
+/// window: then it is told which game it belongs to. (With the RTSS overlay the meter is drawn inside the game, see
+/// RtssMeter.)
 /// </summary>
 internal sealed class LiveMeterEngine : IEngine, IDisposable, IDesktopCounterpart
 {
@@ -23,8 +24,34 @@ internal sealed class LiveMeterEngine : IEngine, IDisposable, IDesktopCounterpar
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var want = settings.OverlayOn && settings.OverlayEngine != "rtss" && settings.Overlay != "off" && settings.OverlayLiveMeter;
-        if (want == Active) return;
-        if (!want) { Stop(); Log.Info("[live-meter] off"); return; }
+        if (!want) { if (Active) { Stop(); Log.Info("[live-meter] off"); } return; }
+        if (!Active) Start();
+        Tell(game, settings);
+    }
+
+    /// <summary>The programs the overlay never shows in.</summary>
+    public void SetHidden(IReadOnlyList<string> exes) => _hidden = exes.ToArray();
+    private volatile string[] _hidden = [];
+    private (int Mode, uint Pid)? _told;
+
+    private void Tell(GameInfo? game, PanelSettings settings)
+    {
+        if (!Active) return;
+        var mode = settings.Overlay != "0" ? 0 : settings.OverlayMode == "always" ? 2 : 1;
+        var pid = game is null || mode == 0 ? 0 : Native.PidOf(game.Window);
+        var hidden = game is not null && _hidden.Contains(game.Exe, StringComparer.OrdinalIgnoreCase);
+        if (hidden != (mode == 2)) pid = 0; // in games: the one it shows in; always: the one it does not show in
+        if (_told == (mode, pid)) return;
+        var window = FindWindow(WindowClass, null);
+        for (var i = 0; i < 50 && window == IntPtr.Zero && Active; i++) { Thread.Sleep(40); window = FindWindow(WindowClass, null); }
+        if (window == IntPtr.Zero) { Log.Once("live-meter", "[live-meter] its window was not found"); return; }
+        PostMessage(window, 0x8000 + 10 /* embeddedMessage */, new IntPtr(mode), new IntPtr(pid));
+        _told = (mode, pid);
+    }
+
+    private void Start()
+    {
+        _told = null;
         if (!File.Exists(_exe)) { Log.Once("live-meter", $"[live-meter] missing: {_exe}"); return; }
         try
         {
