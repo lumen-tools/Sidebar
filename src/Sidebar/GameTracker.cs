@@ -8,9 +8,9 @@ public sealed record GameInfo(string Exe, string Name, string Path, IntPtr Windo
 /// <summary>
 /// Follows the foreground window and remembers the last one that could be a game. The panel's own window,
 /// the desktop and the taskbar never count, so opening the panel keeps the game it was opened over.
-/// What a game is, Sidebar's LT MangoHud decides (game_detect.h there, see DetectedGames): a program that draws frames and
-/// is no desktop program. RTSS is not needed for it. The list below is a first sieve, and all there is if the frames
-/// cannot be counted.
+/// What a game is, Sidebar's LT MangoHud decides by RTSS's rules (game_detect.h there, see DetectedGames), and nothing here
+/// adds to them. The list below is for two other things: a launcher or browser that comes up over a running game does not
+/// take scaling and frame generation away from it, and it stands in while the frames cannot be counted.
 /// </summary>
 public sealed class GameTracker : IDisposable
 {
@@ -50,7 +50,7 @@ public sealed class GameTracker : IDisposable
         || exe.Contains("CrashReport", StringComparison.OrdinalIgnoreCase) || exe.Contains("CrashHandler", StringComparison.OrdinalIgnoreCase)
         || exe.Contains("Overlay", StringComparison.OrdinalIgnoreCase) || exe.Contains("Updater", StringComparison.OrdinalIgnoreCase);
 
-    // Small windows (tooltips, sensor pop-ups, dialogs) are no game either.
+    // Smaller windows (tooltips, dialogs) of a game are not the one to scale.
     private const int MinGameWidth = 640, MinGameHeight = 360;
 
     private readonly Native.WinEventDelegate _callback; // kept in a field so the GC never collects it
@@ -109,11 +109,20 @@ public sealed class GameTracker : IDisposable
             if (Native.IsAppFrame(hwnd)) _waiting = hwnd; // a Store app may only just come into its frame
             return; // desktop, shell or our own window: keep the last game
         }
-        // Another window of the present game needs no frames first.
-        if (!string.Equals(Current?.Path, game.Path, StringComparison.OrdinalIgnoreCase) && !IsGame(Native.PidOf(hwnd)))
+        if (Current is not null && string.Equals(Current.Path, game.Path, StringComparison.OrdinalIgnoreCase))
         {
-            _waiting = hwnd;
-            return;
+            // Another window of the present game needs no frames first; a small one leaves the game's own in place.
+            if (Current.Window != hwnd && Native.IsWindow(Current.Window) && !IsLargeWindow(hwnd)) return;
+        }
+        else
+        {
+            if (!IsGame(Native.PidOf(hwnd)) || (DetectedGames.Read() is null && (OnDesktopList(game.Exe) || !IsLargeWindow(hwnd))))
+            {
+                _waiting = hwnd;
+                return;
+            }
+            // A launcher, browser or tool over a running game: scaling and frame generation stay on the game.
+            if (Current is not null && Native.IsWindow(Current.Window) && !OnDesktopList(Current.Exe) && OnDesktopList(game.Exe)) return;
         }
         if (Current is not null && string.Equals(Current.Exe, game.Exe, StringComparison.OrdinalIgnoreCase) && Current.Window == game.Window) return;
         Current = game;
@@ -160,7 +169,7 @@ public sealed class GameTracker : IDisposable
         foreach (var (window, pid) in fresh)
         {
             if (!IsGame(pid) || (DetectedGames.Read() is null && !CoversScreen(window))) continue;
-            if (Identify(window) is not { } game) continue;
+            if (Identify(window) is not { } game || OnDesktopList(game.Exe) || !IsLargeWindow(window)) continue; // gets no focus unasked
             Log.Info($"[game] {game.Exe} has started without coming to the front");
             Update(window);
             return;
@@ -227,7 +236,7 @@ public sealed class GameTracker : IDisposable
         if (Current is null || Native.IsWindow(Current.Window)) { _goneSince = null; return; }
         var old = Current;
         var next = Identify(Native.GetForegroundWindow()) is { } front && string.Equals(front.Path, old.Path, StringComparison.OrdinalIgnoreCase)
-            ? front
+            && IsLargeWindow(front.Window) ? front
             : LargestWindowOf(old.Path);
         if (next is null)
         {
@@ -282,6 +291,7 @@ public sealed class GameTracker : IDisposable
         EnumWindows((hwnd, _) =>
         {
             if (!IsWindowVisible(hwnd)) return true;
+            if (!IsLargeWindow(hwnd)) return true;
             var info = Identify(hwnd);
             if (info is null || !string.Equals(info.Path, path, StringComparison.OrdinalIgnoreCase)) return true;
             if (!Native.GetClientRect(hwnd, out var r)) return true;
@@ -305,13 +315,18 @@ public sealed class GameTracker : IDisposable
         var path = Native.GetProcessPath(pid);
         if (path is null) return null;
         var exe = System.IO.Path.GetFileName(path);
-        if (NotGames.Contains(exe) || LooksLikeHelper(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) return null;
-        // A minimized window has no size of its own.
-        if (!Native.IsIconic(hwnd) && Native.GetClientRect(hwnd, out var client) && (client.Right - client.Left < MinGameWidth || client.Bottom - client.Top < MinGameHeight))
-            return null;
-        if ((Native.GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return null;
-
         return new GameInfo(exe, FriendlyName(path, exe), path, hwnd);
+    }
+
+    private static bool OnDesktopList(string exe) =>
+        NotGames.Contains(exe) || LooksLikeHelper(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLargeWindow(IntPtr hwnd)
+    {
+        if ((Native.GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return false;
+        // A minimized window has no size of its own.
+        return Native.IsIconic(hwnd) || !Native.GetClientRect(hwnd, out var client)
+            || (client.Right - client.Left >= MinGameWidth && client.Bottom - client.Top >= MinGameHeight);
     }
 
     private static string FriendlyName(string path, string exe)
