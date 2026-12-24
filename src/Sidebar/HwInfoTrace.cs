@@ -17,11 +17,17 @@ internal static class HwInfoTrace
     /// <summary>Ends the session a killed HWiNFO left behind. Does nothing while any HWiNFO runs.</summary>
     public static void EndOrphan()
     {
-        foreach (var name in new[] { "HWiNFO64", "HWiNFO32" })
+        EndOrphan("HWiNFO64", "HWiNFO");
+        EndOrphan("HWiNFO32", "HWiNFO");
+    }
+
+    /// <summary>Ends a trace session nobody reads any more: only while no program whose name starts with <paramref name="program"/> runs.</summary>
+    public static void EndOrphan(string name, string program)
+    {
         {
             try
             {
-                if (Running("HWiNFO64") || Running("HWiNFO32")) return;
+                if (Running(program)) return;
                 var size = PropertiesSize + 2 * NameChars * sizeof(char);
                 var buffer = Marshal.AllocHGlobal(size);
                 try
@@ -31,20 +37,22 @@ internal static class HwInfoTrace
                     Marshal.WriteInt32(buffer, 112, PropertiesSize + NameChars * sizeof(char));      // LogFileNameOffset
                     Marshal.WriteInt32(buffer, 116, PropertiesSize);                                 // LoggerNameOffset
                     var result = ControlTrace(0, name, buffer, Stop);
-                    if (result == 0) Log.Info($"[hwinfo] its trace session \"{name}\" was left behind: ended ({Marshal.ReadInt32(buffer, 88)} events lost in it)");
-                    else if (result != NotFound) Log.Info($"[hwinfo] its trace session \"{name}\" could not be ended (error {result})");
+                    if (result == 0) Log.Info($"[trace] session \"{name}\" was left behind, ended ({Marshal.ReadInt32(buffer, 88)} events lost in it)");
+                    else if (result != NotFound) Log.Info($"[trace] session \"{name}\" could not be ended (error {result})");
                 }
                 finally { Marshal.FreeHGlobal(buffer); }
             }
-            catch (Exception ex) { Log.Error($"[hwinfo] trace session \"{name}\" could not be checked", ex); }
+            catch (Exception ex) { Log.Error($"[trace] session \"{name}\" could not be checked", ex); }
         }
     }
 
     private static bool Running(string name)
     {
-        var found = Process.GetProcessesByName(name);
-        foreach (var p in found) p.Dispose();
-        return found.Length > 0;
+        var found = false;
+        foreach (var p in Process.GetProcesses())
+            using (p)
+                try { found |= p.ProcessName.StartsWith(name, StringComparison.OrdinalIgnoreCase); } catch { } // ended meanwhile
+        return found;
     }
 
     [DllImport("advapi32.dll", EntryPoint = "ControlTraceW", CharSet = CharSet.Unicode)]

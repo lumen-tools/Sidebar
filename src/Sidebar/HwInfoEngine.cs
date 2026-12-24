@@ -36,6 +36,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             _recovered = true;
             Restore();
             HwInfoTrace.EndOrphan();
+            HwInfoTrace.EndOrphan("PresentMonDataProvider", "PresentMon"); // RTSS's, if Sidebar was ended in between
         }
         var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
         if (!want) { Stop(); _endedByItself = false; _failed = false; return; }

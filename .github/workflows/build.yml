@@ -165,6 +165,8 @@ jobs:
           git -C rtss-overlays checkout FETCH_HEAD -- overlays font LICENSE
           mkdir -p src/Sidebar/engines/rtss-overlays
           cp -r rtss-overlays/overlays rtss-overlays/font rtss-overlays/LICENSE src/Sidebar/engines/rtss-overlays/
+          # The same overlays with the frames measured on screen (NVIDIA Smooth Motion, AMD AFMF).
+          python engines/rtss-overlays/displayed_frames.py src/Sidebar/engines/rtss-overlays/overlays
           ls src/Sidebar/engines/rtss-overlays/overlays | wc -l
 
       # Sidebar's plugin for its own copy of RTSS (a 32-bit program): another overlay level while a game runs.

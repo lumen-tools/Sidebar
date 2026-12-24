@@ -97,9 +97,11 @@ pacing and the FPS counter are exactly Lossless Scaling's.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
   white at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.
-- **Generated frames in the RTSS overlay (experimental):** RTSS counts the frames the game draws. With *Show generated
-  frames* on the Overlay page, the RTSS overlay moves into Lossless Scaling's picture while it scales, so FPS and graph
-  count the generated frames too. Average, min and max of level 3 stay the game's. LT MangoHud always counts them.
+- **Generated frames in the RTSS overlay (experimental):** RTSS counts the frames the game draws. *Show generated frames*
+  on the Overlay page has two switches, one at a time. **Lossless Scaling:** while it scales, the overlay moves into its
+  picture and counts its frames; average, min and max of level 3 stay the game's. **Graphics driver:** for NVIDIA Smooth
+  Motion and AMD AFMF, FPS and frame times come from the frames Windows reports as shown (PresentMon, part of RTSS), if
+  the driver reports them. LT MangoHud needs no switch.
 - **Lossless Scaling's own settings** outside the profiles (hotkey, theme, language) stay yours: it is the same program.
 - **Never started yet:** a freshly installed Lossless Scaling has no settings until it has run once. Sidebar then shows
   *Start Lossless Scaling once*; start it once yourself (through Steam), then switch it on in Sidebar again.

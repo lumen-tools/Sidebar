@@ -10,7 +10,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLsFrames: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLsFrames: false, overlayDriverFrames: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -673,9 +673,12 @@ function overlayRows() {
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
     ...(rtss ? [
-      { heading: "Frame Gen" },
-      { kind: "switch", id: "overlayLsFrames", label: "Show generated frames", value: !!s.overlayLsFrames,
-        sub: "Experimental: while Lossless Scaling runs, FPS and graph count its frames too" }] : [
+      // Only one of the two: Sidebar turns the other one off.
+      { heading: "Show generated frames" },
+      { kind: "switch", id: "overlayLsFrames", label: "Lossless Scaling", value: !!s.overlayLsFrames,
+        sub: "For Lossless Scaling: the overlay counts its frames too" },
+      { kind: "switch", id: "overlayDriverFrames", label: "Graphics driver", value: !!s.overlayDriverFrames,
+        sub: "For NVIDIA Smooth Motion and AMD AFMF: counts the frames shown on screen" }] : [
       { kind: "action", id: "resetPct", label: "Start 1% low over",
         run: () => send({ type: "overlayResetPct" }) },
       { heading: "Frame Gen" },
