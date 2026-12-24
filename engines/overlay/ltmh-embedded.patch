@@ -1,5 +1,5 @@
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..9892527 100644
+index febd50e..a50d192 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
 @@ -99,6 +99,13 @@ static const wchar_t* kScaleNames[2] = {
@@ -260,7 +260,17 @@ index febd50e..9892527 100644
          } else if (now - last_topmost > 1000) {
              // Fullscreen games are often topmost too; stay above them.
              SetWindowPos(gfx.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1443,7 +1543,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1140,7 +1240,8 @@ static void overlay_main()
+ 
+         // Outside games Windows offers no frame rate to measure: show "-".
+         // Values only change twice a second there, so redraw at that rate.
+-        lt_no_fps = false;   // user prefers "0" + flat graph on the desktop
++        // User prefers "0" + flat graph on the desktop. While frames cannot be counted, "-" instead of a wrong 0.
++        lt_no_fps = !tgt.desktop && lt_etw::troubled();
+         if (tgt.desktop && now - last_desktop_draw < 500) {
+             Sleep(10);
+             continue;
+@@ -1443,7 +1544,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -269,7 +279,7 @@ index febd50e..9892527 100644
      return 0;
  }
  
-@@ -1473,6 +1573,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1574,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -277,7 +287,7 @@ index febd50e..9892527 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1589,7 @@ static void tray_add()
+@@ -1488,6 +1590,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -285,7 +295,7 @@ index febd50e..9892527 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1600,7 @@ static void tray_update()
+@@ -1498,6 +1601,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -293,7 +303,7 @@ index febd50e..9892527 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1613,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1614,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -301,7 +311,7 @@ index febd50e..9892527 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +1993,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +1994,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -309,7 +319,7 @@ index febd50e..9892527 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2182,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2183,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -317,7 +327,7 @@ index febd50e..9892527 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2185,10 +2291,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2292,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -349,7 +359,7 @@ index febd50e..9892527 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2329,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2330,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -358,7 +368,7 @@ index febd50e..9892527 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2345,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2346,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -367,7 +377,7 @@ index febd50e..9892527 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2374,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2375,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -376,7 +386,7 @@ index febd50e..9892527 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2401,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2402,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;
@@ -397,10 +407,18 @@ index febd50e..9892527 100644
      tray_add();
  
 diff --git a/fork/src/app/lt_etw.cpp b/fork/src/app/lt_etw.cpp
-index fcc7d0e..8c435f1 100644
+index fcc7d0e..ff4a589 100644
 --- a/fork/src/app/lt_etw.cpp
 +++ b/fork/src/app/lt_etw.cpp
-@@ -15,12 +15,19 @@
+@@ -8,6 +8,7 @@
+ // instead, as before.
+ #include "lt_etw.h"
+ #include <evntrace.h>
++#include <tlhelp32.h>
+ #include <thread>
+ #include <atomic>
+ #include <mutex>
+@@ -15,12 +16,19 @@
  #include <memory>
  #include <unordered_map>
  #include <vector>
@@ -420,7 +438,7 @@ index fcc7d0e..8c435f1 100644
  namespace {
  struct chain_t {
      uint64_t last_screen = 0;           // QPC of the last frame shown on screen
-@@ -40,11 +47,23 @@ struct proc_t {
+@@ -40,11 +48,23 @@ struct proc_t {
  
  std::mutex g_mtx;
  std::unordered_map<DWORD, proc_t> g_procs;
@@ -448,7 +466,7 @@ index fcc7d0e..8c435f1 100644
  double g_ns_per_tick = 0;
  
  void trim(std::deque<ULONGLONG>& d, ULONGLONG now)
-@@ -102,78 +121,170 @@ void add_present(const PresentEvent& p, ULONGLONG now)
+@@ -102,78 +122,215 @@ void add_present(const PresentEvent& p, ULONGLONG now)
      trim(c.shown_ticks, now);
  }
  
@@ -469,34 +487,77 @@ index fcc7d0e..8c435f1 100644
          if (p) add_present(*p, now);
  }
 -} // namespace
--
+ 
 -namespace lt_etw {
++void say(const char* fmt, ...)
++{
++    if (!lt_log_hook) return;
++    char b[256];
++    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
++    lt_log_hook(b);
++}
  
 -unsigned long events_lost()
-+void say(const char* fmt, ...)
++bool hwinfo_runs()
  {
 -    if (!g_running || !g_pm) return 0;
 -    EtwStatus st = {};
 -    if (!g_pm->QueryEtwStatus(&st)) return 0;
 -    return st.mEtwEventsLost + st.mEtwBuffersLost;
-+    if (!lt_log_hook) return;
-+    char b[256];
-+    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
-+    lt_log_hook(b);
++    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
++    if (snap == INVALID_HANDLE_VALUE) return true;   // unknown: leave its session alone
++    bool found = false;
++    PROCESSENTRY32W pe = { sizeof(pe) };
++    if (Process32FirstW(snap, &pe))
++        do found = _wcsnicmp(pe.szExeFile, L"hwinfo", 6) == 0;
++        while (!found && Process32NextW(snap, &pe));
++    CloseHandle(snap);
++    return found;
  }
  
 -start_result start()
-+ULONG open_trace(std::shared_ptr<trace_t>& out)
++// HWiNFO counts frames too (PresentMon), in an ETW session of its own. If HWiNFO is killed, that session stays in
++// Windows with nobody reading it. It fills its backing file in less than a minute, and from then on our session loses
++// its events as well. Such a session is ended here, only while no HWiNFO runs.
++// With `list`, the sessions that lose events go into the log.
++void end_orphans(bool list)
  {
 -    if (g_running) return start_result::ok;
-     StopNamedTraceSession(kSession);   // stale session of an earlier run
--
+-    StopNamedTraceSession(kSession);   // stale session of an earlier run
++    struct props_t { EVENT_TRACE_PROPERTIES p; wchar_t name[1024]; wchar_t file[1024]; };
++    std::vector<props_t> all(64);
++    std::vector<EVENT_TRACE_PROPERTIES*> ptr;
++    for (auto& a : all) {
++        memset(&a, 0, sizeof(a));
++        a.p.Wnode.BufferSize = sizeof(a);
++        a.p.LoggerNameOffset = offsetof(props_t, name);
++        a.p.LogFileNameOffset = offsetof(props_t, file);
++        ptr.push_back(&a.p);
++    }
++    ULONG n = 0;
++    ULONG st = QueryAllTracesW(ptr.data(), (ULONG)ptr.size(), &n);
++    if (st != ERROR_SUCCESS && st != ERROR_MORE_DATA) return;
++    for (ULONG i = 0; i < n && i < all.size(); i++) {
++        const wchar_t* name = all[i].name;
++        ULONG lost = all[i].p.EventsLost, rt = all[i].p.RealTimeBuffersLost;
++        if (list && (lost || rt))
++            say("ETW session \"%ls\": %lu events, %lu real-time buffers lost", name, (unsigned long)lost, (unsigned long)rt);
++        if (_wcsnicmp(name, L"hwinfo", 6) != 0 || hwinfo_runs()) continue;
++        ULONG r = StopNamedTraceSession(name);
++        say("ETW: session \"%ls\" was left behind by a killed HWiNFO, ended (%lu)", name, (unsigned long)r);
++    }
++}
+ 
 -    g_consumer = std::make_unique<PMTraceConsumer>();
 -    g_consumer->mTrackDisplay = true;
 -    g_pm = std::make_unique<PMTraceSession>();
 -    g_pm->mPMConsumer = g_consumer.get();
 -    ULONG st = g_pm->Start(nullptr, kSession);
 -    if (st == ERROR_ALREADY_EXISTS) {
++ULONG open_trace(std::shared_ptr<trace_t>& out)
++{
++    end_orphans(false);
++    StopNamedTraceSession(kSession);   // stale session of an earlier run
 +    std::shared_ptr<trace_t> t;
 +    ULONG st = ERROR_SUCCESS;
 +    for (int attempt = 0; attempt < 2; attempt++) {
@@ -507,12 +568,12 @@ index fcc7d0e..8c435f1 100644
 +        if (st != ERROR_ALREADY_EXISTS) break;
          StopNamedTraceSession(kSession);
 -        st = g_pm->Start(nullptr, kSession);
-     }
+-    }
 -    if (st != ERROR_SUCCESS) {
 -        g_pm.reset();
 -        g_consumer.reset();
 -        return st == ERROR_ACCESS_DENIED ? start_result::access_denied : start_result::failed;
--    }
+     }
 -    g_ns_per_tick = 1e9 / (double)g_pm->mTimestampFrequency.QuadPart;
 -    g_running = true;
 +    if (st != ERROR_SUCCESS) return st;
@@ -562,7 +623,8 @@ index fcc7d0e..8c435f1 100644
 +            ControlTraceW(s, nullptr, p, EVENT_TRACE_CONTROL_FLUSH);
 +            pump(*t);
 +            Sleep(20);
-+        }
+         }
+-    });
 +        t->pump_done = true;
 +    }).detach();
 +    out = t;
@@ -587,8 +649,7 @@ index fcc7d0e..8c435f1 100644
 +        if (HANDLE h = OpenThread(THREAD_SET_INFORMATION, FALSE, t->trace_tid)) {
 +            SetThreadPriority(h, THREAD_PRIORITY_IDLE);
 +            CloseHandle(h);
-         }
--    });
++        }
 +    if (!pump_ok || !trace_ok)
 +        say("ETW: reader thread hangs (%s)", trace_ok ? "pump" : "trace");
 +}
@@ -626,6 +687,7 @@ index fcc7d0e..8c435f1 100644
 +                lost, (unsigned long)st.mEtwBuffersInUse, (unsigned long)st.mEtwTotalBuffers);
 +            g_lost_before += lost;
 +            g_trouble_until = now + 12000;
++            end_orphans(true);
 +            auto old = g_trace;
 +            g_trace.reset();
 +            close_trace(old);
@@ -666,7 +728,7 @@ index fcc7d0e..8c435f1 100644
      return start_result::ok;
  }
  
-@@ -181,11 +292,10 @@ void stop()
+@@ -181,11 +338,10 @@ void stop()
  {
      if (!g_running) return;
      g_running = false;

@@ -35,6 +35,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             // Sidebar did not end cleanly last time: the desktop HWiNFO gets its settings back, whatever is on now.
             _recovered = true;
             Restore();
+            HwInfoTrace.EndOrphan();
         }
         var want = settings.OverlayOn && settings.OverlayEngine == "rtss";
         if (!want) { Stop(); _endedByItself = false; _failed = false; return; }
@@ -98,7 +99,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             started.Exited += (_, _) =>
             {
                 // It ended by itself: the desktop's settings come back right away. (Not if a new one runs already.)
-                lock (_gate) if (ReferenceEquals(_process, started)) Restore();
+                lock (_gate) if (ReferenceEquals(_process, started)) { Restore(); HwInfoTrace.EndOrphan(); }
             };
             started.EnableRaisingEvents = true;
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
@@ -189,6 +190,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch { }
         lock (_gate) { _process = null; Restore(); }
+        HwInfoTrace.EndOrphan();
     }
 
     private static void Restore()

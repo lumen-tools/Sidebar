@@ -60,6 +60,7 @@ internal static class DesktopCloser
             catch (Exception ex) { Log.Error($"[closer] desktop {name} could not be closed", ex); }
             finally { p.Dispose(); }
         }
+        if (closed > 0 && name.StartsWith("HWiNFO", StringComparison.OrdinalIgnoreCase)) HwInfoTrace.EndOrphan();
         return closed;
     }
 
