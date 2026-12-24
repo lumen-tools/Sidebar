@@ -23,6 +23,8 @@ env:
   LTMH_REPO: lumen-tools/LT-MangoHud-Windows
   LTMH_COMMIT: 272727d5fa62d46013718c6aeb42911a2a0febaf
   IGCL_COMMIT: 1db55c364b15649427a71a05d950ab9c1eaf9a07
+  LIVE_METER_REPO: lumen-tools/Live-Meter
+  LIVE_METER_COMMIT: ba2e54a3ddbe8245da0fb6bb91a29dd205627608
   WINGLASS_REPO: lumen-tools/WinGlass
   WINGLASS_COMMIT: 87f1ca755bdf5fd54b46491628e3e289b494e373
   ROOMS_REPO: lumen-tools/Decky-Headphone-Surround
@@ -86,6 +88,41 @@ jobs:
           name: overlay-engine
           path: package/
 
+  live-meter:
+    name: Live Meter (embedded mode)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Built again only when Live Meter's commit or Sidebar's patch changes; otherwise taken from the cache.
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: package
+          key: live-meter-${{ env.LIVE_METER_COMMIT }}-${{ hashFiles('engines/live-meter/**') }}
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          # Now and then a download hangs for minutes: given up after two and tried again.
+          again() { for i in 1 2 3; do timeout -k 10 120 "$@" && return 0; echo "::warning::try $i of '$*' failed or hung"; sleep 5; done; return 1; }
+          git init livemeter
+          git -C livemeter remote add origin https://github.com/${LIVE_METER_REPO}
+          git -C livemeter fetch --depth 1 origin ${LIVE_METER_COMMIT}
+          git -C livemeter checkout FETCH_HEAD
+          git -C livemeter apply "$GITHUB_WORKSPACE/engines/live-meter/live-meter-embedded.patch"
+          again sudo apt-get update -q
+          again sudo apt-get install -y -q g++-mingw-w64-x86-64
+          ./livemeter/build.sh
+          mkdir -p package
+          cp "livemeter/build/Live Meter.exe" package/LiveMeter.exe
+          cp livemeter/LICENSE package/LICENSE-LiveMeter.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-meter
+          path: package/
+
   shader-engine:
     name: Shader engine (WinGlass, embedded mode)
     runs-on: windows-2022
@@ -133,7 +170,7 @@ jobs:
 
   app:
     name: Sidebar
-    needs: [overlay-engine, shader-engine]
+    needs: [overlay-engine, live-meter, shader-engine]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -142,6 +179,11 @@ jobs:
         with:
           name: overlay-engine
           path: src/Sidebar/engines/overlay
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-meter
+          path: src/Sidebar/engines/live-meter
 
       - uses: actions/download-artifact@v4
         with:
@@ -241,7 +283,7 @@ jobs:
             -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072 -NotAfter (Get-Date).AddYears(20)
           New-Item -ItemType Directory -Force out\redist | Out-Null
           Export-Certificate -Cert $cert -FilePath out\redist\Sidebar-signing.cer | Out-Null
-          $files = @("out\Sidebar\Sidebar.exe", "out\Sidebar\SidebarStart.exe") + (Get-ChildItem out\Sidebar\engines\overlay\*.exe).FullName
+          $files = @("out\Sidebar\Sidebar.exe", "out\Sidebar\SidebarStart.exe") + (Get-ChildItem out\Sidebar\engines\overlay\*.exe, out\Sidebar\engines\live-meter\*.exe).FullName
           foreach ($f in $files) {
             Set-AuthenticodeSignature -FilePath $f -Certificate $cert -HashAlgorithm SHA256 | Out-Null
             # "UnknownError" only means this build machine does not trust the certificate; the setup makes it trusted.

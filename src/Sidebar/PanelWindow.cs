@@ -377,7 +377,7 @@ public sealed class PanelWindow : Window
     /// The controller and the mouse work either way: Sidebar reads the controller itself.
     /// </summary>
     private static readonly string[] Helpers =
-        { "HWiNFO64", "HWiNFO32", "RTSS", "EncoderServer", "EncoderServer64", "RTSSHooksLoader", "RTSSHooksLoader64", "LosslessScaling", "LTMangoHudWindows", "WinGlass" };
+        { "HWiNFO64", "HWiNFO32", "RTSS", "EncoderServer", "EncoderServer64", "RTSSHooksLoader", "RTSSHooksLoader64", "LosslessScaling", "LTMangoHudWindows", "LiveMeter", "WinGlass" };
 
     /// <summary>The process of the window in front if it is one Sidebar runs itself (or nothing is in front).</summary>
     private static string? HelperInFront()

@@ -33,6 +33,7 @@ public sealed class EngineHost : IDisposable
     private readonly SurroundEngine _surround = new();
     private readonly FrameGenEngine _frameGen = new();
     private readonly HwInfoEngine _hwinfo = new();
+    private readonly LiveMeterEngine _liveMeter = new();
     private readonly IReadOnlyList<IEngine> _engines;
 
     /// <summary>Programs the overlay never shows in, for both overlay engines.</summary>
@@ -48,6 +49,7 @@ public sealed class EngineHost : IDisposable
         [
             _surround, // first: a sound switch must not wait for Lossless Scaling or RTSS starting
             _overlay,
+            _liveMeter,
             _fps,
             _frameGen,
             _shader,
@@ -217,6 +219,7 @@ public sealed class EngineHost : IDisposable
         _soundWake.Set();
         _worker?.Join(3000);
         _soundWorker?.Join(3000);
+        _liveMeter.Dispose();
         _overlay.Dispose();
         _fps.Dispose();
         _shader.Dispose();

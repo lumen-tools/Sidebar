@@ -1,0 +1,117 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index fbe0e9e..3182731 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -50,6 +50,16 @@ struct Settings
+ };
+ 
+ Settings settings;
++// Started by Sidebar (--embedded): no tray icon, shortcut, settings window or settings file; the meter shows while the
++// window of Sidebar's LT MangoHud overlay does (its level, its games, its exceptions).
++bool embedded = false;
++HWND mangoHud()
++{
++    static HWND known = nullptr;
++    if (known == nullptr || ! IsWindow (known))
++        known = FindWindowW (L"SidebarOverlayWindow", nullptr);
++    return known;
++}
+ std::wstring iniPath;
+ bool firstStart = false;
+ 
+@@ -644,7 +654,12 @@ void placeOverlay()
+     // At the top a little lower, below a bar overlay at the screen edge (e.g. LT MangoHud): two
+     // overlays that overlap keep pushing each other to the front.
+     const int topOffset = (int) std::lround (40 * scale);
+-    const int y = (settings.corner < 2) ? m.top + margin + topOffset : m.bottom - margin - l.height;
++    int y = (settings.corner < 2) ? m.top + margin + topOffset : m.bottom - margin - l.height;
++    // Embedded: in any case below LT MangoHud's bar, whatever its size.
++    RECT bar {};
++    if (embedded && settings.corner < 2 && mangoHud() != nullptr && GetWindowRect (mangoHud(), &bar)
++        && bar.right > x && bar.left < x + l.width && bar.top < y && bar.bottom > y && bar.bottom - bar.top < 120 * scale)
++        y = bar.bottom + (int) std::lround (8 * scale);
+ 
+     RECT current;
+     GetWindowRect (overlayWindow, &current);
+@@ -831,7 +846,8 @@ void updateOverlayPlace()
+     if (shownInRtss && ! inRtss)
+         rtss::clear();
+     shownInRtss = inRtss;
+-    const bool window = settings.showOverlay && ! inRtss;
++    const bool window = embedded ? mangoHud() != nullptr && IsWindowVisible (mangoHud()) != FALSE
++                                 : settings.showOverlay && ! inRtss;
+     if (window == (IsWindowVisible (overlayWindow) != FALSE))
+         return;
+     if (window)
+@@ -948,7 +964,7 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+         showSettings();
+         return 0;
+     }
+-    if (msg == taskbarCreatedMessage && taskbarCreatedMessage != 0)
++    if (msg == taskbarCreatedMessage && taskbarCreatedMessage != 0 && ! embedded)
+     {
+         addTrayIcon(); // Explorer restarted
+         return 0;
+@@ -1200,6 +1216,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
+ 
+ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+ {
++    {
++        int count = 0;
++        LPWSTR* args = CommandLineToArgvW (GetCommandLineW(), &count);
++        for (int i = 1; args != nullptr && i < count; ++i)
++            embedded = embedded || wcscmp (args[i], L"--embedded") == 0;
++        LocalFree (args);
++    }
+    #ifndef LM_UIACCESS
+     // Installed with the Windows setup, LiveMeterUIAccess.exe sits next to this program: the same meter with
+     // UIAccess, the band above all normal windows (as the on-screen keyboard), so the overlay shows above fullscreen
+@@ -1220,10 +1243,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+     }
+    #endif
+     // One running copy: a second start opens the settings of the first one.
+-    HANDLE mutex = CreateMutexW (nullptr, TRUE, L"LiveMeter.SingleInstance");
++    HANDLE mutex = CreateMutexW (nullptr, TRUE, embedded ? L"SidebarLiveMeter.SingleInstance" : L"LiveMeter.SingleInstance");
+     if (GetLastError() == ERROR_ALREADY_EXISTS)
+     {
+-        if (HWND other = FindWindowW (L"LiveMeterMain", nullptr))
++        if (HWND other = embedded ? nullptr : FindWindowW (L"LiveMeterMain", nullptr))
+             PostMessageW (other, showSettingsMessage, 0, 0);
+         return 0;
+     }
+@@ -1242,16 +1265,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+     SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, sizeof (metrics), &metrics, 0);
+     uiFont = CreateFontIndirectW (&metrics.lfMessageFont);
+ 
+-    loadSettings();
++    if (! embedded)
++        loadSettings();
+     if (settings.startWithWindows)
+         applyStartWithWindows(); // keeps the autostart entry pointing at this program
+ 
+-    registerClass (L"LiveMeterMain", mainProc, nullptr);
++    const wchar_t* const mainClass = embedded ? L"SidebarLiveMeter" : L"LiveMeterMain";
++    registerClass (mainClass, mainProc, nullptr);
+     registerClass (L"LiveMeterOverlay", overlayProc, nullptr);
+     registerClass (L"LiveMeterSettings", settingsProc, GetSysColorBrush (COLOR_BTNFACE));
+ 
+     taskbarCreatedMessage = RegisterWindowMessageW (L"TaskbarCreated");
+-    mainWindow = CreateWindowExW (0, L"LiveMeterMain", L"Live Meter", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
++    mainWindow = CreateWindowExW (0, mainClass, L"Live Meter", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+ 
+     // The overlay: on top, click-through, never focused, not in the taskbar or Alt+Tab.
+     overlayWindow = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+@@ -1261,8 +1286,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+     SetTimer (overlayWindow, 1, 33, nullptr);    // levels, ~30 times per second
+     SetTimer (overlayWindow, 2, 1000, nullptr);  // position and staying on top
+ 
+-    addTrayIcon();
+-    registerHotkey();
++    if (! embedded)
++    {
++        addTrayIcon();
++        registerHotkey();
++    }
+ 
+     HANDLE audio = CreateThread (nullptr, 0, audioThread, nullptr, 0, nullptr);
+ 

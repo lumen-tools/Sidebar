@@ -55,7 +55,7 @@ Something not working? `%LocalAppData%\Sidebar\log.txt` says what each part did.
 
 | Panel | How | Notes |
 | --- | --- | --- |
-| Overlay | Two engines with the MangoHud look, switched on the Overlay page. **LT MangoHud:** own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows): levels 1–4, size like Linux (24 px) or the same on every screen, in games or always, 1% low (and starting it over); it always counts generated frames and stays smooth with frame generation. **RTSS:** the [MangoHud RTSS overlays](https://github.com/lumen-tools/MangoHud-RTSS-Overlays) drawn by Sidebar's RTSS: levels 1–3, 1% low, size like Linux or for the screen's height; Sidebar sets RTSS up as in that repo (benchmark mode, percentile buffer ring, percentile calculation linear, frame time at frame presentation, frame limiter in front edge sync mode, passive waiting off, Overlay editor plugin) in its own copy, never in the desktop RTSS, and the setup installs the Unispace font. Another level, size or 1% low, and turning the overlay on or off, is live, also while a game runs (a small plugin, `engines/rtss-layout`, in Sidebar's copy of RTSS passes the new layout to RTSS's Overlay editor; if that fails, Sidebar's RTSS restarts with it once no game runs). **Live Meter** (RTSS engine, off by default): eight labelled channels at the top right, where [Live Meter](https://github.com/lumen-tools/Live-Meter)'s own window sits; Sidebar measures the sound and writes them into its own slot of RTSS's overlay, so the switch is live | `engines/overlay/ltmh-embedded.patch`; the RTSS overlays come from a fixed commit of their repository |
+| Overlay | Two engines with the MangoHud look, switched on the Overlay page. **LT MangoHud:** own instance of [LT MangoHud Windows](https://github.com/lumen-tools/LT-MangoHud-Windows): levels 1–4, size like Linux (24 px) or the same on every screen, in games or always, 1% low (and starting it over); it always counts generated frames and stays smooth with frame generation. **RTSS:** the [MangoHud RTSS overlays](https://github.com/lumen-tools/MangoHud-RTSS-Overlays) drawn by Sidebar's RTSS: levels 1–3, 1% low, size like Linux or for the screen's height; Sidebar sets RTSS up as in that repo (benchmark mode, percentile buffer ring, percentile calculation linear, frame time at frame presentation, frame limiter in front edge sync mode, passive waiting off, Overlay editor plugin) in its own copy, never in the desktop RTSS, and the setup installs the Unispace font. Another level, size or 1% low, and turning the overlay on or off, is live, also while a game runs (a small plugin, `engines/rtss-layout`, in Sidebar's copy of RTSS passes the new layout to RTSS's Overlay editor; if that fails, Sidebar's RTSS restarts with it once no game runs). **Live Meter** (both engines, off by default): the sound level of the channels at the top right. With LT MangoHud it is the real [Live Meter](https://github.com/lumen-tools/Live-Meter), in a copy of Sidebar's own that shows whenever the overlay does. With RTSS, Sidebar measures the sound and writes eight labelled channels into its own slot of RTSS's overlay. The switch is live | `engines/overlay/ltmh-embedded.patch`, `engines/live-meter/live-meter-embedded.patch`; the RTSS overlays come from a fixed commit of their repository |
 | FPS limit | Own copy of RTSS, made from the RTSS installed on this PC, with its own profiles and settings: none of the desktop RTSS's profiles or settings files come along. Everything is RTSS's default except what the MangoHud RTSS overlays need and, as on SteamOS, the limiter in front edge sync mode with passive waiting off. RTSS keeps its install path, its Vulkan layer and its start with Windows in system-wide places; Sidebar saves the desktop RTSS's entries before its copy starts, switches the desktop RTSS's Vulkan layer off and puts everything back when its copy ends. Slider from 10 fps up to the monitor's refresh rate, in steps of 1, or typed in. Sidebar's RTSS starts with Sidebar, so games are caught from their start; a new limit applies at once | RTSS is never shipped with Sidebar |
 | Shader | Own instance of [WinGlass](https://github.com/lumen-tools/WinGlass) with all its presets (folder browser). As in [Decky Glass](https://github.com/lumen-tools/Decky-Glass): pixel size (slider), bilinear filtering and every parameter of the preset as a slider, changed live. *Applies to*: only the game, or global (the whole screen, Windows included, as WinGlass on the desktop); the Sidebar panel never goes through the shader | built with `engines/shader/winglass-embedded.patch` |
 | Virtual Surround | Binaural rooms (from [Decky Headphone Surround](https://github.com/lumen-tools/Decky-Headphone-Surround)), HeSuVi presets found on the PC and your own imported ones, on any output: headphones in Windows or outputs 1/2 of an ASIO interface | games play into VB-Audio HiFi-Cable (the Windows output) |
@@ -183,9 +183,9 @@ Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and HWiNFO and its ow
 | Sidebar's part | Closed on the desktop |
 |---|---|
 | FPS limit | `RTSS.exe` |
-| Overlay | `LTMangoHudWindows.exe`; `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
+| Overlay | `LTMangoHudWindows.exe`; Live Meter (`Live.Meter.exe`, `Live Meter.exe`, `LiveMeterUIAccess.exe`); `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
 | Shader | `WinGlass.exe` |
-| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Skylight Horizon 360.exe` (Live Meter only measures and may keep running) |
+| Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Skylight Horizon 360.exe` |
 
 To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossless Scaling is not closed: Sidebar uses your own one (see *Lossless Scaling*); after Sidebar ends you can open it as usual.
 
@@ -249,7 +249,7 @@ only the device the games play into.
 - **A running game may need a restart** after the speaker layout changed (it opened Hi-Fi Cable with the old one).
   The Sound page says so until that game has closed.
 - **Swap Side/Rear** (Virtual Surround and 7.1): for games that send the side and rear surrounds the other way round.
-  [Live Meter](https://github.com/lumen-tools/Live-Meter) shows the routing below its bars.
+  Live Meter (switch on the Overlay page) shows the routing below its bars.
 - **Real Surround channel order:** Windows order FL FR FC LFE BL BR SL SR → ASIO outputs, set in
   `%LocalAppData%\Sidebar\surround.json`; the 7.1 default is 1 2 3 4 7 8 5 6.
 
@@ -291,7 +291,7 @@ opened again after a moment; one that is missing is opened when it comes back.
   Headphones or Windows Sonic) runs on your headphones, the sound gets surround twice. Turn those off for the devices
   Sidebar plays to.
 - **Virtual Surround Host, Skylight Horizon 360 and the VB-Audio ASIO Bridge** are closed while Sidebar runs (see *Desktop versions*): they
-  would take the same sound from Hi-Fi Cable and play it a second time. Live Meter only measures and may keep running.
+  would take the same sound from Hi-Fi Cable and play it a second time.
 - **The ASIO interface must be free.** Another program holding the ASIO driver (a DAW, the ASIO Bridge) blocks it; the
   interface then counts as not connected.
 - **Channels (7.1):** *Channels* on the Sound page sets which channel of Hi-Fi Cable each speaker plays, on headphones and
@@ -331,7 +331,7 @@ GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubu
 
 ## Licences
 
-Sidebar's own code: see `LICENSE` (to be chosen). Bundled: LT MangoHud Windows (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
+Sidebar's own code: see `LICENSE` (to be chosen). Bundled: LT MangoHud Windows (MIT, built from source), Live Meter (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
 
 ## License
 

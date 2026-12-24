@@ -339,7 +339,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
     public string Name => "surround";
     public bool Active => _output is not null;
     public string[] DesktopNames { get; } =
-        [DesktopCloser.AsioBridge, DesktopCloser.VirtualSurroundHost, DesktopCloser.SkylightHorizon]; // Live Meter only measures: it may keep running
+        [DesktopCloser.AsioBridge, DesktopCloser.VirtualSurroundHost, DesktopCloser.SkylightHorizon];
 
     private void CloseDesktop()
     {

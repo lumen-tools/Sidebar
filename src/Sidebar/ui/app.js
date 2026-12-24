@@ -658,9 +658,9 @@ function overlayRows() {
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
     ...(rtss ? [] : [{ kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
       options: [["games", "In games"], ["always", "Always"]] }]),
-    // Live Meter inside the game; with LT MangoHud the real Live Meter does that.
-    ...(rtss ? [{ kind: "switch", id: "overlayLiveMeter", label: "Live Meter", value: !!s.overlayLiveMeter,
-      sub: "The sound level of 8 channels, top right" }] : []),
+    // With RTSS drawn inside the game, with LT MangoHud the real Live Meter (Sidebar's own copy).
+    { kind: "switch", id: "overlayLiveMeter", label: "Live Meter", value: !!s.overlayLiveMeter,
+      sub: rtss ? "The sound level of 8 channels, top right" : "The sound level of every channel, top right" },
     // Programs the overlay never shows in (both engines), e.g. ones wrongly taken for games.
     { heading: "Exceptions" },
     ...hideRows(),

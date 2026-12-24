@@ -13,7 +13,7 @@ public sealed class PanelSettings
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlayGeneratedFrames { get; set; }    // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
-    public bool OverlayLiveMeter { get; set; }          // RTSS engine: Live Meter's eight bars at the top right
+    public bool OverlayLiveMeter { get; set; }          // Live Meter at the top right (LT MangoHud: the program itself; RTSS: drawn in the game)
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch

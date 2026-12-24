@@ -18,7 +18,6 @@ internal static class DesktopCloser
     public const string MangoHud = "LTMangoHudWindows";
     public const string WinGlass = "WinGlass";
     public const string AsioBridge = "VBCABLE_AsioBridge";
-    public const string LiveMeter = "Live.Meter";
     public const string VirtualSurroundHost = "VirtualSurroundHost";
     public const string SkylightHorizon = "Skylight Horizon 360";
 
