@@ -75,20 +75,189 @@ index 0000000..35881f6
 +        return n > 0 ? (size_t)n : 0;
 +    }
 +};
+diff --git a/fork/src/app/game_detect.h b/fork/src/app/game_detect.h
+new file mode 100644
+index 0000000..21c897d
+--- /dev/null
++++ b/fork/src/app/game_detect.h
+@@ -0,0 +1,162 @@
++#pragma once
++// Which program is a game. LT MangoHud Windows decides this by itself, from what Windows tells about every program,
++// without RTSS and without touching the program (no DLL inside it, no handle to it that anti-cheat could refuse).
++// The rules follow RTSS's: a program counts when it draws frames, unless it is a known desktop program, or its window
++// belongs to an ordinary user interface (RTSS leaves those out too: WPF and WinUI).
++#include <windows.h>
++#include <algorithm>
++#include <string>
++#include <unordered_map>
++
++namespace game_detect {
++
++// Desktop programs that draw frames all the time or now and then. Lower case, sorted.
++static const wchar_t* const kNotGames[] = {
++    L"3dviewer.exe", L"7zfm.exe", L"ableton.exe", L"acrobat.exe", L"acrord32.exe", L"action_x64.bin",
++    L"action_x86.bin", L"adguard.exe", L"adobe premiere pro.exe", L"affinity.exe", L"afterfx.exe", L"agent.exe",
++    L"agilebits.onepassword.desktop.exe", L"aida64.exe", L"aisuite3.exe", L"allshareagent.exe", L"amazon games.exe",
++    L"amd ryzen master.exe", L"amd storemi.exe", L"amddvr.exe", L"amdrsserv.exe", L"amdrssrcext.exe",
++    L"amplibraryagent.exe", L"anydesk.exe", L"appcloser.exe", L"applemusic.exe", L"applicationframehost.exe",
++    L"arc.exe", L"artemis.exe", L"asuscloselid.exe", L"atitool.exe", L"atitray.exe", L"atom.exe", L"audacity.exe",
++    L"avastui.exe", L"avira.oe.systray.exe", L"avira.systray.exe", L"battle.net helper.exe", L"battle.net.exe",
++    L"bdcam.exe", L"bethesdanetlauncher.exe", L"bfgclient.exe", L"blender.exe", L"bluestacks.exe", L"brave.exe",
++    L"brawlhallaeac.exe", L"brightnesshost.exe", L"browser.exe", L"bsglauncher.exe", L"bsplayer.exe", L"bttray.exe",
++    L"builder3d.exe", L"bvckup2.exe", L"ccc.exe", L"ccleaner.exe", L"charmbar.exe", L"chatgpt.exe",
++    L"chemdoodle.exe", L"chrome.exe", L"chromium.exe", L"chxsmartscreen.exe", L"cinebench.exe", L"cinema 4d.exe",
++    L"claude.exe", L"clion64.exe", L"cmd.exe", L"cnext.exe", L"code.exe", L"conhost.exe", L"consent.exe",
++    L"control.exe", L"corsairlink.exe", L"corsairlink4.exe", L"cpuz.exe", L"cpuz_x64.exe", L"crashreportclient.exe",
++    L"crystaldiskinfo64.exe", L"cursor.exe", L"d3doverrider.exe", L"dbgview.exe", L"desktopok.exe",
++    L"desktopok_64.exe", L"devenv.exe", L"dexplore.exe", L"discord.exe", L"discordptb.exe", L"ditto.exe",
++    L"dllhost.exe", L"dlss swapper.exe", L"dropbox.exe", L"dthtml.exe", L"duckduckgo.exe", L"dwm.exe", L"dxtory.exe",
++    L"eabackgroundservice.exe", L"eacrashreporter.exe", L"eadesktop.exe", L"ealauncher.exe", L"ealaunchhelper.exe",
++    L"edlaunch.exe", L"element.exe", L"encoderserver.exe", L"encoderserver64.exe",
++    L"eosoverlayrenderer-win64-shipping.exe", L"epicgameslauncher.exe", L"epiconlineservicesuihelper.exe",
++    L"epicwebhelper.exe", L"errorreporter.exe", L"everest.exe", L"everything.exe", L"evga_oc_scanner.exe",
++    L"evgaprecision.exe", L"excel.exe", L"explorer.exe", L"fastboot.exe", L"fdm.exe", L"feeddemon.exe",
++    L"ffxiv_textools.exe", L"figma.exe", L"firefox.exe", L"floorp.exe", L"flux.exe", L"fmsiscan.exe",
++    L"fortnitelauncher.exe", L"foxit reader.exe", L"fpsmon32.exe", L"fpsmon64.exe", L"fpsmonitor.exe", L"fraps.exe",
++    L"furmark.exe", L"galaxyclient helper.exe", L"galaxyclient.exe", L"gamebar.exe", L"gamebarftserver.exe",
++    L"gamecenter.exe", L"gameoverlayui.exe", L"gamerosd.exe", L"gamingservicesui.exe", L"gfexperience.exe",
++    L"gimp-2.10.exe", L"gimp-3.0.exe", L"gimp-3.exe", L"gimp.exe", L"godot.exe",
++    L"gog galaxy notifications renderer.exe", L"goggalaxy.exe", L"googledrivefs.exe", L"googletalk.exe",
++    L"googletalkplugin.exe", L"gpu-z.exe", L"gtavlauncher.exe", L"handbrake.exe", L"hatintimeeditor.exe",
++    L"hd-agent.exe", L"hd-multiinstancemanager.exe", L"hd-player.exe", L"heroic.exe", L"hola_cr.exe", L"huesync.exe",
++    L"hwinfo32.exe", L"hwinfo64.exe", L"hwmonitor.exe", L"hxaccounts.exe", L"hxmail.exe", L"hxoutlook.exe",
++    L"i_view64.exe", L"icloudservices.exe", L"icq.exe", L"idea64.exe", L"iexplore.exe", L"igcctray.exe",
++    L"illustrator.exe", L"indesign.exe", L"infium.exe", L"inkscape.exe", L"installmanagerapp.exe", L"irfanview.exe",
++    L"itch.exe", L"itunes.exe", L"jdownloader2.exe", L"jellyfinmediaplayer.exe", L"kmplayer.exe", L"kmplayer64.exe",
++    L"kodi.exe", L"komodo.exe", L"krita.exe", L"launcher.exe", L"launcherpatcher.exe", L"lcdhype.exe", L"lcdyt.exe",
++    L"lcore.exe", L"legendary.exe", L"lghub_agent.exe", L"lghub_system_tray.exe", L"libreoffice.exe",
++    L"librewolf.exe", L"lightroom.exe", L"lightshot.exe", L"lingvo.exe", L"live meter.exe", L"live.meter.exe",
++    L"livemeter.exe", L"livemeteruiaccess.exe", L"liveupdate.exe", L"lockapp.exe", L"logiaipromptbuilder.exe",
++    L"logicapture.exe", L"logioptions.exe", L"logioptionsmgr.exe", L"logioptionsplus_agent.exe",
++    L"logitechupdate.exe", L"losslessscaling.exe", L"ltmangohudwindows.exe", L"magent.exe", L"maps.exe",
++    L"maxthon.exe", L"mbam.exe", L"megafon modem.exe", L"megasync.exe", L"microsoft.media.player.exe",
++    L"microsoft.photos.exe", L"mmaceprev.exe", L"mmc.exe", L"mmloaddrv.exe", L"moviemaker.exe", L"mpc-be.exe",
++    L"mpc-be64.exe", L"mpc-hc.exe", L"mpc-hc64.exe", L"mplayerc.exe", L"mpv.exe", L"mpvnet.exe", L"mrls_browser.bin",
++    L"ms-teams.exe", L"msdev.exe", L"msedge.exe", L"msedgewebview2.exe", L"msiafterburner.exe", L"msnmsgr.exe",
++    L"msosync.exe", L"mspaint.exe", L"mstsc.exe", L"music.ui.exe", L"netflix.exe", L"nextcloud.exe",
++    L"ngenuity2.exe", L"notepad++.exe", L"notepad.exe", L"notion.exe", L"nvbackend.exe", L"nvcontainer.exe",
++    L"nvcplui.exe", L"nvdvd.exe", L"nvidia app.exe", L"nvidia broadcast.exe", L"nvidia geforce experience.exe",
++    L"nvidia overlay.exe", L"nvidia share.exe", L"nvidia web helper.exe", L"nvmixer.exe", L"nvspcaps64.exe",
++    L"objectdock.exe", L"obs.exe", L"obs32.exe", L"obs64.exe", L"obsidian.exe", L"occt.exe", L"olk.exe",
++    L"onedrive.exe", L"onenote.exe", L"openconsole.exe", L"openglex.exe", L"opera.exe", L"origin.exe",
++    L"originthinsetupinternal.exe", L"outlook.exe", L"overwolf.exe", L"ow-obs.exe", L"ow-overlay.exe",
++    L"owncloud.exe", L"paintdotnet.exe", L"paintstudio.view.exe", L"palemoon.exe", L"parsecd.exe",
++    L"pdisdkhelper.exe", L"peopleapp.exe", L"photo.exe", L"photos.exe", L"photosapp.exe", L"photoshop.exe",
++    L"photoviewer.exe", L"pia-client.exe", L"picpick.exe", L"pingplotter.exe", L"playclaw5.exe",
++    L"playclawhook32.exe", L"playclawhook64.exe", L"playnite.desktopapp.exe", L"playnite.fullscreenapp.exe",
++    L"playstv.exe", L"plex.exe", L"plugin-container.exe", L"potplayer.exe", L"potplayermini.exe",
++    L"potplayermini64.exe", L"powerdvd.exe", L"powerdvd11.exe", L"powerpnt.exe", L"powershell.exe",
++    L"powertoys.colorpickerui.exe", L"powertoys.exe", L"powertoys.fancyzones.exe", L"powertoys.settings.exe",
++    L"premiere.exe", L"presentmon.exe", L"print3d.exe", L"profilemanager.exe", L"pwsh.exe", L"pycharm64.exe",
++    L"qip.exe", L"quicklook.exe", L"quicktimeplayer.exe", L"radeonsettings.exe", L"radeonsoftware.exe", L"raptr.exe",
++    L"reaper.exe", L"redlauncher.exe", L"regedit.exe", L"resolve.exe", L"rgsc.exe", L"rider64.exe", L"rivatuner.exe",
++    L"rivatunerstatisticsserver.exe", L"roccat_swarm.exe", L"roccat_swarm_monitor.exe", L"rocketdock.exe",
++    L"rockstarservice.exe", L"rtkngui64.exe", L"rtss.exe", L"rtsshooksloader.exe", L"rtsshooksloader64.exe",
++    L"rundll32.exe", L"rustdesk.exe", L"rzsynapse.exe", L"samplebrowser.exe", L"samsung link tray agent.exe",
++    L"sbz.exe", L"screenclippinghost.exe", L"screensketch.exe", L"scriptedsandbox64.exe", L"searchapp.exe",
++    L"searchhost.exe", L"setpoint.exe", L"setup.exe", L"shellexperiencehost.exe", L"signal.exe", L"skif.exe",
++    L"skylight horizon 360.exe", L"skype.exe", L"skypeapp.exe", L"slack.exe", L"smartscreen.exe",
++    L"snippingtool.exe", L"socialclubhelper.exe", L"soffice.bin", L"soffice.exe", L"softwareupdate.exe",
++    L"sourcetree.exe", L"splashlite.exe", L"splashpro.exe", L"spotify.exe", L"ssexp.exe",
++    L"startmenuexperiencehost.exe", L"steam.exe", L"steamtarget.exe", L"steamwebhelper.exe", L"streamdeck.exe",
++    L"streaming_client.exe", L"stremio.exe", L"studio64.exe", L"sublime_text.exe", L"supernoteuiagent.exe",
++    L"svpmanager.exe", L"systemsettings.exe", L"taskmgr.exe", L"teams.exe", L"teamviewer.exe", L"telegram.exe",
++    L"textinputhost.exe", L"thorium.exe", L"thunderbird.exe", L"totalcmd32.exe", L"totalcmd64.exe", L"touchmote.exe",
++    L"trackir5.exe", L"twinmotion-win64-shipping.exe", L"ubisoftconnect.exe", L"ue4editor.exe", L"ue5editor.exe",
++    L"ui32.exe", L"unity.exe", L"unrealcefsubprocess.exe", L"unrealeditor.exe", L"upc.exe", L"updatechecker.exe",
++    L"uplaywebcore.exe", L"utorrentie.exe", L"vbcable_asiobridge.exe", L"vegas.exe", L"viber.exe", L"video.ui.exe",
++    L"virtualbox.exe", L"virtualboxvm.exe", L"virtualdub.exe", L"virtualsurroundhost.exe", L"vivaldi.exe",
++    L"vlc.exe", L"vmconnect.exe", L"vmplayer.exe", L"vmware.exe", L"wallpaper32.exe", L"wallpaper64.exe",
++    L"waterfox.exe", L"webstorm64.exe", L"webwallpaper32.exe", L"whale.exe", L"whatsapp.exe", L"winamp.exe",
++    L"windowscamera.exe", L"windowshdrcalibration.exe", L"windowslivephotoviewer.exe", L"windowsterminal.exe",
++    L"windvd.exe", L"winglass.exe", L"winstore.app.exe", L"winword.exe", L"wlmail.exe", L"wlxphotogallery.exe",
++    L"wmplayer.exe", L"xbox.exe", L"xboxapp.exe", L"xboxappservices.exe", L"xboxgamebarwidgets.exe",
++    L"xboxpcapp.exe", L"xboxpcappft.exe", L"xfire.exe", L"xfire64.exe", L"yahoomessenger.exe", L"zen.exe",
++    L"zoom.exe", L"zplayer.exe",
++};
++
++static bool listed(const std::wstring& name)
++{
++    return std::binary_search(std::begin(kNotGames), std::end(kNotGames), name.c_str(),
++                              [](const wchar_t* a, const wchar_t* b) { return wcscmp(a, b) < 0; });
++}
++
++// Launchers, crash reporters and the like, whatever the store.
++static bool helper(const std::wstring& name)
++{
++    for (auto part : { L"launcher", L"helper", L"crashreport", L"crashhandler", L"overlay", L"updater", L"installer", L"webhelper" })
++        if (name.find(part) != std::wstring::npos) return true;
++    return name.size() > 4 && name.compare(name.size() - 4, 4, L".tmp") == 0;   // a setup that runs
++}
++
++// Folders where the stores put their games (lower case path).
++static bool in_game_folder(const std::wstring& path)
++{
++    for (auto part : { L"\\steamapps\\common\\", L"\\epic games\\", L"\\gog galaxy\\games\\", L"\\gog games\\",
++                       L"\\ubisoft game launcher\\games\\", L"\\ea games\\", L"\\origin games\\", L"\\xboxgames\\",
++                       L"\\amazon games\\library\\", L"\\riot games\\", L"\\rockstar games\\" })
++        if (path.find(part) != std::wstring::npos) return true;
++    return false;
++}
++
++// Windows of desktop user interfaces: WPF and WinUI 3 (no game is made with them), Chromium/Electron and Firefox (a few
++// games are). Only the window's class is asked.
++static bool desktop_ui(HWND w, bool web)
++{
++    wchar_t cls[128] = {};
++    GetClassNameW(w, cls, 128);
++    for (auto start : { L"HwndWrapper[", L"WinUIDesktopWin32WindowClass" })
++        if (wcsncmp(cls, start, wcslen(start)) == 0) return true;
++    if (web)
++        for (auto start : { L"Chrome_WidgetWin_", L"MozillaWindowClass" })
++            if (wcsncmp(cls, start, wcslen(start)) == 0) return true;
++    return false;
++}
++
++// Frames for a while, not just a burst: a list that scrolls or a dialog that fades in draws for a moment only.
++// Asked for again and again (every 250 ms); one state per program.
++static bool steady(DWORD pid, int presents, ULONGLONG now)
++{
++    struct state { ULONGLONG since = 0, asked = 0; };
++    static std::unordered_map<DWORD, state> states;
++    if (states.size() > 500) states.clear();
++    state& s = states[pid];
++    if (presents < 10 || now - s.asked > 1500) s.since = presents < 10 ? 0 : now;
++    s.asked = now;
++    return s.since && now - s.since >= 1500;
++}
++
++// `presents`: frames of the last second; `path` may be empty (Windows refuses it for some protected games).
++static bool is_game(HWND w, DWORD pid, const std::wstring& name, const std::wstring& path, int presents, bool fullscreen, ULONGLONG now)
++{
++    const bool lasting = steady(pid, presents, now);
++    if (name.empty() || listed(name) || helper(name)) return false;
++    const bool store = in_game_folder(path);
++    if (desktop_ui(w, !store)) return false;
++    if (store) return presents >= 3;        // a loading screen may draw few
++    return presents >= 10 && (fullscreen || lasting);
++}
++
++}
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..e607ea6 100644
+index febd50e..7f0e6c1 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
-@@ -43,6 +43,8 @@
+@@ -43,6 +43,9 @@
  #include "../cpu.h"
  #include "../gpu.h"
  #include "lt_etw.h"
++#include "game_detect.h"
 +#include "frame_pacer.h"
 +#include "rtss_frame_feed.h"
  #include "../fps_metrics.h"
  
  extern overlay_params* _params;
-@@ -99,7 +101,18 @@ static const wchar_t* kScaleNames[2] = {
+@@ -99,7 +102,18 @@ static const wchar_t* kScaleNames[2] = {
  };
  
  static HINSTANCE g_inst;
@@ -107,7 +276,7 @@ index febd50e..e607ea6 100644
  static HFONT g_font, g_font_bold, g_bp_font;
  static UINT g_taskbar_created;
  static std::wstring g_cfg_dir;
-@@ -166,14 +179,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
+@@ -166,14 +180,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
  static DWORD reg_dword(const wchar_t* name, DWORD def)
  {
      DWORD v = def, sz = sizeof(v);
@@ -124,7 +293,7 @@ index febd50e..e607ea6 100644
  }
  
  // Autostart is a scheduled task created by Setup (runs elevated at logon,
-@@ -358,10 +371,10 @@ static void load_bypass()
+@@ -358,10 +372,10 @@ static void load_bypass()
  {
      std::vector<std::wstring> list;
      DWORD sz = 0;
@@ -137,7 +306,7 @@ index febd50e..e607ea6 100644
              for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1)
                  list.push_back(p);
          }
-@@ -379,7 +392,7 @@ static void save_bypass()
+@@ -379,7 +393,7 @@ static void save_bypass()
      }
      data.push_back(0);
      if (data.size() == 1) data.push_back(0);   // empty list: two terminators
@@ -146,7 +315,47 @@ index febd50e..e607ea6 100644
                      (DWORD)(data.size() * sizeof(wchar_t)));
  }
  
-@@ -582,6 +595,53 @@ struct target_t {
+@@ -387,24 +401,7 @@ static void save_bypass()
+ // ===========================================================================
+ // Game detection
+ // ===========================================================================
+-static const wchar_t* kNotGames[] = {
+-    L"explorer.exe", L"dwm.exe", L"ltmangohudwindows.exe", L"applicationframehost.exe",
+-    L"systemsettings.exe", L"searchhost.exe", L"searchapp.exe", L"startmenuexperiencehost.exe",
+-    L"shellexperiencehost.exe", L"textinputhost.exe", L"lockapp.exe", L"taskmgr.exe",
+-    L"chrome.exe", L"msedge.exe", L"firefox.exe", L"opera.exe", L"brave.exe", L"vivaldi.exe",
+-    L"iexplore.exe", L"msedgewebview2.exe", L"arc.exe", L"thorium.exe", L"zen.exe", L"floorp.exe",
+-    L"steam.exe", L"steamwebhelper.exe", L"epicgameslauncher.exe", L"epicwebhelper.exe",
+-    L"galaxyclient.exe", L"battle.net.exe", L"eadesktop.exe", L"upc.exe", L"ubisoftconnect.exe",
+-    L"playnite.desktopapp.exe", L"playnite.fullscreenapp.exe", L"heroic.exe", L"xboxpcapp.exe",
+-    L"discord.exe", L"spotify.exe", L"teams.exe", L"ms-teams.exe", L"slack.exe", L"zoom.exe",
+-    L"whatsapp.exe", L"telegram.exe", L"signal.exe", L"code.exe", L"devenv.exe", L"obs64.exe",
+-    L"vlc.exe", L"mpv.exe", L"mpc-hc64.exe", L"mpc-be64.exe", L"potplayermini64.exe",
+-    L"wmplayer.exe", L"video.ui.exe", L"microsoft.media.player.exe", L"photos.exe",
+-    L"winword.exe", L"excel.exe", L"powerpnt.exe", L"outlook.exe", L"olk.exe", L"onenote.exe",
+-    L"acrobat.exe", L"acrord32.exe", L"windowsterminal.exe", L"cmd.exe", L"powershell.exe",
+-    L"pwsh.exe", L"conhost.exe", L"notepad.exe", L"mspaint.exe", L"nvidia app.exe",
+-    L"radeonsoftware.exe", L"msiafterburner.exe", L"rtss.exe",
+-};
++// (Which program is a game: game_detect.h.)
+ 
+ // Exe names come from a process snapshot, so no handle to the game is needed
+ // (anti-cheat protected games refuse handles).
+@@ -544,13 +541,6 @@ static bool is_bypassed(DWORD pid)
+     return false;
+ }
+ 
+-static bool is_not_game(const std::wstring& name)
+-{
+-    for (auto n : kNotGames)
+-        if (name == n) return true;
+-    return false;
+-}
+-
+ static DWORD find_dwm_pid()
+ {
+     static DWORD cached = 0;
+@@ -582,6 +572,53 @@ struct target_t {
      RECT  rect = {};
  };
  
@@ -200,7 +409,7 @@ index febd50e..e607ea6 100644
  static target_t pick_target_impl(HWND own_overlay);
  
  // While our tray menu / settings window or the taskbar is in front, keep
-@@ -598,11 +658,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
+@@ -598,11 +635,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
      if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
      DWORD pid = 0;
      GetWindowThreadProcessId(w, &pid);
@@ -208,10 +417,10 @@ index febd50e..e607ea6 100644
 +    // Embedded in Sidebar: Sidebar's frame generation window counts like Lossless Scaling's.
 +    std::wstring pn = process_name(pid);
 +    if (pn != L"losslessscaling.exe" && !(g_embedded && pn == L"sidebar.exe")) return TRUE;
-     f->found = w;
-     return FALSE;
- }
- 
++    f->found = w;
++    return FALSE;
++}
++
 +// Embedded in Sidebar: the window Sidebar's shader engine (WinGlass) shows the shaded game in, a visible window
 +// of WinGlass.exe that covers the game's monitor. The numbers sit on it (not on the game window underneath, which
 +// WinGlass stretches) and stay out of its capture, so they are never shaded.
@@ -225,10 +434,10 @@ index febd50e..e607ea6 100644
 +    DWORD pid = 0;
 +    GetWindowThreadProcessId(w, &pid);
 +    if (process_name(pid) != L"winglass.exe") return TRUE;
-+    f->found = w;
-+    return FALSE;
-+}
-+
+     f->found = w;
+     return FALSE;
+ }
+ 
 +static HWND find_shader_window(const RECT& game)
 +{
 +    if (!g_embedded) return nullptr;
@@ -242,7 +451,60 @@ index febd50e..e607ea6 100644
  static HWND find_ls_window(const RECT& game)
  {
      MONITORINFO mi = { sizeof(mi) };
-@@ -654,6 +743,9 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -635,6 +701,52 @@ static target_t pick_target(HWND own_overlay)
+     return t;
+ }
+ 
++// Embedded in Sidebar: the programs with a window that are games by the same rules, in front or not. Sidebar follows
++// them, so both agree on what a game is. Shared memory "Local\\SidebarGames", renewed every 250 ms.
++struct sidebar_games { DWORD magic, counting; ULONGLONG tick; DWORD count; DWORD pids[64]; };
++static std::atomic<bool> g_etw_ok{false};
++
++struct games_scan { sidebar_games* out; DWORD n; ULONGLONG now; std::vector<DWORD> seen; };
++static BOOL CALLBACK games_enum(HWND w, LPARAM lp)
++{
++    games_scan* s = (games_scan*)lp;
++    if (!IsWindowVisible(w) || IsIconic(w) || (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return TRUE;
++    RECT cr, wr;
++    if (!GetClientRect(w, &cr) || cr.right < 640 || cr.bottom < 360 || !GetWindowRect(w, &wr)) return TRUE;
++    DWORD pid = 0;
++    GetWindowThreadProcessId(w, &pid);
++    if (!pid || pid == GetCurrentProcessId() || std::find(s->seen.begin(), s->seen.end(), pid) != s->seen.end()) return TRUE;
++    int presents = lt_etw::presents_last_second(pid);
++    if (presents < 1) return TRUE;
++    s->seen.push_back(pid);
++    MONITORINFO mi = { sizeof(mi) };
++    GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi);
++    bool full = wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top && wr.right >= mi.rcMonitor.right && wr.bottom >= mi.rcMonitor.bottom;
++    if (game_detect::is_game(w, pid, process_name(pid), process_path(pid), presents, full, s->now) && s->n < 64)
++        s->out->pids[s->n++] = pid;
++    return TRUE;
++}
++
++static void publish_games()
++{
++    if (!g_embedded) return;
++    static sidebar_games* mem = nullptr;
++    static bool tried = false;
++    if (!tried) {
++        tried = true;
++        HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(sidebar_games), L"Local\\SidebarGames");
++        if (h) mem = (sidebar_games*)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(sidebar_games));
++        if (!mem) log_line(L"games for Sidebar: no shared memory (error %lu)", GetLastError());
++    }
++    if (!mem) return;
++    games_scan s = { mem, 0, GetTickCount64(), {} };
++    EnumWindows(games_enum, (LPARAM)&s);
++    mem->count = s.n;
++    mem->counting = g_etw_ok.load() && !lt_etw::troubled();
++    mem->tick = s.now;
++    mem->magic = 0x53474D31;
++}
++
+ static target_t pick_target_impl(HWND own_overlay)
+ {
+     target_t t;
+@@ -654,6 +766,9 @@ static target_t pick_target_impl(HWND own_overlay)
      static ULONGLONG sticky_seen = 0;
      ULONGLONG now = GetTickCount64();
      bool sticky = fg_pid && fg_pid == sticky_pid && now - sticky_seen < 15000;
@@ -252,16 +514,24 @@ index febd50e..e607ea6 100644
  
      // Program on the bypass list in front: no overlay at all, not even with
      // "Show always".
-@@ -676,7 +768,7 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -676,10 +791,12 @@ static target_t pick_target_impl(HWND own_overlay)
      if (fg && fg != own_overlay && fg_pid != GetCurrentProcessId() && IsWindowVisible(fg) && !IsIconic(fg)) {
          std::wstring name = process_name(fg_pid);
          int presents = lt_etw::presents_last_second(fg_pid);
 -        if (!is_not_game(name) && (presents >= 10 || (sticky && presents > 0) || (sticky && now - sticky_seen < 3000))) {
-+        if (!is_not_game(name) && (presents >= 10 || held || (sticky && presents > 0) || (sticky && now - sticky_seen < 3000))) {
-             RECT wr;
-             GetWindowRect(fg, &wr);
-             bool fullscreen = wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right && wr.bottom >= mon.bottom;
-@@ -703,7 +795,7 @@ static target_t pick_target_impl(HWND own_overlay)
+-            RECT wr;
+-            GetWindowRect(fg, &wr);
+-            bool fullscreen = wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right && wr.bottom >= mon.bottom;
++        RECT wr = {};
++        GetWindowRect(fg, &wr);
++        bool fullscreen = wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right && wr.bottom >= mon.bottom;
++        // A game that was recognized once stays one while it is in front.
++        bool known = held || (sticky && (presents > 0 || now - sticky_seen < 3000));
++        if (game_detect::is_game(fg, fg_pid, name, process_path(fg_pid), presents, fullscreen, now) || known) {
+             if (fullscreen) {
+                 is_game = true;
+             } else {
+@@ -703,7 +820,7 @@ static target_t pick_target_impl(HWND own_overlay)
      }
  
      if (is_game) {
@@ -270,7 +540,7 @@ index febd50e..e607ea6 100644
          t.show = true;
          t.pid = fg_pid;
          t.rect = game_rect;
-@@ -853,7 +945,7 @@ struct overlay_gfx {
+@@ -853,7 +970,7 @@ struct overlay_gfx {
          cpu = cpu_mode;
          hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
                                 WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
@@ -279,7 +549,15 @@ index febd50e..e607ea6 100644
                                 0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
          if (!hwnd) return false;
          if (cpu) {
-@@ -1012,17 +1104,21 @@ static void overlay_main()
+@@ -985,6 +1102,7 @@ static void overlay_main()
+     ImVec2 window_size;
+ 
+     lt_etw::start_result er = lt_etw::start();
++    g_etw_ok = er == lt_etw::start_result::ok;
+     log_line(L"ETW: %ls", er == lt_etw::start_result::ok ? L"ok" :
+                           er == lt_etw::start_result::access_denied ? L"access denied" : L"failed");
+     PostMessageW(g_msgwnd, WM_APP_ETW, (WPARAM)er, 0);
+@@ -1012,17 +1130,21 @@ static void overlay_main()
  
      bool visible = false;
      HWND ls_wnd = nullptr;   // Lossless Scaling's window while it scales the game
@@ -302,7 +580,14 @@ index febd50e..e607ea6 100644
      ULONGLONG last_desktop_draw = 0;
      LARGE_INTEGER qf, q0, q1;
      QueryPerformanceFrequency(&qf);
-@@ -1074,11 +1170,14 @@ static void overlay_main()
+@@ -1068,17 +1190,21 @@ static void overlay_main()
+         if (now - last_pick >= 250) {
+             last_pick = now;
+             tgt = pick_target(gfx.hwnd);
++            publish_games();
+             // Drawn on the GPU: while Lossless Scaling scales the game, hide the overlay from
+             // screen capture (like Lossless Scaling does with its own window).
+             // Otherwise its "DXGI" capture would take every overlay update as
              // a new game frame: wrong base frame rate and uneven pacing.
              // Only then, so screenshots and recordings still show it.
              HWND ls = (tgt.show && !tgt.desktop) ? find_ls_window(tgt.rect) : nullptr;
@@ -321,7 +606,7 @@ index febd50e..e607ea6 100644
                  last_topmost = 0;
              }
          }
-@@ -1105,13 +1204,37 @@ static void overlay_main()
+@@ -1105,13 +1231,37 @@ static void overlay_main()
                  log_line(L"overlay drawn on the %ls", gfx.cpu ? L"CPU" : L"GPU");
              }
              ImGui_ImplDX11_Init(gfx.dev, gfx.ctx);
@@ -360,7 +645,7 @@ index febd50e..e607ea6 100644
              if (tgt.pid) lt_etw::drain(tgt.pid);
              if (ls_wnd) {
                  DWORD ls_pid = 0;
-@@ -1122,16 +1245,26 @@ static void overlay_main()
+@@ -1122,16 +1272,26 @@ static void overlay_main()
              continue;
          }
  
@@ -390,7 +675,7 @@ index febd50e..e607ea6 100644
          } else if (now - last_topmost > 1000) {
              // Fullscreen games are often topmost too; stay above them.
              SetWindowPos(gfx.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1140,7 +1273,8 @@ static void overlay_main()
+@@ -1140,7 +1300,8 @@ static void overlay_main()
  
          // Outside games Windows offers no frame rate to measure: show "-".
          // Values only change twice a second there, so redraw at that rate.
@@ -400,7 +685,7 @@ index febd50e..e607ea6 100644
          if (tgt.desktop && now - last_desktop_draw < 500) {
              Sleep(10);
              continue;
-@@ -1168,6 +1302,7 @@ static void overlay_main()
+@@ -1168,6 +1329,7 @@ static void overlay_main()
              fps_from_frames = 0;
              last_shown = -1;
              new_target = true;
@@ -408,7 +693,7 @@ index febd50e..e607ea6 100644
          }
          {
              std::lock_guard<std::mutex> lk(notifier.mutex);
-@@ -1194,7 +1329,6 @@ static void overlay_main()
+@@ -1194,7 +1356,6 @@ static void overlay_main()
                           (unsigned long)src_pid);
              }
              for (uint64_t ft : frames) {
@@ -416,7 +701,7 @@ index febd50e..e607ea6 100644
                  // The frame rate as MangoHud computes it (frames / time, every
                  // fps_sampling_period), but over the frames' own times: ETW
                  // hands frames over in batches, and the time they are read
-@@ -1207,7 +1341,17 @@ static void overlay_main()
+@@ -1207,7 +1368,17 @@ static void overlay_main()
                      fps_win_frames = 0;
                  }
              }
@@ -435,7 +720,7 @@ index febd50e..e607ea6 100644
                  sw_stats.fps = fps_from_frames;
              if (!frames.empty()) {
                  last_frame = now;
-@@ -1326,6 +1470,7 @@ static void overlay_main()
+@@ -1326,6 +1497,7 @@ static void overlay_main()
          (void)last_tick;
      }
  
@@ -443,7 +728,7 @@ index febd50e..e607ea6 100644
      if (frame_timer) CloseHandle(frame_timer);
      if (gfx.dev) ImGui_ImplDX11_Shutdown();
      ImPlot::DestroyContext();
-@@ -1443,7 +1588,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1443,7 +1615,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -452,7 +737,7 @@ index febd50e..e607ea6 100644
      return 0;
  }
  
-@@ -1473,6 +1618,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1645,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -460,7 +745,7 @@ index febd50e..e607ea6 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1634,7 @@ static void tray_add()
+@@ -1488,6 +1661,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -468,7 +753,7 @@ index febd50e..e607ea6 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1645,7 @@ static void tray_update()
+@@ -1498,6 +1672,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -476,7 +761,7 @@ index febd50e..e607ea6 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1658,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1685,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -484,7 +769,7 @@ index febd50e..e607ea6 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +2038,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +2065,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -492,7 +777,7 @@ index febd50e..e607ea6 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2227,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2254,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -500,7 +785,7 @@ index febd50e..e607ea6 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2133,8 +2284,9 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2133,8 +2311,9 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
          else if (id == IDM_AUTOSTART) { set_autostart(!autostart_enabled()); ui_sync(); }
          else if (id == IDM_OPEN) open_ui();
          else if (id == IDM_ONE_PCT) apply_one_pct(!g_one_pct.load());
@@ -511,7 +796,7 @@ index febd50e..e607ea6 100644
          else if (id == IDM_BYPASS) open_bypass();
          else if (id == IDM_EXIT) do_exit();
          return 0;
-@@ -2185,10 +2337,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2364,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -543,7 +828,7 @@ index febd50e..e607ea6 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2375,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2402,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -552,7 +837,7 @@ index febd50e..e607ea6 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2391,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2418,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -561,7 +846,7 @@ index febd50e..e607ea6 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2420,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2447,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -570,7 +855,7 @@ index febd50e..e607ea6 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2447,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2474,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;

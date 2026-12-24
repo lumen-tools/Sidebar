@@ -269,7 +269,7 @@ internal sealed class LsController : IDisposable
         _waiting = false; _frontSince = null;
 
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
-        CloseAll();
+        if (File.Exists(SettingsFile)) CloseAll(); // not one that the user is opening for the first time
         _ours = false;
         if (!WriteProfile(profile!)) return;
         _written = text;
@@ -321,7 +321,7 @@ internal sealed class LsController : IDisposable
         var file = SettingsFile;
         if (!File.Exists(file))
         {
-            SetStatus("Start Lossless Scaling once, then switch it on here again");
+            SetStatus("Open Lossless Scaling once from Steam and close it again");
             Log.Info($"[lossless] {file} not found: Lossless Scaling has not been set up yet");
             return false;
         }
@@ -621,15 +621,25 @@ internal sealed class LsController : IDisposable
     private static extern bool CreateProcessW(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
         bool inheritHandles, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
 
-    /// <summary>While Sidebar runs, Lossless Scaling is never seen: every window it shows is hidden at once.</summary>
+    /// <summary>Lossless Scaling makes its settings file itself when the user runs it for the first time.</summary>
+    public static bool NeverOpened => !File.Exists(SettingsFile);
+
+    /// <summary>
+    /// While Sidebar runs, Lossless Scaling is never seen: every window it shows is hidden at once. Except the one the
+    /// user opens for the first time, which Sidebar asks for.
+    /// </summary>
     private void HideWindows()
     {
+        var firstRun = new HashSet<int>();
         while (!_stopping)
         {
             try
             {
+                var neverOpened = NeverOpened; // before the look at the programs: its file may appear right then
                 foreach (var p in Process.GetProcessesByName(ProcessName))
                 {
+                    if (neverOpened) firstRun.Add(p.Id);
+                    if (firstRun.Contains(p.Id)) { p.Dispose(); continue; }
                     foreach (var hwnd in WindowsOf((uint)p.Id))
                         if (IsWindowVisible(hwnd) && IsUiWindow(hwnd)) ShowWindow(hwnd, 0 /* SW_HIDE */);
                     // Its tray icon goes too, as with Sidebar's RTSS and HWiNFO (one watcher per Lossless Scaling).

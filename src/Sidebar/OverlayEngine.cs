@@ -42,13 +42,12 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}{(feed ? "|frames for RTSS" : "")}";
         if (all == _applied && IsRunning()) return;
 
-        var needed = level > 0 || feed;
-        if (needed && !EnsureStarted()) return;
-        if (!needed && !IsRunning()) { _applied = all; return; } // nothing to hide
+        // It always runs, unseen at level 0: it also tells Sidebar which programs are games (DetectedGames).
+        if (!EnsureStarted()) return;
         var wnd = FindEngineWindow();
         if (wnd == IntPtr.Zero)
         {
-            if (needed) Log.Error("overlay engine window not found");
+            Log.Error("overlay engine window not found");
             return;
         }
         // Overlay size: like Linux (MangoHud's 24 px on every screen) or the same share of every screen.

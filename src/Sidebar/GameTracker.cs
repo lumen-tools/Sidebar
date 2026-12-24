@@ -8,6 +8,9 @@ public sealed record GameInfo(string Exe, string Name, string Path, IntPtr Windo
 /// <summary>
 /// Follows the foreground window and remembers the last one that could be a game. The panel's own window,
 /// the desktop and the taskbar never count, so opening the panel keeps the game it was opened over.
+/// What a game is, Sidebar's LT MangoHud decides (game_detect.h there, see DetectedGames): a program that draws frames and
+/// is no desktop program. RTSS is not needed for it. The list below is a first sieve, and all there is if the frames
+/// cannot be counted.
 /// </summary>
 public sealed class GameTracker : IDisposable
 {
@@ -60,6 +63,15 @@ public sealed class GameTracker : IDisposable
         _hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero,
             _callback, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
         Update(Native.GetForegroundWindow());
+        // A window in front that draws no frames yet: a game as soon as it does.
+        _wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _wait.Tick += (_, _) =>
+        {
+            if (_waiting == IntPtr.Zero) return;
+            var front = Native.GetForegroundWindow();
+            if (front == _waiting && IsGame(Native.PidOf(front))) Update(front);
+        };
+        _wait.Start();
         // Games often make a new window (switching between window and full screen, after a launcher or a loading
         // screen). Checked every second, so Frame Gen, scaling and the shader follow the game to its new window.
         _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -67,14 +79,35 @@ public sealed class GameTracker : IDisposable
         _watch.Start();
     }
 
-    private readonly System.Windows.Threading.DispatcherTimer _watch;
+    private readonly System.Windows.Threading.DispatcherTimer _watch, _wait;
+    private IntPtr _waiting; // the window in front that is no game so far
+
+    // The counting takes a moment to start, and pauses while Windows' frame events are started again: for that long no
+    // new game is taken. Without it for longer, every larger window that is not on the list counts, as before.
+    private static readonly TimeSpan CountingPause = TimeSpan.FromSeconds(10);
+    private DateTime _countedAt = DateTime.UtcNow;
+
+    private bool IsGame(uint pid)
+    {
+        if (DetectedGames.Read() is { } games) { _countedAt = DateTime.UtcNow; return games.Contains(pid); }
+        if (DateTime.UtcNow - _countedAt < CountingPause) return false;
+        Log.Once("game-detect", "[game] frames are not counted: games are recognized by their window only");
+        return true;
+    }
 
     private void OnForegroundChanged(IntPtr hook, uint type, IntPtr hwnd, int obj, int child, uint thread, uint time) => Update(hwnd);
 
     private void Update(IntPtr hwnd)
     {
         var game = Identify(hwnd);
+        _waiting = IntPtr.Zero;
         if (game is null) return; // desktop, shell or our own window: keep the last game
+        // Another window of the present game needs no frames first.
+        if (!string.Equals(Current?.Path, game.Path, StringComparison.OrdinalIgnoreCase) && !IsGame(Native.PidOf(hwnd)))
+        {
+            _waiting = hwnd;
+            return;
+        }
         if (Current is not null && string.Equals(Current.Exe, game.Exe, StringComparison.OrdinalIgnoreCase) && Current.Window == game.Window) return;
         Current = game;
         Started(game);
@@ -103,8 +136,7 @@ public sealed class GameTracker : IDisposable
     }
 
     /// <summary>
-    /// A game's window that has come up without being in front: of a program started in the last minutes that RTSS knows
-    /// as a game (it draws in 3D), or that covers its whole screen.
+    /// A game's window that has come up without being in front: of a program started in the last minutes.
     /// </summary>
     private void FindStarted()
     {
@@ -118,10 +150,9 @@ public sealed class GameTracker : IDisposable
             return true;
         }, IntPtr.Zero);
         if (fresh.Count == 0) return;
-        var known = RtssApps();
         foreach (var (window, pid) in fresh)
         {
-            if (!known.Contains(pid) && !CoversScreen(window)) continue;
+            if (!IsGame(pid) || (DetectedGames.Read() is null && !CoversScreen(window))) continue;
             if (Identify(window) is not { } game) continue;
             Log.Info($"[game] {game.Exe} has started without coming to the front");
             Update(window);
@@ -134,22 +165,6 @@ public sealed class GameTracker : IDisposable
         var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
         return Native.GetWindowRect(window, out var r) && Native.GetMonitorInfo(Native.MonitorOf(window), ref info)
             && r.Left <= info.rcMonitor.Left && r.Top <= info.rcMonitor.Top && r.Right >= info.rcMonitor.Right && r.Bottom >= info.rcMonitor.Bottom;
-    }
-
-    /// <summary>The processes RTSS draws in (its shared memory).</summary>
-    private static HashSet<uint> RtssApps()
-    {
-        var pids = new HashSet<uint>();
-        try
-        {
-            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
-            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
-            if (view.ReadUInt32(0) != 0x52545353) return pids;
-            long size = view.ReadUInt32(8), offset = view.ReadUInt32(12), count = view.ReadUInt32(16);
-            for (long i = 0; i < count; i++) if (view.ReadUInt32(offset + i * size) is var pid and not 0) pids.Add(pid);
-        }
-        catch { } // RTSS does not run
-        return pids;
     }
 
     private void Started(GameInfo game)
@@ -307,6 +322,7 @@ public sealed class GameTracker : IDisposable
     public void Dispose()
     {
         _watch.Stop();
+        _wait.Stop();
         if (_hook != IntPtr.Zero) Native.UnhookWinEvent(_hook);
     }
 }
