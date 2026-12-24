@@ -1,3 +1,55 @@
+diff --git a/fork/src/adl.cpp b/fork/src/adl.cpp
+index 92f9310..0868785 100644
+--- a/fork/src/adl.cpp
++++ b/fork/src/adl.cpp
+@@ -17,6 +17,11 @@ static void* __stdcall ADL_Main_Memory_Alloc(int iSize) {
+     return lpBuffer;
+ }
+ 
++// On Windows ADL reports AMD's vendor id 0x1002 as the decimal number 1002.
++static bool is_amd(const AdapterInfo& a) {
++    return a.iVendorID == 0x1002 || a.iVendorID == 1002 || strstr(a.strUDID, "VEN_1002") != nullptr;
++}
++
+ AMDGPU_ADL::AMDGPU_ADL() {
+ }
+ 
+@@ -26,13 +31,14 @@ AMDGPU_ADL::~AMDGPU_ADL() {
+     if (thread.joinable())
+         thread.join();
+ 
++    // init() frees the library when it fails: its functions are gone then.
++    if (!hDLL)
++        return;
+     if (adl2_ctx && ADL2_Main_Control_Destroy)
+         ADL2_Main_Control_Destroy(adl2_ctx);
+     if (ADL_Main_Control_Destroy)
+         ADL_Main_Control_Destroy();
+-
+-    if (hDLL)
+-        FreeLibrary(hDLL);
++    FreeLibrary(hDLL);
+ }
+ 
+ bool AMDGPU_ADL::load_adl() {
+@@ -151,7 +157,7 @@ bool AMDGPU_ADL::init(int adapter_index) {
+             continue;
+ 
+         // Check it's an AMD adapter (vendor 0x1002)
+-        if (adapter_info[i].iVendorID != 0x1002)
++        if (!is_amd(adapter_info[i]))
+             continue;
+ 
+         SPDLOG_DEBUG("ADL: Active AMD adapter [{}]: idx={} name='{}' bus={} dev={} func={}",
+@@ -179,7 +185,7 @@ bool AMDGPU_ADL::init(int adapter_index) {
+             if (ADL_Adapter_Active_Get)
+                 ADL_Adapter_Active_Get(adapter_info[i].iAdapterIndex, &active);
+ 
+-            if ((active || adapter_info[i].iPresent) && adapter_info[i].iVendorID == 0x1002) {
++            if ((active || adapter_info[i].iPresent) && is_amd(adapter_info[i])) {
+                 adapter_idx = adapter_info[i].iAdapterIndex;
+                 SPDLOG_INFO("ADL: Falling back to first AMD adapter '{}' (ADL index {})",
+                     adapter_info[i].strAdapterName, adapter_idx);
 diff --git a/fork/src/app/frame_pacer.h b/fork/src/app/frame_pacer.h
 new file mode 100644
 index 0000000..35881f6

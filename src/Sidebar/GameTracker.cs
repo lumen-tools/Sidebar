@@ -87,7 +87,7 @@ public sealed class GameTracker : IDisposable
 
     // The counting takes a moment to start, and pauses while Windows' frame events are started again: for that long no
     // new game is taken. Without it for longer, every larger window that is not on the list counts, as before.
-    private static readonly TimeSpan CountingPause = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan CountingPause = TimeSpan.FromSeconds(30) /* a PC that is just starting takes its time */;
     private DateTime _countedAt = DateTime.UtcNow;
 
     private bool IsGame(uint pid)
