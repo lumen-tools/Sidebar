@@ -81,6 +81,8 @@ public sealed class PanelWindow : Window
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
             {
                 if (!_open || IsActive) return;
+                // Taken away by a helper and already given back: still the panel, only WPF does not know it yet.
+                if (Native.GetForegroundWindow() == _hwnd) { Activate(); return; }
                 if (InStartGrace()) return;
                 var helper = HelperInFront();
                 if (helper is not null)
@@ -281,6 +283,12 @@ public sealed class PanelWindow : Window
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
         _returnFocusTo = Native.GetForegroundWindow();
         _openedOverGame = gameWindow != IntPtr.Zero && Native.PidOf(gameWindow) is var gamePid && gamePid != 0 && gamePid == Native.PidOf(_returnFocusTo);
+        if (!_openedOverGame && Native.IsWindow(gameWindow) && !Native.IsIconic(gameWindow) && HelperInFront() is not null)
+        {
+            // One of Sidebar's own helpers was in front of the game at that moment: the focus belongs to the game.
+            _returnFocusTo = gameWindow;
+            _openedOverGame = true;
+        }
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
 
         var monitor = Native.MonitorOf(anchor);
@@ -451,7 +459,14 @@ public sealed class PanelWindow : Window
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
         StartSlide();
-        if (!returnFocus) return;
+        if (!returnFocus)
+        {
+            // Closed by a click into the game: a helper that is still starting (HWiNFO needs some seconds) must not take
+            // the focus from it either.
+            var game = GameWindow?.Invoke() ?? IntPtr.Zero;
+            if (game != IntPtr.Zero && Native.InFront(Native.PidOf(game))) KeepFocusOnGame(Native.GetForegroundWindow(), false);
+            return;
+        }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back)) return;
@@ -477,17 +492,20 @@ public sealed class PanelWindow : Window
     /// After closing, the game gets the focus back, so it reacts to the keyboard at once (no click into it needed).
     /// The panel sliding out, or a helper starting right then (Lossless Scaling starts again when the panel closes), can
     /// take the focus a moment later: for two seconds the focus goes back to the game whenever Sidebar or one of its
-    /// helpers has it. A window the user chooses (another program) is left alone.
+    /// helpers has it, and for fifteen if it is HWiNFO or no window at all (HWiNFO starts slowly, and its window is
+    /// hidden at once). A window the user chooses (another program) is left alone.
     /// </summary>
+    private int _keepGeneration;
     private void KeepFocusOnGame(IntPtr game, bool restore)
     {
         var restored = false;
         var until = DateTime.UtcNow.AddSeconds(2);
+        var generation = ++_keepGeneration;
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         var logged = false;
         timer.Tick += (_, _) =>
         {
-            if (_open || DateTime.UtcNow > until || !Native.IsWindow(game)) { timer.Stop(); return; }
+            if (_open || generation != _keepGeneration || DateTime.UtcNow > until.AddSeconds(13) || !Native.IsWindow(game)) { timer.Stop(); return; }
             // Closed again so quickly that the game only minimizes now: brought back once more, then it is left alone.
             if (restore && !restored && until - DateTime.UtcNow > TimeSpan.FromSeconds(1.2) && RestoreGame(game))
             {
@@ -500,10 +518,12 @@ public sealed class PanelWindow : Window
             Native.GetWindowThreadProcessId(front, out var frontPid);
             var ours = front == IntPtr.Zero || frontPid == (uint)Environment.ProcessId || HelperInFront() is not null;
             if (!ours) { timer.Stop(); return; }
+            if (DateTime.UtcNow > until && front != IntPtr.Zero && HelperInFront()?.StartsWith("HWiNFO", StringComparison.OrdinalIgnoreCase) != true) return;
             // Minimized by one of ours taking the focus just now: only the focus would leave it down there.
             if (Native.IsIconic(game)) { if (!restore) { timer.Stop(); return; } RestoreGame(game); }
+            var had = ForegroundName();
             Native.SetForegroundWindow(game);
-            if (!logged) { logged = true; Log.Info($"[panel] focus given back to the game (it was at {ForegroundName()})"); }
+            if (!logged) { logged = true; Log.Info($"[panel] focus given back to the game (it was at {had})"); }
         };
         timer.Start();
     }

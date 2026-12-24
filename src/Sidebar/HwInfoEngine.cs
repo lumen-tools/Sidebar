@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace Sidebar;
@@ -86,13 +87,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             catch (Exception ex) { Log.Error("[hwinfo] desktop HWiNFO's sensor settings could not be put aside", ex); Restore(); }
             // HWiNFO asks for administrator rights in its manifest: started through the shell, which grants them
             // without a prompt because Sidebar already runs with them (a direct start fails with "elevation required").
-            _process = Process.Start(new ProcessStartInfo(exe)
-            {
-                WorkingDirectory = _copyDir,
-                UseShellExecute = true,
-                Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Minimized,
-            });
+            _process = StartWithoutFocus(exe, _copyDir);
             if (_process is null) { Restore(); return; }
             ChildProcesses.Add(_process, "HWiNFO");
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
@@ -114,6 +109,43 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             Restore();
         }
     }
+
+    /// <summary>
+    /// Minimized and without the focus, which stays with the game. (.NET's own "minimized" makes the program the active
+    /// one, and Lossless Scaling then waits for the game to come back.)
+    /// </summary>
+    private static Process? StartWithoutFocus(string exe, string folder)
+    {
+        var info = new SHELLEXECUTEINFO
+        {
+            cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(),
+            fMask = 0x40 /* SEE_MASK_NOCLOSEPROCESS */ | 0x100 /* SEE_MASK_NOASYNC */ | 0x400 /* SEE_MASK_FLAG_NO_UI */,
+            lpVerb = "runas", lpFile = exe, lpDirectory = folder,
+            nShow = 7 /* SW_SHOWMINNOACTIVE */,
+        };
+        if (!ShellExecuteExW(ref info)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        if (info.hProcess == IntPtr.Zero) return null;
+        try { return Process.GetProcessById((int)GetProcessId(info.hProcess)); }
+        finally { Native.CloseHandle(info.hProcess); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHELLEXECUTEINFO
+    {
+        public int cbSize;
+        public uint fMask;
+        public IntPtr hwnd;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? lpVerb, lpFile, lpParameters, lpDirectory;
+        public int nShow;
+        public IntPtr hInstApp, lpIDList;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? lpClass;
+        public IntPtr hkeyClass;
+        public uint dwHotKey;
+        public IntPtr hIcon, hProcess;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool ShellExecuteExW(ref SHELLEXECUTEINFO info);
+    [DllImport("kernel32.dll")] private static extern uint GetProcessId(IntPtr process);
 
     /// <summary>The installed HWiNFO's folder (installer or a folder in Program Files), or null.</summary>
     public static string? InstalledDir()
