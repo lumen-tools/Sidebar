@@ -16,6 +16,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
     private const int IdmLevel0 = 1000;
     private const int IdmScaleScreen = 1060, IdmScaleLinux = 1061; // LT MangoHud's overlay size
     private const int IdmModeGames = 1050, IdmModeAlways = 1051;
+    private const int IdmFeedOff = 1120, IdmFeedOn = 1121; // embedded only: frame times for the RTSS overlay
     private const int IdmOnePct = 1104, IdmSmoothLs = 1105, IdmResetPct = 1106; // toggles and the 1% low reset
     private const string RegKey = @"Software\lumen-tools\Sidebar\Overlay"; // the embedded engine's own settings
 
@@ -29,19 +30,25 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
     public bool Active => _process is { HasExited: false };
     public string[] DesktopNames { get; } = [DesktopCloser.MangoHud];
 
+    /// <summary>The RTSS overlay shows the frames LT MangoHud counts (generated ones too): it runs unseen for that.</summary>
+    public static bool FeedsRtss(PanelSettings settings) =>
+        settings.OverlayOn && settings.OverlayEngine == "rtss" && settings.OverlayGeneratedFrames;
+
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         // With the RTSS overlays chosen, LT MangoHud stays hidden (RtssEngine shows the overlay instead).
         var level = !settings.OverlayOn || settings.Overlay == "off" || settings.OverlayEngine == "rtss" ? 0 : int.Parse(settings.Overlay);
-        var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}";
+        var feed = FeedsRtss(settings);
+        var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}{(feed ? "|frames for RTSS" : "")}";
         if (all == _applied && IsRunning()) return;
 
-        if (level > 0 && !EnsureStarted()) return;
-        if (level == 0 && !IsRunning()) { _applied = all; return; } // nothing to hide
+        var needed = level > 0 || feed;
+        if (needed && !EnsureStarted()) return;
+        if (!needed && !IsRunning()) { _applied = all; return; } // nothing to hide
         var wnd = FindEngineWindow();
         if (wnd == IntPtr.Zero)
         {
-            if (level > 0) Log.Error("overlay engine window not found");
+            if (needed) Log.Error("overlay engine window not found");
             return;
         }
         // Overlay size: like Linux (MangoHud's 24 px on every screen) or the same share of every screen.
@@ -51,6 +58,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         if (ReadFlag("OnePercentLow", false) != settings.OverlayOnePct) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmOnePct), IntPtr.Zero);
         if (ReadFlag("SmoothLosslessScaling", true) != settings.OverlaySmoothLs) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmSmoothLs), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(IdmLevel0 + level), IntPtr.Zero);
+        PostMessage(wnd, WM_COMMAND, new IntPtr(feed ? IdmFeedOn : IdmFeedOff), IntPtr.Zero);
         _level = level;
         _applied = all;
         Log.Info($"[overlay] {all}");

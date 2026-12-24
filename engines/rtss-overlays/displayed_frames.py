@@ -1,8 +1,8 @@
 """Makes the "Shown frames" variant of the MangoHud RTSS overlays.
 
 RTSS counts the frames a game hands over. Frame generation (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF) adds its
-frames after that. RTSS's Overlay editor has a second way to measure: its PresentMon data provider reads from Windows
-when frames are shown on screen. The variant takes FPS, frame times and 1% low from there (as RTSS's own sample
+frames after that. RTSS's Overlay editor has a second source, PresentMon: when frames were shown on screen. In Sidebar
+its LT MangoHud delivers these (frame_feed in engines/overlay/ltmh-embedded.patch). The variant takes FPS, frame times and 1% low from there (as RTSS's own sample
 presentmon_framegen.ovl), and RTSS's own values until PresentMon delivers.
 
 Usage: displayed_frames.py <folder with the overlays>
@@ -45,8 +45,8 @@ def convert(text):
     for s in sections:
         head = s[0]
         if head == "[Settings]":
-            # The graph moves 30 times a second. PresentMon delivers in batches: shown a second late, it moves evenly.
-            s[1:1] = ["EnvVars=PM_RefreshPeriod=33;PM_DisplayDelay=1000"]
+            # The graph moves 30 times a second, a little late so that it moves evenly.
+            s[1:1] = ["EnvVars=PM_RefreshPeriod=33;PM_DisplayDelay=100"]
         elif head == "[General]":
             s = [re.sub(r"^Sources=(\d+)$", lambda m: f"Sources={int(m[1]) + len(SOURCES)}", x) for x in s]
         elif m := re.match(r"\[Source(\d+)\]$", head):

@@ -37,13 +37,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // not when the first game appears.
         // Known before RTSS starts, so it starts with the right overlay layout - also while LT MangoHud is the overlay,
         // so switching to the RTSS overlays later is live.
-        // The variant that measures on screen only while it is shown: its measuring runs as long as it is loaded.
-        var shownFrames = settings.OverlayGeneratedFrames && settings.OverlayOn && settings.OverlayEngine == "rtss";
-        if (shownFrames && Directory.Exists(_copyDir) && !File.Exists(FrameProvider) && IsOurRtssRunning())
-        {
-            Log.Once("frame-provider", "[overlay] this RTSS has no PresentMon data provider: generated frames cannot be counted");
-            shownFrames = false;
-        }
+        // Generated frames count too: the overlay takes its numbers from LT MangoHud's counting (OverlayEngine starts it).
+        var shownFrames = OverlayEngine.FeedsRtss(settings);
         _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game), shownFrames);
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
@@ -53,9 +48,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
-        if (!shownFrames) EndFrameProvider(wait: false);
         Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout);
-        AimFrameProvider(shownFrames && game is not null);
+        if (shownFrames && game is not null) WatchFrames();
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -291,110 +285,73 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
     // ---------- generated frames ----------
     // RTSS counts the frames a game hands over; generated ones come later. (Its hooks are in Lossless Scaling too, but
-    // count nothing there.) RTSS comes with a second way: its Overlay editor starts PresentMonDataProvider.exe, which
-    // reads from Windows (PresentMon) when frames were shown, as LT MangoHud does. The overlays with "(Shown frames)" in
-    // their name take FPS and frame times from there. NVIDIA Smooth Motion and AMD AFMF generate frames in the game's own
-    // process; Lossless Scaling shows its picture itself, so it is measured instead of the game while it scales.
+    // count nothing there.) Its Overlay editor can also take frame times from a shared memory, meant for RTSS's own
+    // PresentMon program. That one follows a single process and needs seconds to change to another, so Sidebar's
+    // LT MangoHud fills the memory instead (frame_feed in engines/overlay/ltmh-embedded.patch): the frames Windows
+    // reports as shown, Lossless Scaling's while it scales, else the game's. The overlays with "(Shown frames)" in their
+    // name show them. Here it is only looked at, for the log.
 
-    private volatile bool _aim;
-    private Thread? _aimThread;
+    private Thread? _framesThread;
+    private volatile bool _watchFrames;
 
-    private void AimFrameProvider(bool on)
+    private void WatchFrames()
     {
-        _aim = on;
-        if (!on || _aimThread is not null) return;
-        _aimThread = new Thread(Aim) { IsBackground = true, Name = "Sidebar.RtssFrames" };
-        _aimThread.Start();
-    }
-
-    private void Aim()
-    {
-        var (provider, measured) = (IntPtr.Zero, 0u); // the provider's window and the process it was last pointed at (0: the game)
-        while (!_disposed)
+        _watchFrames = true;
+        if (_framesThread is not null) return;
+        _framesThread = new Thread(() =>
         {
-            Thread.Sleep(_aim ? 400 : 1000);
-            if (!_aim) continue;
-            try
+            uint logged = 0, seen = 0;
+            var since = DateTime.UtcNow;
+            while (!_disposed)
             {
-                var window = FrameProviderWindow();
-                if (window == IntPtr.Zero) continue;
-                if (window != provider) (provider, measured) = (window, 0u); // a new one starts with the game
-                var picture = LsController.PictureWindow();
-                var pid = picture == IntPtr.Zero ? 0u : Native.PidOf(picture);
-                if (pid == measured) continue;
-                // Started once more with a process id, it passes the id on to the one that runs, and ends.
-                using var teller = Process.Start(new ProcessStartInfo(FrameProvider, pid.ToString()) { UseShellExecute = false, CreateNoWindow = true });
-                measured = pid;
-                Log.Info($"[overlay] frames on screen are counted for {(pid == 0 ? "the game" : $"Lossless Scaling (pid {pid})")}");
-                Log.Clear("frame-provider-aim");
-            }
-            catch (Exception ex) { Log.Once("frame-provider-aim", "[overlay] the PresentMon data provider could not be told what to measure: " + ex.Message); }
-        }
-    }
-
-    /// <summary>The window of the data provider from Sidebar's copy of RTSS, or zero.</summary>
-    private IntPtr FrameProviderWindow()
-    {
-        var window = FindWindowExW(IntPtr.Zero, IntPtr.Zero, null, "PresentMonDataProviderConnectWnd");
-        return window != IntPtr.Zero && Native.GetProcessPath(Native.PidOf(window))?.StartsWith(_copyDir, StringComparison.OrdinalIgnoreCase) == true ? window : IntPtr.Zero;
-    }
-
-    private string FrameProvider => Path.Combine(_copyDir, "Plugins", "Client", "PresentMonDataProvider", "PresentMonDataProvider.exe");
-    private int _endingProvider;
-
-    /// <summary>
-    /// Ends the measuring when no overlay needs it. It is asked to quit, never killed: killed, its trace session would
-    /// stay in Windows without a reader and disturb other frame counters (see HwInfoTrace).
-    /// </summary>
-    private void EndFrameProvider(bool wait)
-    {
-        if (!File.Exists(FrameProvider) || Interlocked.Exchange(ref _endingProvider, 1) == 1) return;
-        void End()
-        {
-            try
-            {
-                // The Overlay editor starts it again if the old layout is updated once more.
-                for (var i = 0; i < 40; i++)
+                Thread.Sleep(1000);
+                if (!_watchFrames || _loadedLayout?.Contains("(Shown frames)") != true) { logged = seen = 0; continue; }
+                try
                 {
-                    if (!wait && _loadedLayout?.Contains("(Shown frames)") == true) return; // switched on again
-                    var window = FrameProviderWindow();
-                    if (window == IntPtr.Zero) { if (i == 0) return; break; }
-                    PostMessageW(window, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
-                    Thread.Sleep(250);
+                    var (pid, fps) = ShownFrames();
+                    if (pid != seen) { seen = pid; since = DateTime.UtcNow; }
+                    if (pid == 0 || pid == logged || DateTime.UtcNow - since < TimeSpan.FromSeconds(3)) continue;
+                    logged = pid;
+                    var name = "?";
+                    try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; } catch { }
+                    Log.Info($"[overlay] RTSS overlay shows the frames of {name} (pid {pid}): {fps} fps on screen");
                 }
-                for (var i = 0; i < 24 && Process.GetProcessesByName("PresentMonDataProvider").Length > 0; i++) Thread.Sleep(250);
-                HwInfoTrace.EndOrphan("PresentMonDataProvider", "PresentMon");
-                Log.Info("[overlay] measuring of the frames on screen ended");
+                catch (FileNotFoundException) { Log.Once("shown-frames", "[overlay] LT MangoHud's frame counting for the RTSS overlay is not there"); }
+                catch (Exception ex) { Log.Once("shown-frames", "[overlay] frames on screen could not be read: " + ex.Message); }
             }
-            catch (Exception ex) { Log.Error("[overlay] PresentMon data provider could not be ended", ex); }
-            finally { Volatile.Write(ref _endingProvider, 0); }
-        }
-        if (wait) End(); else ThreadPool.QueueUserWorkItem(_ => End());
+        }) { IsBackground = true, Name = "Sidebar.RtssFrames" };
+        _framesThread.Start();
     }
 
-    /// <summary>Its settings: PresentMon as a program (no service needed). Sidebar's copy takes no .cfg file along.</summary>
-    private void WriteFrameProviderSettings()
+    /// <summary>The process counted now and its frames per second (0, 0: none).</summary>
+    private static (uint Pid, int Fps) ShownFrames()
+    {
+        using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("PMDPSharedMemory", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+        using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+        long entry = view.ReadUInt32(8), offset = view.ReadUInt32(12), size = view.ReadUInt32(16), count = view.ReadUInt32(20), pos = view.ReadUInt32(24);
+        if (view.ReadUInt32(0) != 0x504D4450 || size == 0 || count == 0) return (0, 0);
+        double ms = 0;
+        var frames = 0;
+        uint pid = 0;
+        for (long i = 1; i <= Math.Min(count, size) && ms < 1000; i++, frames++)
+        {
+            var at = offset + (pos - i + size) % size * entry;
+            if (i == 1) pid = view.ReadUInt32(at + 260);
+            ms += view.ReadDouble(at + 336); // msBetweenDisplayChange
+        }
+        return (pid, ms > 0 ? (int)Math.Round(frames * 1000 / ms) : 0);
+    }
+
+    /// <summary>RTSS's own PresentMon program must not be in Sidebar's copy: the Overlay editor would start it, and end LT MangoHud's window with it.</summary>
+    private void RemoveFrameProvider()
     {
         try
         {
-            var dir = Path.GetDirectoryName(FrameProvider)!;
-            if (!File.Exists(FrameProvider)) return;
-            // The newest PresentMon RTSS comes with; the "-DLSS4" one tells generated frames apart.
-            var console = Directory.GetFiles(dir, "PresentMon-*.exe").Select(f => Path.GetFileName(f)!)
-                .OrderByDescending(n => Version.TryParse(n.Split('-')[1], out var v) ? v : new Version(0, 0))
-                .ThenByDescending(n => n.Contains("DLSS4", StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-            if (console is null) { Log.Info("[overlay] RTSS's PresentMon is missing: generated frames cannot be counted"); return; }
-            var cfg = Path.ChangeExtension(FrameProvider, ".cfg");
-            Ini.Write(cfg, "Settings", "ConsoleMode", "2");
-            Ini.Write(cfg, "Settings", "ConsolePath", console);
-            Ini.Write(cfg, "Settings", "ConsoleCmd", "");
-            Ini.Write(cfg, "Settings", "SleepPeriod", "100");
-            Ini.Write(cfg, "Settings", "BurstDelay", "2500");
+            var dir = Path.Combine(_copyDir, "Plugins", "Client", "PresentMonDataProvider");
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
-        catch (Exception ex) { Log.Error("[overlay] PresentMon data provider's settings could not be written", ex); }
+        catch (Exception ex) { Log.Error("[overlay] RTSS's PresentMon data provider could not be removed", ex); }
     }
-
-    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
     private const string LayoutPlugin = "SidebarLayout.dll";
 
@@ -490,6 +447,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         {
             var profiles = Path.Combine(_copyDir, "Profiles");
             Directory.CreateDirectory(profiles);
+            RemoveFrameProvider();
             var config = Path.Combine(profiles, "Config");
             var global = Path.Combine(profiles, "Global");
 
@@ -513,7 +471,6 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 var editor = Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg");
                 Directory.CreateDirectory(Path.GetDirectoryName(editor)!);
                 WriteEditorSettings();
-                WriteFrameProviderSettings();
                 Ini.Write(editor, "Settings", "Layout", _wantLayout);
                 _loadedLayout = _wantLayout;
             }
@@ -666,7 +623,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // "separate-2": copies made before Sidebar 1.0.9 had no Overlay editor plugin; they are completed (profiles stay).
         // "separate-3": the Overlay editor's driver (RTCoreMini) comes along too: without it the overlay has no CPU power.
         // "separate-4": no settings file (.cfg) of the desktop RTSS at all; copies before took them along once.
-        // "separate-5": with the PresentMon data provider (frames shown on screen).
+        // "separate-5": as 4 (test versions of 2.2.8 took RTSS's PresentMon program along; it is removed again).
         var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-5";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
@@ -747,8 +704,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     /// </summary>
     private static bool IsOverlayEditor(string rel) =>
         rel.StartsWith(Path.Combine("Plugins", "Client", "OverlayEditor"), StringComparison.OrdinalIgnoreCase) ||
-        rel.StartsWith(Path.Combine("Plugins", "Client", "RTCore"), StringComparison.OrdinalIgnoreCase) ||
-        rel.StartsWith(Path.Combine("Plugins", "Client", "PresentMonDataProvider"), StringComparison.OrdinalIgnoreCase); // frames shown on screen
+        rel.StartsWith(Path.Combine("Plugins", "Client", "RTCore"), StringComparison.OrdinalIgnoreCase);
 
     // ---------- the process ----------
 
@@ -828,7 +784,6 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         catch { }
         _process = null;
-        EndFrameProvider(wait: true);
         // RTSS's helpers from Sidebar's copy end with it. RTSSHooksLoader keeps loading the copy's hooks into every
         // program that starts; left running, the desktop RTSS could no longer get into any game (no overlay at all,
         // even after Sidebar was uninstalled).

@@ -255,7 +255,9 @@ internal sealed class LsController : IDisposable
         if (!Native.InFront(gamePid))
         {
             if (!_waiting) Log.Info("[lossless] waits until the game is in front");
+            if (!_waiting) _waitsSince = DateTime.UtcNow;
             _waiting = true; _frontSince = null;
+            HelpGameToFront(window, gamePid);
             return;
         }
         if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(700)) { _waiting = true; return; }
@@ -545,6 +547,38 @@ internal sealed class LsController : IDisposable
     }
 
     private bool PanelIsOpen { get { lock (_gate) return _panelOpen; } }
+
+    private DateTime _waitsSince;
+    private IntPtr _frontLogged;
+    private uint _helpedFor;
+    private int _helped;
+
+    /// <summary>
+    /// The game is on screen but something unseen has the focus, for example a launcher's helper at the start of the game
+    /// (Red Dead Redemption 2): Lossless Scaling would wait until the user clicks. The game gets the focus then. Not if a
+    /// real window is in front: the user is somewhere else.
+    /// </summary>
+    private void HelpGameToFront(IntPtr game, uint gamePid)
+    {
+        if (DateTime.UtcNow - _waitsSince < TimeSpan.FromSeconds(1.5)) return;
+        var front = GetForegroundWindow();
+        var visible = front != IntPtr.Zero && IsWindowVisible(front) && !Native.IsIconic(front);
+        var (width, height) = (0, 0);
+        if (visible && Native.GetWindowRect(front, out var r)) (width, height) = (r.Right - r.Left, r.Bottom - r.Top);
+        if (front != _frontLogged)
+        {
+            _frontLogged = front;
+            var name = Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "") is { Length: > 0 } n ? n : "no program";
+            Log.Info($"[lossless] still waits: in front is {name} ({(front == IntPtr.Zero ? "no window" : Native.ClassOf(front))}, {(visible ? $"{width}x{height}" : "not visible")}){(Native.IsIconic(game) ? ", the game is minimized" : "")}");
+        }
+        if (Native.PidOf(front) == gamePid || Native.IsIconic(game) || !IsWindowVisible(game) || (visible && width >= 320 && height >= 200)) return;
+        if (_helpedFor != gamePid) { _helpedFor = gamePid; _helped = 0; }
+        if (_helped >= 3) return; // never a fight over the focus
+        _helped++;
+        _waitsSince = DateTime.UtcNow;
+        Log.Info("[lossless] nothing to be seen has the focus: the game gets it");
+        SetForegroundWindow(game);
+    }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game
