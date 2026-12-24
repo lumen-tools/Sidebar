@@ -496,13 +496,15 @@ internal sealed class LsController : IDisposable
     public static int AutoScaleWait { get; set; } = 8;
 
     /// <summary>Lossless Scaling's picture window is on screen (on top of everything, not to be activated or clicked).</summary>
-    private static bool PictureShown()
+    private static bool PictureShown() => PictureWindow() != IntPtr.Zero;
+
+    internal static IntPtr PictureWindow()
     {
         foreach (var p in Process.GetProcessesByName(ProcessName))
             using (p)
                 foreach (var hwnd in WindowsOf((uint)p.Id))
-                    if (IsWindowVisible(hwnd) && !IsUiWindow(hwnd)) return true;
-        return false;
+                    if (IsWindowVisible(hwnd) && !IsUiWindow(hwnd)) return hwnd;
+        return IntPtr.Zero;
     }
 
     private static bool ReadHotkey(out ushort key, out List<ushort> modifiers)

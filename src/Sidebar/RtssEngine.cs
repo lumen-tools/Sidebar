@@ -46,7 +46,12 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
-        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout);
+        lock (_meterGate)
+        {
+            _meterGame = _wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null;
+            ShowMeter();
+        }
+        FollowLossless(settings.OverlayLsFrames && _wantOsd && game is not null);
         if (game is null) return; // the limit is per game executable
 
         // The limit lives in RTSS's global profile, which every hooked game reads live: a game picks its profile when
@@ -164,7 +169,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             }
         }
         if (!EnsureRunning()) return;
-        SetOsd(_wantOsd);
+        SetOsd(OsdInGame);
         if (_wantOsd && game is not null && game.Window != _checkedWindow)
         {
             _checkedWindow = game.Window;
@@ -201,7 +206,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // The OSD must really be on in RTSS's global profile; if RTSS put it back to off, it is switched on again.
             int? osd = null;
             try { osd = _hooks?.GetGlobal("EnableOSD"); } catch { }
-            if (_wantOsd && osd == 0)
+            if (OsdInGame && osd == 0)
             {
                 _osdOn = null;
                 SetOsd(true);
@@ -280,6 +285,129 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         return false;
     }
 
+    // ---------- generated frames (Lossless Scaling) ----------
+    // RTSS counts a program's own frames: in the game that is what the game draws, without the frames Lossless Scaling
+    // adds. Those are drawn by Lossless Scaling itself. With "Show generated frames" the overlay moves there while it
+    // scales: on in Lossless Scaling (its own RTSS profile), off in the game (the global profile, which games follow
+    // live), as its overlay would be in the picture a second time.
+
+    private const string LosslessExe = "LosslessScaling.exe";
+    private volatile bool _inLossless;    // the overlay is in Lossless Scaling's picture now
+    private bool? _losslessProfile;       // Lossless Scaling's profile as last written (overlay on or off there)
+    private volatile bool _followLossless;
+    private Thread? _losslessThread;
+    private readonly object _meterGate = new();
+    private GameInfo? _meterGame;         // where Live Meter belongs (null: off)
+    private IntPtr _losslessWindow;
+    private bool OsdInGame => _wantOsd && !_inLossless;
+
+    private void ShowMeter()
+    {
+        var where = _meterGame;
+        if (where is not null && _inLossless && _losslessWindow != IntPtr.Zero)
+            where = new GameInfo(LosslessExe, "Lossless Scaling", LosslessExe, _losslessWindow);
+        Meter?.Show(where, _loadedLayout ?? _wantLayout);
+    }
+
+    private void FollowLossless(bool on)
+    {
+        // Lossless Scaling takes its profile when it starts, so it is written before.
+        if (IsOurRtssRunning() && _losslessProfile != on && (on || _losslessProfile is not null)) WriteLosslessProfile(on);
+        _followLossless = on;
+        if (on && _losslessThread is null)
+        {
+            _losslessThread = new Thread(WatchLossless) { IsBackground = true, Name = "Sidebar.RtssLossless" };
+            _losslessThread.Start();
+        }
+    }
+
+    private void WriteLosslessProfile(bool on)
+    {
+        _losslessProfile = on;
+        try
+        {
+            _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            // Never the game's limit there: it would hold the generated frames too.
+            _hooks.SetApp(LosslessExe, "FramerateLimit", 0);
+            _hooks.SetApp(LosslessExe, "EnableOSD", on ? 1 : 0);
+            // Low detection may pass over a program with a window like Lossless Scaling's.
+            if (on) try { _hooks.SetApp(LosslessExe, "AppDetectionLevel", 3); } catch (InvalidOperationException) { }
+            var file = Path.Combine(_copyDir, "Profiles", LosslessExe + ".cfg");
+            if (on && File.Exists(file)) { Ini.Write(file, "Hooking", "EnableHooking", "1"); _hooks.Update(); }
+            Log.Info($"[overlay] RTSS profile for Lossless Scaling: overlay {(on ? "on" : "off")}, no limit, detection level {_hooks.GetApp(LosslessExe, "AppDetectionLevel")?.ToString() ?? "?"}");
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS profile for Lossless Scaling could not be written", ex); }
+    }
+
+    private void WatchLossless()
+    {
+        var reported = IntPtr.Zero; // the picture window RTSS was not in
+        DateTime? since = null;
+        while (!_disposed)
+        {
+            Thread.Sleep(_followLossless || _inLossless ? 400 : 1000);
+            try
+            {
+                var window = _followLossless && IsOurRtssRunning() ? LsController.PictureWindow() : IntPtr.Zero;
+                if (window == IntPtr.Zero)
+                {
+                    since = null;
+                    if (_inLossless) MoveOverlay(IntPtr.Zero);
+                    continue;
+                }
+                since ??= DateTime.UtcNow;
+                if (_inLossless && window == _losslessWindow) continue;
+                var pid = Native.PidOf(window);
+                // In RTSS's list is not enough (its hidden settings window could be meant): it has to count frames now.
+                var frames = CountedFrames(pid);
+                var (hooked, text) = HookReport(pid, LosslessExe);
+                text += $", {frames} fps";
+                if (hooked && frames >= 10)
+                {
+                    Log.Info($"[overlay] Lossless Scaling: {text}");
+                    MoveOverlay(window);
+                }
+                else if (reported != window && DateTime.UtcNow - since > TimeSpan.FromSeconds(6))
+                {
+                    reported = window;
+                    Log.Info($"[overlay] RTSS counts no frames in Lossless Scaling, the overlay stays in the game: {text}");
+                }
+            }
+            catch (Exception ex) { Log.Once("rtss-lossless", "[overlay] Lossless Scaling could not be followed: " + ex.Message); }
+        }
+    }
+
+    /// <summary>The frames per second RTSS counts in a process at this moment (0: none, or RTSS is not in it).</summary>
+    private static int CountedFrames(uint pid)
+    {
+        try
+        {
+            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+            if (view.ReadUInt32(0) != 0x52545353) return 0;
+            long size = view.ReadUInt32(8), offset = view.ReadUInt32(12), count = view.ReadUInt32(16);
+            for (long i = 0; i < count; i++)
+            {
+                var at = offset + i * size;
+                if (view.ReadUInt32(at) != pid) continue;
+                // After pid, name (260) and flags: the start and end of the last period (GetTickCount), its frames.
+                uint start = view.ReadUInt32(at + 268), end = view.ReadUInt32(at + 272), frames = view.ReadUInt32(at + 276);
+                if (end == start || unchecked((uint)Environment.TickCount - end) > 3000) return 0;
+                return (int)Math.Min(9999, frames * 1000L / unchecked(end - start));
+            }
+        }
+        catch (FileNotFoundException) { }
+        return 0;
+    }
+
+    private void MoveOverlay(IntPtr window)
+    {
+        _losslessWindow = window;
+        _inLossless = window != IntPtr.Zero;
+        SetOsd(OsdInGame);
+        lock (_meterGate) ShowMeter();
+    }
+
     private const string LayoutPlugin = "SidebarLayout.dll";
 
     /// <summary>
@@ -349,7 +477,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
             _hooks.SetGlobal("EnableOSD", on ? 1 : 0);
             _osdOn = on;
-            Log.Info($"[overlay] RTSS overlay {(on ? "on: " + Path.GetFileName(_loadedLayout) : "off")}");
+            Log.Info($"[overlay] RTSS overlay {(on ? "on: " + Path.GetFileName(_loadedLayout) : _inLossless ? "off in the game, on in Lossless Scaling" : "off")}");
         }
         catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be switched", ex); }
     }
@@ -661,6 +789,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                                   // profiles for Sidebar's own processes that 1.2.24 and 1.2.25 wrote: RTSS ended with them)
             _globalLimit = null;
             _osdOn = null;
+            _inLossless = false;
+            _losslessProfile = null;
             PrepareOverlayConfig();
             // The OSD switch goes into the global profile before RTSS starts: RTSS keeps the profile it read at its
             // start and writes it back later, so a switch made while it was still starting got lost (overlay
@@ -785,10 +915,10 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 if (!ReferenceEquals(_process, started) || started.HasExited) return;
                 FreeOwnWindows();
                 var osd = _hooks?.GetGlobal("EnableOSD");
-                if (osd is null || osd == (_wantOsd ? 1 : 0)) continue;
+                if (osd is null || osd == (OsdInGame ? 1 : 0)) continue;
                 _osdOn = null;
-                SetOsd(_wantOsd);
-                Log.Info($"[overlay] RTSS had the OSD {(osd == 1 ? "on" : "off")} after its start; set {(_wantOsd ? "on" : "off")} again");
+                SetOsd(OsdInGame);
+                Log.Info($"[overlay] RTSS had the OSD {(osd == 1 ? "on" : "off")} after its start; set {(OsdInGame ? "on" : "off")} again");
             }
             catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be checked after the start", ex); }
         }
@@ -903,8 +1033,11 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         catch (Exception ex) { Log.Error("RTSS global profile could not be set", ex); }
     }
 
+    private volatile bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         Meter?.Dispose();
         StopCopy();
     }
@@ -931,6 +1064,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         private readonly ProfileFn _load, _save;
         private readonly PropertyFn _set, _get;
         private readonly UpdateFn _update;
+        private readonly object _one = new(); // the DLL works on one loaded profile
 
         public Hooks(string dllPath)
         {
@@ -949,26 +1083,35 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         /// <summary>A value of an application profile (the global one's if the application has none).</summary>
         public int? GetApp(string exe, string property)
         {
-            _load(exe);
-            var value = 0;
-            return _get(property, ref value, sizeof(int)) ? value : null;
+            lock (_one)
+            {
+                _load(exe);
+                var value = 0;
+                return _get(property, ref value, sizeof(int)) ? value : null;
+            }
         }
 
         /// <summary>A value of the global profile, or null if RTSS does not know the property.</summary>
         public int? GetGlobal(string property)
         {
-            _load("");
-            var value = 0;
-            return _get(property, ref value, sizeof(int)) ? value : null;
+            lock (_one)
+            {
+                _load("");
+                var value = 0;
+                return _get(property, ref value, sizeof(int)) ? value : null;
+            }
         }
 
         private void Set(string profile, string property, int value)
         {
             // Loading a missing app profile loads the global one; saving it under the app's name creates the app profile.
-            _load(profile);
-            if (!_set(property, ref value, sizeof(int))) throw new InvalidOperationException($"RTSS refused {property}");
-            _save(profile);
-            _update();
+            lock (_one)
+            {
+                _load(profile);
+                if (!_set(property, ref value, sizeof(int))) throw new InvalidOperationException($"RTSS refused {property}");
+                _save(profile);
+                _update();
+            }
         }
 
         /// <summary>RTSS reads the profile files again (after Sidebar changed one directly).</summary>
