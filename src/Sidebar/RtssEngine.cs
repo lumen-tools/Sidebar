@@ -763,7 +763,6 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             catch (Exception ex) { Log.Error("[overlay] RTSS global profile could not be prepared", ex); }
             KeepOutOfOwnProcesses();
-            CorrectGames();
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
@@ -937,27 +936,6 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             return section.Equals("[OSD]", StringComparison.OrdinalIgnoreCase) && t.StartsWith("EnableOSD=", StringComparison.OrdinalIgnoreCase);
         });
         File.WriteAllLines(file, lines);
-    }
-
-    /// <summary>
-    /// Direct3D 11 games that RTSS takes for Direct3D 10 ones: it finds a Direct3D 10 device behind their picture and
-    /// draws the overlay there, where it is never seen. Without its Direct3D 10 part it draws with Direct3D 11. RTSS
-    /// has the same correction in its templates for other games (Batman: Arkham Knight, Just Cause 3).
-    /// </summary>
-    private static readonly string[] NotDirect3D10 = ["Easy Red 2.exe"];
-
-    private void CorrectGames()
-    {
-        foreach (var exe in NotDirect3D10)
-            foreach (var folder in new[] { "ProfileTemplates", "Profiles" })
-                try
-                {
-                    var file = Path.Combine(_copyDir, folder, exe + ".cfg");
-                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                    if (!File.Exists(file)) File.WriteAllText(file, "");
-                    Ini.Write(file, "RendererDirect3D10", "Enable", "0");
-                }
-                catch (Exception ex) { Log.Error($"[overlay] RTSS profile for {exe} could not be written", ex); }
     }
 
     private void KeepOutOfOwnProcesses()
