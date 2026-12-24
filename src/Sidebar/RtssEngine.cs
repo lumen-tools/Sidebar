@@ -36,7 +36,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
         // not when the first game appears.
         // Known before RTSS starts, so it starts with the right overlay layout - also while LT MangoHud is the overlay,
-        // so switching to the RTSS overlays later is live (the Overlay editor loads a layout only when RTSS starts).
+        // so switching to the RTSS overlays later is live.
         _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game));
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
@@ -131,8 +131,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
     /// <summary>
     /// Overlay engine "RTSS": Sidebar's RTSS draws one of the MangoHud RTSS overlays through its Overlay editor plugin.
-    /// The OSD is switched live in the global profile. The plugin reads its layout only when RTSS starts (it has no
-    /// way to load another one while running), so a different level, size or 1% low restarts Sidebar's RTSS.
+    /// The OSD is switched live in the global profile. Another level, size or 1% low is loaded live,
+    /// see LoadLayoutLive; only if that does not work, Sidebar's RTSS restarts with the new layout.
     /// </summary>
     private void ApplyOverlay(GameInfo? game, PanelSettings settings)
     {
@@ -140,11 +140,15 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (want && _wantLayout is null) Log.Error("[overlay] RTSS overlay file missing in engines\\rtss-overlays");
         if (!IsOurRtssRunning() && !_wantOsd) return;
 
-        // Another layout needs a restart of Sidebar's RTSS (the Overlay editor loads a layout only when RTSS starts).
+        // Without the live way another layout needs a restart of Sidebar's RTSS (it reads the layout when it starts).
         // Under a running game that leaves the overlay in the wrong place (a bar in the middle of the picture), so it
         // waits until the game has ended - or happens at once for a game that has only just started. Meanwhile the game
         // keeps the overlay it has and the panel says to restart the game.
-        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
+        if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning() && LoadLayoutLive(_wantLayout))
+        {
+            if (Status == RestartNote) { Status = ""; StatusChanged?.Invoke(); }
+        }
+        else if (_wantLayout is not null && _wantLayout != _loadedLayout && IsOurRtssRunning())
         {
             if (game is null || JustStarted(game))
             {
@@ -276,6 +280,53 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         return false;
     }
 
+    private const string LayoutPlugin = "SidebarLayout.dll";
+
+    /// <summary>
+    /// Another layout in the running RTSS, also under a running game: Sidebar's small RTSS plugin (engines/rtss-layout)
+    /// passes the file on to RTSS's Overlay editor, which has a "Load" message for it. False if the plugin does not
+    /// answer (an RTSS that was started without it, or an Overlay editor without that message).
+    /// </summary>
+    private bool LoadLayoutLive(string layout)
+    {
+        try
+        {
+            var window = IntPtr.Zero;
+            while ((window = FindWindowExW(new IntPtr(-3) /* HWND_MESSAGE */, window, "SidebarLayoutWnd", null)) != IntPtr.Zero)
+                if (_process is { HasExited: false } && Native.PidOf(window) == (uint)_process.Id) break;
+            if (window == IntPtr.Zero) { LogLive("its plugin is not there"); return false; }
+
+            var text = Marshal.StringToHGlobalUni(layout);
+            try
+            {
+                var data = new COPYDATASTRUCT { dwData = new IntPtr(0x53424C31), cbData = layout.Length * 2, lpData = text };
+                if (SendMessageTimeoutW(window, 0x004A /* WM_COPYDATA */, IntPtr.Zero, ref data, 0x0002 /* SMTO_ABORTIFHUNG */, 1500, out var answer) == IntPtr.Zero)
+                { LogLive("RTSS does not answer"); return false; }
+                if (answer != new IntPtr(1)) { LogLive($"answer {answer}"); return false; }
+            }
+            finally { Marshal.FreeHGlobal(text); }
+            _loadedLayout = layout;
+            // For RTSS's next start as well.
+            Ini.Write(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout", layout);
+            Log.Info($"[overlay] layout {Path.GetFileName(layout)} loaded while RTSS runs");
+            return true;
+        }
+        catch (Exception ex) { Log.Error("[overlay] layout could not be loaded while RTSS runs", ex); return false; }
+    }
+
+    private string? _liveProblem;
+    private void LogLive(string problem)
+    {
+        if (_liveProblem == problem) return; // asked again with every change in the panel
+        _liveProblem = problem;
+        Log.Info($"[overlay] no layout change while RTSS runs: {problem}");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string className, string? title);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, ref COPYDATASTRUCT lParam, uint flags, uint timeout, out IntPtr result);
+
     private const string RestartNote = "Restart the game to see the new RTSS overlay";
 
     /// <summary>The game's process started less than 10 seconds ago (before it draws, RTSS can still be swapped).</summary>
@@ -331,6 +382,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var flags = uint.TryParse(flagsText.Trim(), System.Globalization.NumberStyles.HexNumber, null, out var f) ? f : 1u;
             Ini.Write(config, "Shared", "Flags", (flags | 0x100).ToString("X8"));
             Ini.Write(config, "Plugins", "OverlayEditor.dll", "1");
+            AddLayoutPlugin(config);
 
             Ini.Write(global, "Statistics", "PercentileBuffer", "1"); // ring
             Ini.Write(global, "Statistics", "PercentileCalc", "1");   // linear
@@ -350,6 +402,22 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             }
         }
         catch (Exception ex) { Log.Error("[overlay] RTSS settings for the overlays could not be written", ex); }
+    }
+
+    /// <summary>Sidebar's plugin for changing the layout live, into Sidebar's copy of RTSS only.</summary>
+    private void AddLayoutPlugin(string config)
+    {
+        _liveProblem = null;
+        try
+        {
+            var source = Path.Combine(AppContext.BaseDirectory, "engines", "rtss-layout", LayoutPlugin);
+            if (!File.Exists(source)) return;
+            var target = Path.Combine(_copyDir, "Plugins", "Client", LayoutPlugin);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, true);
+            Ini.Write(config, "Plugins", LayoutPlugin, "1");
+        }
+        catch (Exception ex) { Log.Error("[overlay] the layout plugin could not be put into RTSS", ex); }
     }
 
     private static readonly string[] ApiNames =

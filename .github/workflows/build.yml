@@ -167,6 +167,26 @@ jobs:
           cp -r rtss-overlays/overlays rtss-overlays/font rtss-overlays/LICENSE src/Sidebar/engines/rtss-overlays/
           ls src/Sidebar/engines/rtss-overlays/overlays | wc -l
 
+      # Sidebar's plugin for its own copy of RTSS (a 32-bit program): another overlay level while a game runs.
+      - name: RTSS layout plugin
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual C++ not found" }
+          New-Item -ItemType Directory -Force src\Sidebar\engines\rtss-layout, out\obj | Out-Null
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvarsamd64_x86.bat" >nul || exit /b 1
+          cl /nologo /std:c++17 /O1 /MT /W4 /WX /LD engines\rtss-layout\SidebarLayout.cpp /Fo:out\obj\ /Fe:out\obj\SidebarLayout.dll /link user32.lib || exit /b 1
+          dumpbin /nologo /headers /exports out\obj\SidebarLayout.dll > out\obj\info.txt || exit /b 1
+          "@ | Set-Content out\obj\build.cmd -Encoding ascii
+          & .\out\obj\build.cmd
+          if ($LASTEXITCODE -ne 0) { throw "the plugin was not built" }
+          $info = Get-Content out\obj\info.txt -Raw
+          foreach ($need in "machine \(x86\)", "\bStart\b", "\bStop\b", "\bSetup\b") { if ($info -notmatch $need) { throw "SidebarLayout.dll: $need missing" } }
+          Copy-Item out\obj\SidebarLayout.dll src\Sidebar\engines\rtss-layout\
+          "SidebarLayout.dll: {0} bytes, x86, Start/Stop/Setup" -f (Get-Item out\obj\SidebarLayout.dll).Length
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
