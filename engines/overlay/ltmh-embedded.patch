@@ -1,8 +1,16 @@
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..dd57b37 100644
+index febd50e..41f9261 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
-@@ -99,7 +99,17 @@ static const wchar_t* kScaleNames[2] = {
+@@ -43,6 +43,7 @@
+ #include "../cpu.h"
+ #include "../gpu.h"
+ #include "lt_etw.h"
++#include "rtss_frame_feed.h"
+ #include "../fps_metrics.h"
+ 
+ extern overlay_params* _params;
+@@ -99,7 +100,17 @@ static const wchar_t* kScaleNames[2] = {
  };
  
  static HINSTANCE g_inst;
@@ -14,13 +22,13 @@ index febd50e..dd57b37 100644
 +static const wchar_t* g_wnd_class = WND_CLASS;
 +static const wchar_t* g_ovl_class = OVL_CLASS;
  static HWND g_msgwnd, g_ui, g_bp;
-+// Embedded: Sidebar's RTSS overlay shows our frame rate (see frame_feed).
++// Embedded: Sidebar's RTSS overlay shows our frame rate (see rtss_frame_feed.h).
 +enum { IDM_FEED_OFF = 1120, IDM_FEED_ON = 1121 };
 +static std::atomic<bool> g_feed{false};
  static HFONT g_font, g_font_bold, g_bp_font;
  static UINT g_taskbar_created;
  static std::wstring g_cfg_dir;
-@@ -166,14 +176,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
+@@ -166,14 +177,14 @@ static bool write_text_file(const std::wstring& path, const std::string& data)
  static DWORD reg_dword(const wchar_t* name, DWORD def)
  {
      DWORD v = def, sz = sizeof(v);
@@ -37,7 +45,7 @@ index febd50e..dd57b37 100644
  }
  
  // Autostart is a scheduled task created by Setup (runs elevated at logon,
-@@ -358,10 +368,10 @@ static void load_bypass()
+@@ -358,10 +369,10 @@ static void load_bypass()
  {
      std::vector<std::wstring> list;
      DWORD sz = 0;
@@ -50,7 +58,7 @@ index febd50e..dd57b37 100644
              for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1)
                  list.push_back(p);
          }
-@@ -379,7 +389,7 @@ static void save_bypass()
+@@ -379,7 +390,7 @@ static void save_bypass()
      }
      data.push_back(0);
      if (data.size() == 1) data.push_back(0);   // empty list: two terminators
@@ -59,7 +67,7 @@ index febd50e..dd57b37 100644
                      (DWORD)(data.size() * sizeof(wchar_t)));
  }
  
-@@ -582,6 +592,53 @@ struct target_t {
+@@ -582,6 +593,53 @@ struct target_t {
      RECT  rect = {};
  };
  
@@ -113,7 +121,7 @@ index febd50e..dd57b37 100644
  static target_t pick_target_impl(HWND own_overlay);
  
  // While our tray menu / settings window or the taskbar is in front, keep
-@@ -598,11 +655,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
+@@ -598,11 +656,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
      if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
      DWORD pid = 0;
      GetWindowThreadProcessId(w, &pid);
@@ -155,7 +163,7 @@ index febd50e..dd57b37 100644
  static HWND find_ls_window(const RECT& game)
  {
      MONITORINFO mi = { sizeof(mi) };
-@@ -654,6 +740,9 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -654,6 +741,9 @@ static target_t pick_target_impl(HWND own_overlay)
      static ULONGLONG sticky_seen = 0;
      ULONGLONG now = GetTickCount64();
      bool sticky = fg_pid && fg_pid == sticky_pid && now - sticky_seen < 15000;
@@ -165,7 +173,7 @@ index febd50e..dd57b37 100644
  
      // Program on the bypass list in front: no overlay at all, not even with
      // "Show always".
-@@ -676,7 +765,7 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -676,7 +766,7 @@ static target_t pick_target_impl(HWND own_overlay)
      if (fg && fg != own_overlay && fg_pid != GetCurrentProcessId() && IsWindowVisible(fg) && !IsIconic(fg)) {
          std::wstring name = process_name(fg_pid);
          int presents = lt_etw::presents_last_second(fg_pid);
@@ -174,7 +182,7 @@ index febd50e..dd57b37 100644
              RECT wr;
              GetWindowRect(fg, &wr);
              bool fullscreen = wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right && wr.bottom >= mon.bottom;
-@@ -703,7 +792,7 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -703,7 +793,7 @@ static target_t pick_target_impl(HWND own_overlay)
      }
  
      if (is_game) {
@@ -183,7 +191,7 @@ index febd50e..dd57b37 100644
          t.show = true;
          t.pid = fg_pid;
          t.rect = game_rect;
-@@ -853,7 +942,7 @@ struct overlay_gfx {
+@@ -853,7 +943,7 @@ struct overlay_gfx {
          cpu = cpu_mode;
          hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
                                 WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
@@ -192,115 +200,12 @@ index febd50e..dd57b37 100644
                                 0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
          if (!hwnd) return false;
          if (cpu) {
-@@ -964,6 +1053,102 @@ struct overlay_gfx {
- extern void (*lt_log_hook)(const char*);
- static void nvml_log_hook(const char* s) { log_line(L"%hs", s); }
- 
-+// Embedded in Sidebar: hands our frame times to RTSS's Overlay editor, for Sidebar's RTSS overlay. Its PresentMon data
-+// provider is a separate program that writes the frames into shared memory; the editor only looks for a window with the
-+// name below and reads the memory (PMDPSharedMemory.h in RTSS's SDK). We take that program's place: it follows one
-+// process and needs seconds to change to another, we know the frames of every program at any time.
-+struct frame_feed {
-+    struct frame {                       // PMDP_FRAME_DATA
-+        char     application[260];
-+        uint32_t pid;
-+        uint64_t swap_chain;
-+        uint32_t runtime; int32_t sync_interval; uint32_t present_flags, dropped;
-+        double   time_s, in_present_ms, between_presents_ms;
-+        uint32_t allows_tearing, present_mode;
-+        double   until_render_complete_ms, until_displayed_ms, between_display_change_ms, until_render_start_ms;
-+        uint64_t qpc;
-+        double   since_input_ms, gpu_active_ms, gpu_video_active_ms;
-+        double   v2[13];                 // left 0: the editor then takes the values above
-+    };
-+    static_assert(sizeof(frame) == 488);
-+    static constexpr DWORD FRAMES = 8192;
-+    struct memory {
-+        DWORD signature, version, entry_size, offset, size, count, pos, status;
-+        frame frames[FRAMES];
-+    };
-+    HANDLE map = nullptr;
-+    memory* mem = nullptr;
-+    HWND wnd = nullptr;
-+    DWORD pid = 0;
-+    ULONGLONG last = 0;
-+
-+    void open()
-+    {
-+        if (mem) return;
-+        map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(memory), L"PMDPSharedMemory");
-+        if (map) mem = (memory*)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
-+        if (!mem) {
-+            log_line(L"frames for RTSS: no shared memory (%lu)", (unsigned long)GetLastError());
-+            if (map) { CloseHandle(map); map = nullptr; }
-+            g_feed = false;
-+            return;
-+        }
-+        memset(mem, 0, sizeof(*mem));
-+        mem->version = 0x00020000;
-+        mem->entry_size = sizeof(frame);
-+        mem->offset = offsetof(memory, frames);
-+        mem->size = FRAMES;
-+        mem->signature = 0x504D4450;     // 'PMDP'
-+        wnd = CreateWindowExW(0, L"STATIC", L"PresentMonDataProviderConnectWnd", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, g_inst, nullptr);
-+        pid = 0;
-+        log_line(L"frames for RTSS: on");
-+    }
-+
-+    void close()
-+    {
-+        if (!mem) return;
-+        if (wnd) DestroyWindow(wnd);
-+        mem->signature = 0xDEAD;
-+        UnmapViewOfFile(mem);
-+        CloseHandle(map);
-+        *this = frame_feed{};
-+        log_line(L"frames for RTSS: off");
-+    }
-+
-+    void reset() { mem->count = 0; mem->pos = 0; }
-+
-+    void push(DWORD from, const std::vector<uint64_t>& ns)
-+    {
-+        ULONGLONG now = GetTickCount64();
-+        if (from != pid) {
-+            pid = from;
-+            reset();
-+            log_line(L"frames for RTSS: counted for %ls (pid %lu)", from ? process_name(from).c_str() : L"no game", (unsigned long)from);
-+        }
-+        if (ns.empty()) {
-+            if (mem->count && now - last > 1500) reset();   // nothing is shown: no old value stays
-+            return;
-+        }
-+        last = now;
-+        LARGE_INTEGER qpc, freq;
-+        QueryPerformanceCounter(&qpc);
-+        QueryPerformanceFrequency(&freq);
-+        double later = 0;                // ms from a frame to the newest one
-+        for (uint64_t t : ns) later += t / 1e6;
-+        for (uint64_t t : ns) {
-+            later -= t / 1e6;
-+            frame& f = mem->frames[mem->pos];
-+            memset(&f, 0, sizeof(f));
-+            f.pid = from;
-+            f.between_presents_ms = f.between_display_change_ms = t / 1e6;
-+            f.until_displayed_ms = 1;    // 0 would mean "never shown"
-+            f.qpc = qpc.QuadPart - (uint64_t)(later * freq.QuadPart / 1000.0);
-+            mem->pos = (mem->pos + 1) & (FRAMES - 1);
-+            mem->count++;
-+        }
-+    }
-+};
-+
- static void overlay_main()
- {
-     MSG m;
-@@ -1012,11 +1197,13 @@ static void overlay_main()
+@@ -1012,11 +1102,13 @@ static void overlay_main()
  
      bool visible = false;
      HWND ls_wnd = nullptr;   // Lossless Scaling's window while it scales the game
 +    HWND sg_wnd = nullptr;   // embedded: Sidebar's shader window while it shades the game
-+    frame_feed feed;
++    rtss_frame_feed feed;    // embedded: frames for Sidebar's RTSS overlay
      bool cpu_failed = false; // WARP could not be used: stay on the GPU
      int ow = 0, oh = 0;   // overlay window size: only the HUD's area, not the whole game
      RECT cur = {};
@@ -310,7 +215,7 @@ index febd50e..dd57b37 100644
      DWORD last_pid = 0;
      bool new_target = false;
      int last_shown = -1;          // logged frame source: 1 shown, 0 presents
-@@ -1074,11 +1261,14 @@ static void overlay_main()
+@@ -1074,11 +1166,14 @@ static void overlay_main()
              // a new game frame: wrong base frame rate and uneven pacing.
              // Only then, so screenshots and recordings still show it.
              HWND ls = (tgt.show && !tgt.desktop) ? find_ls_window(tgt.rect) : nullptr;
@@ -329,7 +234,7 @@ index febd50e..dd57b37 100644
                  last_topmost = 0;
              }
          }
-@@ -1105,13 +1295,25 @@ static void overlay_main()
+@@ -1105,13 +1200,26 @@ static void overlay_main()
                  log_line(L"overlay drawn on the %ls", gfx.cpu ? L"CPU" : L"GPU");
              }
              ImGui_ImplDX11_Init(gfx.dev, gfx.ctx);
@@ -341,7 +246,7 @@ index febd50e..dd57b37 100644
          bool want = tgt.show && g_level.load() > 0;
          if (!want) {
              if (visible) { ShowWindow(gfx.hwnd, SW_HIDE); visible = false; }
-+            if (g_feed.load()) feed.open(); else feed.close();
++            if (g_feed.load()) feed.open(); else feed.close();   // open() is tried again until it works
 +            if (feed.mem) {
 +                DWORD from = tgt.show && !tgt.desktop ? tgt.pid : 0;
 +                if (from && ls_wnd) {
@@ -349,14 +254,15 @@ index febd50e..dd57b37 100644
 +                    GetWindowThreadProcessId(ls_wnd, &ls_pid);
 +                    if (ls_pid) from = ls_pid;
 +                }
-+                feed.push(from, from ? lt_etw::drain(from) : std::vector<uint64_t>());
++                if (feed.push(from, from ? lt_etw::drain(from) : std::vector<uint64_t>()))
++                    log_line(L"frames for RTSS: counted for %ls (pid %lu)", from ? process_name(from).c_str() : L"no game", (unsigned long)from);
 +                Sleep(15);
 +                continue;
 +            }
              if (tgt.pid) lt_etw::drain(tgt.pid);
              if (ls_wnd) {
                  DWORD ls_pid = 0;
-@@ -1122,16 +1324,26 @@ static void overlay_main()
+@@ -1122,16 +1230,26 @@ static void overlay_main()
              continue;
          }
  
@@ -386,7 +292,7 @@ index febd50e..dd57b37 100644
          } else if (now - last_topmost > 1000) {
              // Fullscreen games are often topmost too; stay above them.
              SetWindowPos(gfx.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1140,7 +1352,8 @@ static void overlay_main()
+@@ -1140,7 +1258,8 @@ static void overlay_main()
  
          // Outside games Windows offers no frame rate to measure: show "-".
          // Values only change twice a second there, so redraw at that rate.
@@ -396,7 +302,7 @@ index febd50e..dd57b37 100644
          if (tgt.desktop && now - last_desktop_draw < 500) {
              Sleep(10);
              continue;
-@@ -1326,6 +1539,7 @@ static void overlay_main()
+@@ -1326,6 +1445,7 @@ static void overlay_main()
          (void)last_tick;
      }
  
@@ -404,7 +310,7 @@ index febd50e..dd57b37 100644
      if (frame_timer) CloseHandle(frame_timer);
      if (gfx.dev) ImGui_ImplDX11_Shutdown();
      ImPlot::DestroyContext();
-@@ -1443,7 +1657,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1443,7 +1563,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -413,7 +319,7 @@ index febd50e..dd57b37 100644
      return 0;
  }
  
-@@ -1473,6 +1687,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1593,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -421,7 +327,7 @@ index febd50e..dd57b37 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1703,7 @@ static void tray_add()
+@@ -1488,6 +1609,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -429,7 +335,7 @@ index febd50e..dd57b37 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1714,7 @@ static void tray_update()
+@@ -1498,6 +1620,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -437,7 +343,7 @@ index febd50e..dd57b37 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1727,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1633,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -445,7 +351,7 @@ index febd50e..dd57b37 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +2107,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +2013,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -453,7 +359,7 @@ index febd50e..dd57b37 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2296,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2202,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -461,7 +367,7 @@ index febd50e..dd57b37 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2135,6 +2355,7 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2135,6 +2261,7 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
          else if (id == IDM_ONE_PCT) apply_one_pct(!g_one_pct.load());
          else if (id == IDM_RESET_PCT) reset_one_pct();
          else if (id == IDM_SMOOTH_LS) apply_smooth_ls(!g_smooth_ls.load());
@@ -469,7 +375,7 @@ index febd50e..dd57b37 100644
          else if (id == IDM_BYPASS) open_bypass();
          else if (id == IDM_EXIT) do_exit();
          return 0;
-@@ -2185,10 +2406,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2312,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -501,7 +407,7 @@ index febd50e..dd57b37 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2444,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2350,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -510,7 +416,7 @@ index febd50e..dd57b37 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2460,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2366,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -519,7 +425,7 @@ index febd50e..dd57b37 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2489,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2395,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -528,7 +434,7 @@ index febd50e..dd57b37 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2516,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2422,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;
@@ -964,6 +870,141 @@ index 374ff9e..72ce11e 100644
  
          auto status = StartTraceW(&mSessionHandle, sessionName, &sessionProps);
          if (status != ERROR_SUCCESS) {
+diff --git a/fork/src/app/rtss_frame_feed.h b/fork/src/app/rtss_frame_feed.h
+new file mode 100644
+index 0000000..54ad424
+--- /dev/null
++++ b/fork/src/app/rtss_frame_feed.h
+@@ -0,0 +1,129 @@
++#pragma once
++// Hands frame times to RTSS's Overlay editor (its "PresentMon" data provider). RTSS brings a program of its own for that,
++// PresentMonDataProvider.exe: the editor looks for a window with a certain name and reads the frames from shared memory
++// (PMDPSharedMemory.h in RTSS's SDK). That program follows one process and needs seconds to change to another; this takes
++// its place with frames counted elsewhere (LT MangoHud Windows' lt_etw), for the game or for Lossless Scaling.
++//
++// The same file is in Sidebar (engines/overlay/ltmh-embedded.patch) and in the MangoHud RTSS Overlays.
++#include <windows.h>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++struct rtss_frame_feed {
++    struct frame {                       // PMDP_FRAME_DATA
++        char     application[260];
++        uint32_t pid;
++        uint64_t swap_chain;
++        uint32_t runtime; int32_t sync_interval; uint32_t present_flags, dropped;
++        double   time_s, in_present_ms, between_presents_ms;
++        uint32_t allows_tearing, present_mode;
++        double   until_render_complete_ms, until_displayed_ms, between_display_change_ms, until_render_start_ms;
++        uint64_t qpc;
++        double   since_input_ms, gpu_active_ms, gpu_video_active_ms;
++        double   v2[13];                 // left 0: the editor then takes the values above
++    };
++    static_assert(sizeof(frame) == 488, "RTSS's layout");
++    static constexpr DWORD FRAMES = 8192;
++    static constexpr DWORD SIGNATURE = 0x504D4450;   // 'PMDP'
++    // Tells our overlays that gpu_active_ms holds the finished frame rate: the editor's own calculation counts one frame
++    // too many, so its number jumps a little.
++    static constexpr uint32_t OUR_MODE = 100;
++    static constexpr const wchar_t* WINDOW = L"PresentMonDataProviderConnectWnd";
++    struct memory {
++        DWORD signature, version, entry_size, offset, size, count, pos, status;
++        frame frames[FRAMES];
++    };
++
++    HANDLE map = nullptr;
++    memory* mem = nullptr;
++    HWND wnd = nullptr;
++    DWORD pid = 0;
++    ULONGLONG last = 0;                  // when the last frame came (ms)
++    int64_t stamp = 0;                   // QPC of the newest frame
++    double window_ns = 0; uint32_t window_frames = 0; double fps = 0; bool fps_final = false;
++
++    // On the thread that calls it (it needs a message loop). False: another program feeds the editor, try again later.
++    bool open()
++    {
++        if (mem) return true;
++        map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(memory), L"PMDPSharedMemory");
++        if (map) mem = (memory*)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
++        if (!mem || mem->signature == SIGNATURE) {
++            if (mem) UnmapViewOfFile(mem);
++            if (map) CloseHandle(map);
++            mem = nullptr; map = nullptr;
++            return false;
++        }
++        memset(mem, 0, sizeof(*mem));
++        mem->version = 0x00020000;
++        mem->entry_size = sizeof(frame);
++        mem->offset = offsetof(memory, frames);
++        mem->size = FRAMES;
++        mem->signature = SIGNATURE;
++        wnd = CreateWindowExW(0, L"STATIC", WINDOW, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
++        return true;
++    }
++
++    void close()
++    {
++        if (!mem) return;
++        if (wnd) DestroyWindow(wnd);
++        mem->signature = 0xDEAD;
++        UnmapViewOfFile(mem);
++        CloseHandle(map);
++        *this = rtss_frame_feed{};
++    }
++
++    void reset()
++    {
++        mem->count = 0; mem->pos = 0;
++        stamp = 0; window_ns = 0; window_frames = 0; fps = 0; fps_final = false;
++    }
++
++    // Frame times (ns) of a program since the last call. True if it is another program than before.
++    bool push(DWORD from, const std::vector<uint64_t>& ns)
++    {
++        const ULONGLONG now = GetTickCount64();
++        const bool other = from != pid;
++        if (other) { pid = from; reset(); }
++        if (ns.empty()) {
++            if (mem->count && now - last > 1500) reset();   // nothing is shown: no old value stays
++            return other;
++        }
++        last = now;
++        LARGE_INTEGER qpc, freq;
++        QueryPerformanceCounter(&qpc);
++        QueryPerformanceFrequency(&freq);
++        // The frames come in small batches at uneven moments. Their own times are exact, so they are added up; only the
++        // first one (or one after a gap) is placed by the clock. The graph then moves evenly.
++        const double tick = freq.QuadPart / 1e9;
++        double sum = 0;
++        for (uint64_t t : ns) sum += (double)t;
++        const int64_t start = qpc.QuadPart - (int64_t)(sum * tick);
++        if (!stamp || stamp > start + freq.QuadPart / 20 || stamp < start - freq.QuadPart / 10) stamp = start;
++        for (uint64_t t : ns) {
++            stamp += (int64_t)((double)t * tick);
++            // As MangoHud: frames divided by their time, every 500 ms.
++            window_ns += (double)t;
++            window_frames++;
++            if (window_ns >= 5e8) {
++                fps = 1e9 * window_frames / window_ns;
++                fps_final = true;
++                window_ns = 0; window_frames = 0;
++            } else if (!fps_final) fps = 1e9 * window_frames / window_ns;
++            frame& f = mem->frames[mem->pos];
++            memset(&f, 0, sizeof(f));
++            f.pid = from;
++            f.present_mode = OUR_MODE;
++            f.between_presents_ms = f.between_display_change_ms = (double)t / 1e6;
++            f.until_displayed_ms = 1;    // 0 would mean "never shown"
++            f.gpu_active_ms = fps;
++            f.qpc = (uint64_t)stamp;
++            mem->pos = (mem->pos + 1) & (FRAMES - 1);
++            mem->count++;
++        }
++        return other;
++    }
++};
 diff --git a/fork/src/battery_win32.cpp b/fork/src/battery_win32.cpp
 index 14dd2db..bab949a 100644
 --- a/fork/src/battery_win32.cpp

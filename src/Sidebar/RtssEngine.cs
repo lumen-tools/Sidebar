@@ -287,8 +287,8 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     // RTSS counts the frames a game hands over; generated ones come later. (Its hooks are in Lossless Scaling too, but
     // count nothing there.) Its Overlay editor can also take frame times from a shared memory, meant for RTSS's own
     // PresentMon program. That one follows a single process and needs seconds to change to another, so Sidebar's
-    // LT MangoHud fills the memory instead (frame_feed in engines/overlay/ltmh-embedded.patch): the frames Windows
-    // reports as shown, Lossless Scaling's while it scales, else the game's. The overlays with "(Shown frames)" in their
+    // LT MangoHud fills the memory instead (rtss_frame_feed.h in engines/overlay/ltmh-embedded.patch): the frames Windows
+    // reports as shown, Lossless Scaling's while it scales, else the game's. The overlays with "(Generated frames)" in their
     // name show them. Here it is only looked at, for the log.
 
     private Thread? _framesThread;
@@ -305,7 +305,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             while (!_disposed)
             {
                 Thread.Sleep(1000);
-                if (!_watchFrames || _loadedLayout?.Contains("(Shown frames)") != true) { logged = seen = 0; continue; }
+                if (!_watchFrames || _loadedLayout?.Contains("(Generated frames)") != true) { logged = seen = 0; continue; }
                 try
                 {
                     var (pid, fps) = ShownFrames();

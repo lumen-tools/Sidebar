@@ -28,7 +28,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public string Name => "overlay";
     public bool Active => _process is { HasExited: false };
-    public string[] DesktopNames { get; } = [DesktopCloser.MangoHud];
+    public string[] DesktopNames { get; } = [DesktopCloser.MangoHud, DesktopCloser.GeneratedFrames];
 
     /// <summary>The RTSS overlay shows the frames LT MangoHud counts (generated ones too): it runs unseen for that.</summary>
     public static bool FeedsRtss(PanelSettings settings) =>
@@ -39,7 +39,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         // With the RTSS overlays chosen, LT MangoHud stays hidden (RtssEngine shows the overlay instead).
         var level = !settings.OverlayOn || settings.Overlay == "off" || settings.OverlayEngine == "rtss" ? 0 : int.Parse(settings.Overlay);
         var feed = FeedsRtss(settings);
-        var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}|{settings.OverlaySmoothLs}{(feed ? "|frames for RTSS" : "")}";
+        var all = $"{level}|{settings.OverlaySize}|{settings.OverlayMode}|{settings.OverlayOnePct}{(feed ? "|frames for RTSS" : "")}";
         if (all == _applied && IsRunning()) return;
 
         var needed = level > 0 || feed;
@@ -54,9 +54,10 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         // Overlay size: like Linux (MangoHud's 24 px on every screen) or the same share of every screen.
         PostMessage(wnd, WM_COMMAND, new IntPtr(settings.OverlaySize == "screen" ? IdmScaleScreen : IdmScaleLinux), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(settings.OverlayMode == "always" ? IdmModeAlways : IdmModeGames), IntPtr.Zero);
+        // Drawing on the CPU (smooth while Lossless Scaling keeps the GPU busy) is always on, there is no switch for it.
         // These two are toggles in LT MangoHud: send them only when its stored state differs.
         if (ReadFlag("OnePercentLow", false) != settings.OverlayOnePct) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmOnePct), IntPtr.Zero);
-        if (ReadFlag("SmoothLosslessScaling", true) != settings.OverlaySmoothLs) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmSmoothLs), IntPtr.Zero);
+        if (!ReadFlag("SmoothLosslessScaling", true)) PostMessage(wnd, WM_COMMAND, new IntPtr(IdmSmoothLs), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(IdmLevel0 + level), IntPtr.Zero);
         PostMessage(wnd, WM_COMMAND, new IntPtr(feed ? IdmFeedOn : IdmFeedOff), IntPtr.Zero);
         _level = level;

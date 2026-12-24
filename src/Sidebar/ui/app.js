@@ -10,7 +10,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlaySmoothLs: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -677,10 +677,7 @@ function overlayRows() {
       { kind: "switch", id: "overlayGeneratedFrames", label: "Show generated frames", value: !!s.overlayGeneratedFrames,
         sub: "Counts the frames shown on screen: for Lossless Scaling, NVIDIA Smooth Motion and AMD AFMF" }] : [
       { kind: "action", id: "resetPct", label: "Start 1% low over",
-        run: () => send({ type: "overlayResetPct" }) },
-      { heading: "Frame Gen" },
-      { kind: "switch", id: "overlaySmoothLs", label: "Smooth with frame generation", value: s.overlaySmoothLs !== false,
-        sub: "Draws the overlay on the CPU while frames are generated, so it does not stutter" }]),
+        run: () => send({ type: "overlayResetPct" }) }]),
   ];
 }
 

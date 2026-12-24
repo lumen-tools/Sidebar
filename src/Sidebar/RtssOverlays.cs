@@ -27,8 +27,8 @@ internal static class RtssOverlays
         var onePct = settings.OverlayOnePct && level >= 2 ? " + 1% Low" : "";
         if (shownFrames)
         {
-            // The same overlay with the frames measured on screen (engines/rtss-overlays/displayed_frames.py).
-            var shown = Path.Combine(Folder, $"MangoHud Level {level}{onePct} (Shown frames) - {size}.ovl");
+            // The same overlay with the frames measured on screen.
+            var shown = Path.Combine(Folder, "Generated frames", $"MangoHud Level {level}{onePct} (Generated frames) - {size}.ovl");
             if (File.Exists(shown)) return shown;
         }
         var path = Path.Combine(Folder, $"MangoHud Level {level}{onePct} - {size}.ovl");

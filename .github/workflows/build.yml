@@ -28,7 +28,7 @@ env:
   ROOMS_REPO: lumen-tools/Decky-Headphone-Surround
   ROOMS_COMMIT: 47674fffa357b6a859fa957c41e666b6bb632452
   RTSS_OVERLAYS_REPO: lumen-tools/MangoHud-RTSS-Overlays
-  RTSS_OVERLAYS_COMMIT: 2ddbd1707d09a9b37099aa0a4ed9c2eb7d033f18
+  RTSS_OVERLAYS_COMMIT: 34a166be25601c3ffa36a058ff54596c06f77fc8
 
 jobs:
   overlay-engine:
@@ -165,8 +165,7 @@ jobs:
           git -C rtss-overlays checkout FETCH_HEAD -- overlays font LICENSE
           mkdir -p src/Sidebar/engines/rtss-overlays
           cp -r rtss-overlays/overlays rtss-overlays/font rtss-overlays/LICENSE src/Sidebar/engines/rtss-overlays/
-          # The same overlays with the frames measured on screen (generated frames).
-          python engines/rtss-overlays/displayed_frames.py src/Sidebar/engines/rtss-overlays/overlays
+          test -f "src/Sidebar/engines/rtss-overlays/overlays/Generated frames/MangoHud Level 2 (Generated frames) - 1080p (Linux-Skalierung).ovl"
           ls src/Sidebar/engines/rtss-overlays/overlays | wc -l
 
       # Sidebar's plugin for its own copy of RTSS (a 32-bit program): another overlay level while a game runs.

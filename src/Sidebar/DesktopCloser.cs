@@ -13,6 +13,8 @@ internal static class DesktopCloser
 {
     public const string Rtss = "RTSS";
     public const string LosslessScaling = "LosslessScaling";
+    /// <summary>The tray program of the MangoHud RTSS Overlays: it feeds RTSS's Overlay editor as Sidebar's LT MangoHud does.</summary>
+    public const string GeneratedFrames = "RTSSGeneratedFrames";
     public const string MangoHud = "LTMangoHudWindows";
     public const string WinGlass = "WinGlass";
     public const string AsioBridge = "VBCABLE_AsioBridge";
