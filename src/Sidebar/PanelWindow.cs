@@ -16,7 +16,6 @@ public sealed class PanelWindow : Window
 {
     // The panel is designed at 440 × 1080 and keeps that shape on every screen: its width follows the screen
     // height, and its content grows with it (like the Quick Access Menu in SteamOS).
-    private const double DesignWidth = 440, DesignHeight = 1080;
     private const int PanelWidthDip = 440;
     private const int SlideMs = 160;
     private const int Parked = -32000; // where the closed panel waits, ready to draw (off every screen)
@@ -301,9 +300,12 @@ public sealed class PanelWindow : Window
         var r = info.rcMonitor;
         _top = r.Top;
         _height = r.Bottom - r.Top;
-        _width = (int)Math.Round(_height * DesignWidth / DesignHeight);
-        // WebView2 already applies the monitor's DPI scale; the zoom adds the rest so the design fills the panel.
-        var zoom = Math.Clamp(_height / DesignHeight / scale, 0.5, 3.0);
+        var density = Native.GetDpiForMonitor(monitor, 2 /* MDT_RAW_DPI */, out var rawX, out var rawY) == 0 ? Math.Sqrt((double)rawX * rawY) : 0;
+        var size = PanelScale.For(r.Right - r.Left, _height, scale, density);
+        _width = (int)Math.Round(PanelScale.DesignWidth * size);
+        Log.Info($"[panel] size {size * 100:0} % on {r.Right - r.Left}x{_height} (Windows {scale * 100:0} %, {density:0} pixels per inch)");
+        // WebView2 already applies the monitor's DPI scale; the zoom adds the rest.
+        var zoom = Math.Clamp(size / scale, 0.5, 3.0);
         if (Math.Abs(_web.ZoomFactor - zoom) > 0.001) _web.ZoomFactor = zoom;
         _xShown = r.Right - _width;
         _xHidden = r.Right;
