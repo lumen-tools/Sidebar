@@ -959,7 +959,7 @@ function losslessRows() {
     crop("cropLeft", "Left"), crop("cropTop", "Top"), crop("cropRight", "Right"), crop("cropBottom", "Bottom"),
 
     { heading: "GPU & display" },
-    // A choice saved by an older Sidebar is the GPU's model name: shown as its role.
+    // The GPUs with their names from Windows; saved is the role (an old Sidebar saved the name).
     { kind: "cycle", stack: true, id: "fgGpu", label: "Preferred GPU",
       value: gpus.some((g) => g.value === s.fgGpu) ? s.fgGpu : ((gpus.find((g) => g.name === s.fgGpu) || {}).value || ""),
       options: [["", "Auto"], ...gpus.map((g) => [g.value, g.label])], sub: "The GPU that runs frame generation and scaling" },

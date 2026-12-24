@@ -3,8 +3,9 @@ using Vortice.DXGI;
 namespace Sidebar;
 
 /// <summary>
-/// The GPUs for "Preferred GPU", named by their role so that the same choice works on every PC: "Dedicated GPU" and
-/// "Integrated GPU" (no model names); a second dedicated GPU is "Dedicated GPU 2". Lossless Scaling keeps
+/// The GPUs for "Preferred GPU", shown with the names Windows gives them ("(integrated)" behind an integrated one, a
+/// number behind the second of two equal ones). The choice is saved by role ("dedicated", "integrated", "dedicated2"),
+/// so it still fits after a new graphics card. Lossless Scaling keeps
 /// the choice as a number (PreferredGpuId): 0 = automatic, then 1, 2 … in the order Windows lists the GPUs from the
 /// most powerful down (checked on a laptop: 1 = RTX 5070 Ti, 2 = the integrated Intel GPU).
 /// </summary>
@@ -38,24 +39,24 @@ internal static class GpuList
         }
 
         var list = new List<Gpu>();
-        var dedicated = adapters.Count(a => !a.Integrated);
-        var integrated = adapters.Count(a => a.Integrated);
         int d = 0, n = 0;
         for (var i = 0; i < adapters.Count; i++)
         {
             var (name, isIntegrated) = adapters[i];
-            string value, label;
+            string value;
+            var same = adapters.Count(a => a.Name == name);
+            var label = name.Length == 0 ? $"GPU {i + 1}" : name;
+            if (same > 1) label += $" #{adapters.Take(i + 1).Count(a => a.Name == name)}";
+            if (isIntegrated) label += " (integrated)";
             if (isIntegrated)
             {
                 n++;
                 value = n == 1 ? "integrated" : $"integrated{n}";
-                label = integrated > 1 ? $"Integrated GPU {n}" : "Integrated GPU";
             }
             else
             {
                 d++;
                 value = d == 1 ? "dedicated" : $"dedicated{d}";
-                label = dedicated > 1 ? $"Dedicated GPU {d}" : "Dedicated GPU";
             }
             list.Add(new Gpu(value, label, name, i + 1, isIntegrated));
         }
