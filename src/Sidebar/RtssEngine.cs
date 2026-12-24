@@ -636,19 +636,21 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // "separate-3": the Overlay editor's driver (RTCoreMini) comes along too: without it the overlay has no CPU power.
         // "separate-4": no settings file (.cfg) of the desktop RTSS at all; copies before took them along once.
         // "separate-5": as 4 (test versions of 2.2.8 took RTSS's PresentMon program along; it is removed again).
-        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-5";
+        // "separate-6": RTSS's own templates for single programs (ProfileTemplates\*.cfg: what it leaves out, corrections
+        //               for games) come along; copies before left them out with the user's settings.
+        var sourceVersion = (FileVersionInfo.GetVersionInfo(Path.Combine(source, "RTSS.exe")).FileVersion ?? "") + "|separate-6";
         var stamp = Path.Combine(_copyDir, "sidebar-source-version.txt");
         if (File.Exists(copyExe) && File.Exists(stamp) && File.ReadAllText(stamp) == sourceVersion) return true;
 
         Log.Info($"[fps-limit] copying RTSS {sourceVersion} from {source}");
         var stampText = File.Exists(stamp) ? File.ReadAllText(stamp) : "";
-        if (!stampText.EndsWith("|separate-4") && !stampText.EndsWith("|separate-5") && Directory.Exists(_copyDir))
+        if (!stampText.EndsWith("|separate-4") && !stampText.EndsWith("|separate-5") && !stampText.EndsWith("|separate-6") && Directory.Exists(_copyDir))
         {
             // Settings files an earlier copy took from the desktop RTSS: gone, Sidebar's RTSS starts from RTSS's defaults.
             foreach (var cfg in Directory.EnumerateFiles(_copyDir, "*.cfg", SearchOption.AllDirectories))
                 try { File.Delete(cfg); } catch (Exception ex) { Log.Error($"[fps-limit] {cfg} could not be removed", ex); }
         }
-        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2") && !stampText.EndsWith("|separate-3") && !stampText.EndsWith("|separate-4") && !stampText.EndsWith("|separate-5"))
+        if (!stampText.EndsWith("|separate-1") && !stampText.EndsWith("|separate-2") && !stampText.EndsWith("|separate-3") && !stampText.EndsWith("|separate-4") && !stampText.EndsWith("|separate-5") && !stampText.EndsWith("|separate-6"))
         {
             // Profiles of an earlier copy may come from the desktop RTSS: start them over (Sidebar sets its limits again).
             var oldProfiles = Path.Combine(_copyDir, "Profiles");
@@ -660,7 +662,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             // Nothing of the desktop RTSS's settings comes along: no profiles (not even Global), no plugin settings.
             // The copy starts from RTSS's own templates (ProfileTemplates) and keeps its own from then on.
             if (rel.StartsWith("Profiles" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)) continue; // settings files: none of the desktop RTSS's
+            // Settings files: none of the desktop RTSS's. The templates are no settings, they belong to RTSS.
+            if (rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase)
+                && !rel.StartsWith("ProfileTemplates" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             // RTSS's plugins (hardware monitoring, some with kernel drivers) are not needed, except the Overlay editor,
             // which draws the RTSS overlays (MangoHud look).
             if (rel.StartsWith("Plugins" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && !IsOverlayEditor(rel)) continue;
@@ -759,6 +763,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             catch (Exception ex) { Log.Error("[overlay] RTSS global profile could not be prepared", ex); }
             KeepOutOfOwnProcesses();
+            CorrectGames();
             RtssIsolation.SaveAndPrepare(_copyDir);
             _process = Process.Start(new ProcessStartInfo(Path.Combine(_copyDir, "RTSS.exe"))
             {
@@ -932,6 +937,27 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             return section.Equals("[OSD]", StringComparison.OrdinalIgnoreCase) && t.StartsWith("EnableOSD=", StringComparison.OrdinalIgnoreCase);
         });
         File.WriteAllLines(file, lines);
+    }
+
+    /// <summary>
+    /// Direct3D 11 games that RTSS takes for Direct3D 10 ones: it finds a Direct3D 10 device behind their picture and
+    /// draws the overlay there, where it is never seen. Without its Direct3D 10 part it draws with Direct3D 11. RTSS
+    /// has the same correction in its templates for other games (Batman: Arkham Knight, Just Cause 3).
+    /// </summary>
+    private static readonly string[] NotDirect3D10 = ["Easy Red 2.exe"];
+
+    private void CorrectGames()
+    {
+        foreach (var exe in NotDirect3D10)
+            foreach (var folder in new[] { "ProfileTemplates", "Profiles" })
+                try
+                {
+                    var file = Path.Combine(_copyDir, folder, exe + ".cfg");
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    if (!File.Exists(file)) File.WriteAllText(file, "");
+                    Ini.Write(file, "RendererDirect3D10", "Enable", "0");
+                }
+                catch (Exception ex) { Log.Error($"[overlay] RTSS profile for {exe} could not be written", ex); }
     }
 
     private void KeepOutOfOwnProcesses()
