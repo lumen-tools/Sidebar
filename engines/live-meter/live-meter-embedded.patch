@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index fbe0e9e..4f5127a 100644
+index fbe0e9e..7e4c33f 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -50,6 +50,21 @@ struct Settings
@@ -38,7 +38,7 @@ index fbe0e9e..4f5127a 100644
  
      RECT current;
      GetWindowRect (overlayWindow, &current);
-@@ -823,6 +843,43 @@ bool drawInRtss()
+@@ -823,6 +843,50 @@ bool drawInRtss()
      return rtss::draw (meter, pid, client.right, client.bottom) != rtss::Result::notThere;
  }
  
@@ -53,7 +53,14 @@ index fbe0e9e..4f5127a 100644
 +    HWND front = GetForegroundWindow();
 +    DWORD pid = 0;
 +    if (front != nullptr)
-+        GetWindowThreadProcessId (front, &pid);
++    {
++        // A Store app is shown in a frame of Windows' own; its window is inside.
++        wchar_t cls[64] {};
++        GetClassNameW (front, cls, 64);
++        HWND inside = wcscmp (cls, L"ApplicationFrameWindow") == 0
++                        ? FindWindowExW (front, nullptr, L"Windows.UI.Core.CoreWindow", nullptr) : nullptr;
++        GetWindowThreadProcessId (inside != nullptr ? inside : front, &pid);
++    }
 +    if (front != lastFront)
 +    {
 +        // Sidebar's panel or Lossless Scaling in front: the game is still the one that is played.
@@ -82,7 +89,7 @@ index fbe0e9e..4f5127a 100644
  // Overlay window or RTSS: called with every update of the levels, and when a setting changes.
  void updateOverlayPlace()
  {
-@@ -831,7 +888,7 @@ void updateOverlayPlace()
+@@ -831,7 +895,7 @@ void updateOverlayPlace()
      if (shownInRtss && ! inRtss)
          rtss::clear();
      shownInRtss = inRtss;
@@ -91,7 +98,7 @@ index fbe0e9e..4f5127a 100644
      if (window == (IsWindowVisible (overlayWindow) != FALSE))
          return;
      if (window)
-@@ -943,12 +1000,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+@@ -943,12 +1007,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
              showTrayMenu();
          return 0;
      }
@@ -112,7 +119,7 @@ index fbe0e9e..4f5127a 100644
      {
          addTrayIcon(); // Explorer restarted
          return 0;
-@@ -1200,6 +1264,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
+@@ -1200,6 +1271,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
  
  int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
  {
@@ -126,7 +133,7 @@ index fbe0e9e..4f5127a 100644
     #ifndef LM_UIACCESS
      // Installed with the Windows setup, LiveMeterUIAccess.exe sits next to this program: the same meter with
      // UIAccess, the band above all normal windows (as the on-screen keyboard), so the overlay shows above fullscreen
-@@ -1220,10 +1291,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1220,10 +1298,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      }
     #endif
      // One running copy: a second start opens the settings of the first one.
@@ -139,7 +146,7 @@ index fbe0e9e..4f5127a 100644
              PostMessageW (other, showSettingsMessage, 0, 0);
          return 0;
      }
-@@ -1242,16 +1313,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1242,16 +1320,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, sizeof (metrics), &metrics, 0);
      uiFont = CreateFontIndirectW (&metrics.lfMessageFont);
  
@@ -161,7 +168,7 @@ index fbe0e9e..4f5127a 100644
  
      // The overlay: on top, click-through, never focused, not in the taskbar or Alt+Tab.
      overlayWindow = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-@@ -1261,8 +1334,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1261,8 +1341,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SetTimer (overlayWindow, 1, 33, nullptr);    // levels, ~30 times per second
      SetTimer (overlayWindow, 2, 1000, nullptr);  // position and staying on top
  

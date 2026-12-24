@@ -39,6 +39,9 @@ public sealed class GameTracker : IDisposable
         "SocialClubHelper.exe", "RockstarService.exe", "Launcher.exe", "LauncherPatcher.exe", "GameOverlayUI.exe",
         "EOSOverlayRenderer-Win64-Shipping.exe", "EpicOnlineServicesUIHelper.exe", "EALauncher.exe", "Origin.exe",
         "UplayWebCore.exe", "Battle.net Helper.exe", "XboxPcApp.exe", "XboxPcAppFT.exe", "GamingServicesUI.exe",
+        // Store apps
+        "CalculatorApp.exe", "Calculator.exe", "Time.exe", "WindowsCamera.exe", "WinStore.App.exe", "Microsoft.Photos.exe",
+        "Video.UI.exe", "Microsoft.Media.Player.exe", "WWAHost.exe",
     };
 
     /// <summary>Names of launchers, helpers and crash reporters: no game, whatever the store.</summary>
@@ -101,7 +104,11 @@ public sealed class GameTracker : IDisposable
     {
         var game = Identify(hwnd);
         _waiting = IntPtr.Zero;
-        if (game is null) return; // desktop, shell or our own window: keep the last game
+        if (game is null)
+        {
+            if (Native.IsAppFrame(hwnd)) _waiting = hwnd; // a Store app may only just come into its frame
+            return; // desktop, shell or our own window: keep the last game
+        }
         // Another window of the present game needs no frames first.
         if (!string.Equals(Current?.Path, game.Path, StringComparison.OrdinalIgnoreCase) && !IsGame(Native.PidOf(hwnd)))
         {
@@ -292,7 +299,7 @@ public sealed class GameTracker : IDisposable
     private GameInfo? Identify(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || hwnd == Native.GetShellWindow()) return null;
-        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        var pid = Native.PidOf(hwnd);
         if (pid == 0 || pid == _ownPid) return null;
 
         var path = Native.GetProcessPath(pid);

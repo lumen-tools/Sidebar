@@ -68,7 +68,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             if (!Status.StartsWith("Restart the game to see") && !Status.StartsWith("RTSS overlay:")) Status = ""; // the overlay's notes stay until the game changes
             // RTSS's hooks stay in a game until it ends: a game started while the desktop RTSS ran still reads
             // the desktop's profiles and never sees Sidebar's limit.
-            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            var pid = Native.PidOf(game.Window);
             var foreign = ForeignHooks(pid);
             if (foreign is not null)
             {
@@ -190,7 +190,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var rtssPid = _process is { HasExited: false } p ? (uint)p.Id : 0u;
             var plugin = rtssPid != 0 && ModuleLoaded(rtssPid, "OverlayEditor.dll");
             var (slot, textLength) = OverlaySlot();
-            Native.GetWindowThreadProcessId(game.Window, out var gamePid);
+            var gamePid = Native.PidOf(game.Window);
             var hook = HookReport(gamePid, game.Exe);
             // RTSS lists a game only some seconds after the OSD is on: asked again for up to 20 s before saying so.
             for (var i = 0; i < 4 && !hook.Hooked; i++)
@@ -407,7 +407,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
     {
         try
         {
-            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            var pid = Native.PidOf(game.Window);
             using var p = Process.GetProcessById((int)pid);
             return DateTime.Now - p.StartTime < TimeSpan.FromSeconds(10);
         }

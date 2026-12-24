@@ -45,7 +45,7 @@ internal sealed class RtssMeter : IDisposable
         Target? target = null;
         if (game is not null)
         {
-            Native.GetWindowThreadProcessId(game.Window, out var pid);
+            var pid = Native.PidOf(game.Window);
             if (pid != 0) target = new Target(pid, game.Exe, layout, game.Window);
             else if (_target?.Exe == game.Exe) return; // between two windows of the same game
         }

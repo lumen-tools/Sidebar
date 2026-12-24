@@ -47,9 +47,27 @@ internal static class Native
     public static uint PidOf(IntPtr hWnd)
     {
         if (hWnd == IntPtr.Zero) return 0;
-        GetWindowThreadProcessId(hWnd, out var pid);
+        GetWindowThreadProcessId(ContentWindow(hWnd), out var pid);
         return pid;
     }
+
+    /// <summary>
+    /// Apps from the Microsoft Store (UWP), a few games among them, are shown in a frame that belongs to
+    /// ApplicationFrameHost.exe; the app's own window, of its own process, is the CoreWindow inside. Every other window
+    /// is returned as it is.
+    /// </summary>
+    private static IntPtr ContentWindow(IntPtr hWnd)
+    {
+        if (!IsAppFrame(hWnd)) return hWnd;
+        var core = FindWindowExW(hWnd, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+        return core == IntPtr.Zero ? hWnd : core; // empty while the app starts
+    }
+    public static bool IsAppFrame(IntPtr hWnd)
+    {
+        var name = new StringBuilder(64);
+        return GetClassNameW(hWnd, name, name.Capacity) > 0 && name.ToString() == "ApplicationFrameWindow";
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
     /// <summary>
     /// The game is really on screen: one of its windows is in front and not minimized. (A minimized window can still be
     /// the one "in front" for Windows, with the desktop to be seen.)
