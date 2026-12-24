@@ -10,7 +10,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlayOn: false, overlay: "1", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -85,6 +85,14 @@ function surroundSub(s) {
 
 function switchingNow() { return Date.now() < switchingUntil || output.switching; }
 
+// The overlay has no switch: it is on with a level from 1 or with Live Meter.
+function overlaySub(s) {
+  const level = s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay;
+  if (level === "0" && !s.overlayLiveMeter) return "Off";
+  return (s.overlayEngine === "rtss" ? "RTSS \u00b7 " : "") +
+    (level === "0" ? "Live Meter" : `Level ${level} \u00b7 ${OVERLAY_LEVEL_NOTES[level] || ""}${s.overlayLiveMeter ? " \u00b7 Live Meter" : ""}`);
+}
+
 function homeRows() {
   const s = state.settings;
   const ls = lsSwitchRow(s);
@@ -94,7 +102,7 @@ function homeRows() {
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
     { kind: "plugin", page: "overlay", label: "Overlay", muted: s.overlayEngine === "rtss" && missing("rtss"),
-      sub: s.overlayEngine === "rtss" && missing("rtss") ? NEEDS.rtss : s.overlayOn ? `${s.overlayEngine === "rtss" ? "RTSS \u00b7 " : ""}Level ${s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay} \u00b7 ${OVERLAY_LEVEL_NOTES[s.overlayEngine === "rtss" && s.overlay === "4" ? "3" : s.overlay] || ""}` : "Off" },
+      sub: s.overlayEngine === "rtss" && missing("rtss") ? NEEDS.rtss : overlaySub(s) },
     { kind: "plugin", page: "fps", label: "FPS limit", muted: missing("rtss"),
       sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
     { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: missing("lossless") && !s.lsEnabled ? NEEDS.lossless : s.lsEnabled ? ls.sub : "Off" },
@@ -645,22 +653,21 @@ function overlayRows() {
   const levels = rtss ? OVERLAY_LEVELS.slice(0, 4) : OVERLAY_LEVELS;
   const level = rtss && s.overlay === "4" ? "3" : s.overlay;
   return [
-    { kind: "switch", id: "overlayOn", label: "Overlay", value: !!s.overlayOn, disabled: rtss && missing("rtss") && !s.overlayOn,
-      sub: rtss && missing("rtss") ? "Needs RTSS, or choose the LT MangoHud engine" : rtss && /^(Restart the game to see|RTSS overlay:)/.test((state.status || {}).fpsLimit || "") ? "\u26a0 " + state.status.fpsLimit
-        : rtss ? "RTSS \u00b7 MangoHud RTSS overlays" : "LT MangoHud \u00b7 Sidebar's own copy" },
+    ...(rtss && missing("rtss") ? [{ kind: "note", tone: "warn", text: "Needs RTSS, or choose the LT MangoHud engine" }]
+      : rtss && /^(Restart the game to see|RTSS overlay:)/.test((state.status || {}).fpsLimit || "") ? [{ kind: "note", tone: "warn", text: state.status.fpsLimit }] : []),
     { kind: "seg", id: "overlayEngine", label: "Engine", value: rtss ? "rtss" : "ltmh",
       options: [["rtss", "RTSS"], ["ltmh", "LT MangoHud"]],
       sub: rtss ? "Drawn by RTSS inside the game" : "Drawn above the game, also on the desktop" },
     { kind: "seg", id: "overlay", label: "Level", value: level, options: levels,
-      sub: (level === "0" && !s.overlayLiveMeter ? "Shows nothing until Live Meter is on" : OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
+      sub: (level === "0" && !s.overlayLiveMeter ? "Off" : OVERLAY_LEVEL_NOTES[level] || "") + (rtss && s.overlay === "4" ? " \u00b7 level 4 is LT MangoHud only" : "") },
+    // With RTSS drawn inside the game, with LT MangoHud the real Live Meter (Sidebar's own copy).
+    { kind: "switch", id: "overlayLiveMeter", label: "Live Meter", value: !!s.overlayLiveMeter,
+      sub: rtss ? "The sound level of 8 channels, top right" : "The sound level of every channel, top right" },
     { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux",
       options: [["linux", "Like Linux"], ["screen", "Same size"]],
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
     ...(rtss ? [] : [{ kind: "seg", id: "overlayMode", label: "Show", value: s.overlayMode || "games",
       options: [["games", "In games"], ["always", "Always"]] }]),
-    // With RTSS drawn inside the game, with LT MangoHud the real Live Meter (Sidebar's own copy).
-    { kind: "switch", id: "overlayLiveMeter", label: "Live Meter", value: !!s.overlayLiveMeter,
-      sub: rtss ? "The sound level of 8 channels, top right" : "The sound level of every channel, top right" },
     // Programs the overlay never shows in (both engines), e.g. ones wrongly taken for games.
     { heading: "Exceptions" },
     ...hideRows(),

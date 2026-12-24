@@ -7,8 +7,11 @@ namespace Sidebar;
 /// <summary>Everything the panel can set. One instance is the global profile, others belong to single games.</summary>
 public sealed class PanelSettings
 {
-    public bool OverlayOn { get; set; }                  // the Overlay plugin's switch
-    public string Overlay { get; set; } = "1";          // level 0 (only Live Meter), 1, 2, 3, 4 (kept while the overlay is off)
+    /// <summary>The overlay has no switch: it is on with a level from 1 or with Live Meter.</summary>
+    [JsonIgnore] public bool OverlayOn => Overlay != "0" || OverlayLiveMeter;
+    /// <summary>The switch it had up to 2.2.8, read from older profiles only.</summary>
+    [JsonPropertyName("OverlayOn"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? OldOverlayOn { get; set; }
+    public string Overlay { get; set; } = "0";          // level 0 (no overlay, or only Live Meter), 1, 2, 3, 4
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
@@ -112,8 +115,6 @@ public sealed class PanelSettings
         {
             case "overlay" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "0", "1", "2", "3", "4"):
                 Overlay = value.GetString()!; return true;
-            case "overlayOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                OverlayOn = value.GetBoolean(); return true;
             case "fpsLimitOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FpsLimitOn = value.GetBoolean(); return true;
             case "overlayEngine" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "ltmh", "rtss"):
@@ -305,7 +306,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 8;
+        public int Version { get; set; } = 9;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
@@ -414,7 +415,7 @@ public sealed class ProfileStore
                 foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
                 {
                     if (settings is null) continue;
-                    settings.OverlayOn = settings.Overlay != "off";
+                    settings.OldOverlayOn = settings.Overlay != "off";
                     if (settings.Overlay == "off") settings.Overlay = "1";
                     settings.FpsLimitOn = settings.FpsLimit != "off";
                     if (settings.FpsLimit == "off") settings.FpsLimit = "60";
@@ -455,9 +456,16 @@ public sealed class ProfileStore
                     if (settings is not null && settings.Surround) { settings.Surround = false; on++; }
                 if (on > 0) Log.Info($"[profiles] surround turned off in {on} profile(s) for the new Output setting");
             }
-            if (loaded.Version < 8)
+            if (loaded.Version < 9)
             {
-                loaded.Version = 8;
+                // Version 9: the overlay has no switch any more. Where it was off it is at level 0 now, without Live Meter.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                {
+                    if (settings is null) continue;
+                    if (settings.OldOverlayOn != true) { settings.Overlay = "0"; settings.OverlayLiveMeter = false; }
+                    settings.OldOverlayOn = null;
+                }
+                loaded.Version = 9;
                 _model = loaded;
                 Save();
                 return;
