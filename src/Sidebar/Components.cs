@@ -38,7 +38,7 @@ internal static class Components
 
         var cable = HiFiCableInstalled();
         list.Add(new Item("hificable", "Surround · VB-Audio HiFi-Cable", "Virtual 7.1 device that games play into",
-            cable, cable ? "Installed" : "Not found", cable ? null : "https://vb-audio.com/Cable/", "Get HiFi-Cable"));
+            cable, cable ? "Installed" : "Not found", cable ? null : "https://vb-audio.com/Cable/#DownloadASIOBridge", "Get HiFi-Cable"));
 
         var ls = LosslessScalingDir();
         list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen and scaling run in your Lossless Scaling (Sidebar adds a profile of its own)",
