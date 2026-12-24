@@ -41,6 +41,7 @@ Sidebar shows it with both overlay engines, on laptops and handhelds running on 
 
 1. Run `Sidebar-Setup-<version>.exe` from a release and restart once if the setup asks (controller drivers).
 2. Sidebar opens on its setup page: install what you want to use from there. **RTSS** for the frame rate limit,
+   **HWiNFO** for the battery in the RTSS overlay, **PawnIO** for the CPU temperature in LT MangoHud,
    **VB-Audio HiFi-Cable** for surround (restart afterwards), **Lossless Scaling** (Steam, start it once) for frame
    generation. Press **Done**.
 3. Start a game and press **Ctrl + Alt + P** or **View + Y**. The panel shows five plugins; open one with **A** or a
@@ -150,11 +151,11 @@ Sidebar starts with Windows (a scheduled task with administrator rights, no UAC 
 | Surround engine and rooms (HeSuVi) | Sound | ✅ included | – | – |
 | .NET, Microsoft Edge WebView2 Runtime | the panel | ✅ included | – | – |
 | RivaTuner Statistics Server (RTSS) | FPS limit, RTSS overlay | ❌ install yourself | [guru3d.com](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/) | `[Guru3D]-RTSSSetup737Build28314.zip` or `RTSSSetup737.exe` (installed silently) |
+| HWiNFO | Battery (percent, and the remaining time while on battery) in the RTSS overlay; LT MangoHud shows the battery without it. Sidebar runs its own unseen copy of your installed HWiNFO while the RTSS overlay is on (own settings, shared memory on; your sensor settings, which HWiNFO keeps in the registry, are put aside while it runs and put back afterwards, so nothing set in your HWiNFO changes the overlay and the other way round). **The free version's shared memory stops after a while, so the battery stops updating; for a battery that always runs, activate an HWiNFO Pro license** (Sidebar's copy uses the license of your installation and does not get around the limit) | ❌ install yourself | [hwinfo.com](https://www.hwinfo.com/download/) | its own setup, run it yourself |
 | VB-Audio HiFi-Cable | Sound (surround) | ❌ install yourself | [vb-audio.com/Cable](https://vb-audio.com/Cable/#DownloadASIOBridge), "HiFi-Cable & ASIO Bridge" | `HiFiCableAsioBridgeSetup_v1007.zip` (VB-Audio's own setup window opens; restart afterwards) |
 | An ASIO driver (your sound card's or interface's own, or e.g. [ASIO4ALL](https://asio4all.org/), FlexASIO) | Sound on speakers (real 5.1 / 7.1 through ASIO); not needed for headphones | ❌ install yourself | your sound card's or interface's maker | the driver's own setup, run it yourself (not installed from `Programs`) |
 | Lossless Scaling | Frame Gen and scaling | ❌ buy and install yourself, start it once | Steam | not possible from a file: install it in Steam beforehand |
-| HWiNFO (optional) | Battery (percent, and the remaining time while on battery) in the RTSS overlay; LT MangoHud shows the battery without it. Sidebar runs its own unseen copy of your installed HWiNFO while the RTSS overlay is on (own settings, shared memory on; your sensor settings, which HWiNFO keeps in the registry, are put aside while it runs and put back afterwards, so nothing set in your HWiNFO changes the overlay and the other way round). **The free version's shared memory stops after a while, so the battery stops updating; for a battery that always runs, activate an HWiNFO Pro license** (Sidebar's copy uses the license of your installation and does not get around the limit) | ❌ optional | [hwinfo.com](https://www.hwinfo.com/) | its own setup, run it yourself |
-| PawnIO (optional) | CPU temperature in the LT MangoHud overlay only (not needed for RTSS) | ❌ optional | [PawnIO.Setup releases](https://github.com/namazso/PawnIO.Setup/releases) | `PawnIO_setup.exe` (installed silently, stays installed) |
+| PawnIO | CPU temperature in the LT MangoHud overlay only (not needed for RTSS) | ❌ install yourself | [PawnIO.Setup releases](https://github.com/namazso/PawnIO.Setup/releases) | `PawnIO_setup.exe` (installed silently, stays installed) |
 
 Newer versions work too: only the beginning of the file names matters (`RTSSSetup`, `HiFiCableAsioBridgeSetup`, `PawnIO_setup`), and subfolders of `Programs` are searched as well.
 

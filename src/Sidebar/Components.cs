@@ -36,6 +36,10 @@ internal static class Components
             rtss is not null || copy, rtss is not null ? "Installed" : copy ? "Sidebar's copy (RTSS itself is not installed)" : "Not found",
             rtss is null && !copy ? "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download" : null, "Get RTSS"));
 
+        var hwinfo = HwInfoEngine.InstalledDir() is not null;
+        list.Add(new Item("hwinfo", "RTSS overlay · HWiNFO", "Battery percent and remaining time in the RTSS overlay. Sidebar uses its own copy, your installation stays as it is",
+            hwinfo, hwinfo ? "Installed" : "Not found", hwinfo ? null : "https://www.hwinfo.com/download/", "Get HWiNFO"));
+
         var cable = HiFiCableInstalled();
         list.Add(new Item("hificable", "Surround · VB-Audio HiFi-Cable", "Virtual 7.1 device that games play into",
             cable, cable ? "Installed" : "Not found", cable ? null : "https://vb-audio.com/Cable/#DownloadASIOBridge", "Get HiFi-Cable"));
@@ -44,9 +48,8 @@ internal static class Components
         list.Add(new Item("lossless", "Frame Gen · Lossless Scaling", "Frame Gen and scaling run in your Lossless Scaling (Sidebar adds a profile of its own)",
             ls is not null, ls is null ? "Not installed" : LsController.NeverOpened ? "Installed, but never opened: open it once from Steam and close it again" : "Installed in Steam", ls is null ? "steam://install/993090" : null, "Install with Steam"));
         var pawnio = PawnIOInstalled();
-        list.Add(new Item("pawnio", "CPU temperature · PawnIO", "Optional. Only the LT MangoHud overlay needs it (RTSS does not); without it LT MangoHud shows everything but the CPU temperature",
-            pawnio, pawnio ? "Installed" : "Not installed (optional)", pawnio ? null : "https://github.com/namazso/PawnIO.Setup/releases/latest", "Get PawnIO"));
-
+        list.Add(new Item("pawnio", "LT MangoHud overlay · PawnIO", "CPU temperature in the LT MangoHud overlay",
+            pawnio, pawnio ? "Installed" : "Not found", pawnio ? null : "https://github.com/namazso/PawnIO.Setup/releases/latest", "Get PawnIO"));
 
         return list;
     }

@@ -455,7 +455,7 @@ function setupRows() {
   const rows = [
     { heading: "Setup" },
 
-    { kind: "note", text: "Sidebar brings its own engines. RTSS, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
+    { kind: "note", text: "Sidebar brings its own engines. RTSS, HWiNFO, PawnIO, HiFi-Cable and Lossless Scaling come from their official sites: install what is missing with its button, this page waits and ticks it off as soon as it is there. Sidebar uses its own copies, so your desktop versions stay as they are." },
   ];
   if (components.length === 0) {
     // The programs are still being checked: no "Done" yet, so it cannot be pressed too early.
@@ -477,7 +477,7 @@ function setupRows() {
       rows.push({ kind: "info", label: c.name, sub: (c.found ? "\u2713 " : "\u2717 ") + c.detail + " \u00b7 " + c.purpose });
     }
   }
-  const lacking = components.some((c) => !c.found && ["rtss", "hificable", "lossless"].includes(c.id));
+  const lacking = components.some((c) => !c.found && ["rtss", "hwinfo", "pawnio", "hificable", "lossless"].includes(c.id));
   rows.push({ kind: "action", id: "done", label: lacking ? "Continue without them" : "Done",
     sub: lacking ? "Plugins that need a missing program stay greyed out, with a note, until it is installed" : "",
     run: () => { send({ type: "setupDone" }); openPage("home"); } });
