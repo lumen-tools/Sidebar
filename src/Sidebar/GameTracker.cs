@@ -63,7 +63,7 @@ public sealed class GameTracker : IDisposable
         // Games often make a new window (switching between window and full screen, after a launcher or a loading
         // screen). Checked every second, so Frame Gen, scaling and the shader follow the game to its new window.
         _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _watch.Tick += (_, _) => FollowOrForget();
+        _watch.Tick += (_, _) => { FollowOrForget(); try { FindStarted(); BringToFront(); } catch (Exception ex) { Log.Once("game-start", "[game] a starting game could not be checked: " + ex.Message); } };
         _watch.Start();
     }
 
@@ -77,8 +77,121 @@ public sealed class GameTracker : IDisposable
         if (game is null) return; // desktop, shell or our own window: keep the last game
         if (Current is not null && string.Equals(Current.Exe, game.Exe, StringComparison.OrdinalIgnoreCase) && Current.Window == game.Window) return;
         Current = game;
+        Started(game);
         Changed?.Invoke(game);
     }
+
+    // ---------- a game that starts ----------
+    // Windows does not always put a game in front when it starts: its launcher can leave the focus on the desktop or on
+    // the program that was used before (Red Dead Redemption 2 in a window). Nothing of Sidebar came up then until the
+    // user clicked into the game. So new windows are looked at too, and the game gets the focus while it starts.
+
+    private static readonly TimeSpan StartTime = TimeSpan.FromMinutes(3);
+    private static readonly int[] UserKeys = [0x01, 0x02, 0x04 /* mouse */, 0x09, 0x0D, 0x1B, 0x20, 0x12 /* Alt */, 0x5B, 0x5C /* Windows */];
+    private readonly Dictionary<uint, DateTime> _started = []; // when a process was started, as far as looked up
+    private uint _startingPid;       // the game that starts at the moment (0: none, or left alone)
+    private uint _startedPid;        // the last one, looked after once only
+    private DateTime _startingSince, _frontSince;
+    private int _broughtToFront;
+
+    private DateTime StartOf(uint pid)
+    {
+        if (_started.TryGetValue(pid, out var at)) return at;
+        try { using var p = Process.GetProcessById((int)pid); at = p.StartTime; } catch { at = DateTime.MinValue; }
+        if (_started.Count > 2000) _started.Clear();
+        return _started[pid] = at;
+    }
+
+    /// <summary>
+    /// A game's window that has come up without being in front: of a program started in the last minutes that RTSS knows
+    /// as a game (it draws in 3D), or that covers its whole screen.
+    /// </summary>
+    private void FindStarted()
+    {
+        if (_panelOpen || (Current is not null && Native.IsWindow(Current.Window))) return;
+        List<(IntPtr Window, uint Pid)> fresh = [];
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd) || Native.IsIconic(hwnd)) return true;
+            var pid = Native.PidOf(hwnd);
+            if (pid != 0 && pid != _ownPid && DateTime.Now - StartOf(pid) < StartTime) fresh.Add((hwnd, pid));
+            return true;
+        }, IntPtr.Zero);
+        if (fresh.Count == 0) return;
+        var known = RtssApps();
+        foreach (var (window, pid) in fresh)
+        {
+            if (!known.Contains(pid) && !CoversScreen(window)) continue;
+            if (Identify(window) is not { } game) continue;
+            Log.Info($"[game] {game.Exe} has started without coming to the front");
+            Update(window);
+            return;
+        }
+    }
+
+    private static bool CoversScreen(IntPtr window)
+    {
+        var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
+        return Native.GetWindowRect(window, out var r) && Native.GetMonitorInfo(Native.MonitorOf(window), ref info)
+            && r.Left <= info.rcMonitor.Left && r.Top <= info.rcMonitor.Top && r.Right >= info.rcMonitor.Right && r.Bottom >= info.rcMonitor.Bottom;
+    }
+
+    /// <summary>The processes RTSS draws in (its shared memory).</summary>
+    private static HashSet<uint> RtssApps()
+    {
+        var pids = new HashSet<uint>();
+        try
+        {
+            using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting("RTSSSharedMemoryV2", System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+            if (view.ReadUInt32(0) != 0x52545353) return pids;
+            long size = view.ReadUInt32(8), offset = view.ReadUInt32(12), count = view.ReadUInt32(16);
+            for (long i = 0; i < count; i++) if (view.ReadUInt32(offset + i * size) is var pid and not 0) pids.Add(pid);
+        }
+        catch { } // RTSS does not run
+        return pids;
+    }
+
+    private void Started(GameInfo game)
+    {
+        var pid = Native.PidOf(game.Window);
+        if (pid == 0 || pid == _startedPid) return;
+        _startedPid = pid;
+        _startingPid = DateTime.Now - StartOf(pid) < StartTime ? pid : 0; // not one that ran before Sidebar
+        _startingSince = DateTime.UtcNow;
+        _frontSince = DateTime.MinValue;
+        _broughtToFront = 0;
+        foreach (var key in UserKeys) GetAsyncKeyState(key); // forgets the click that started the game
+    }
+
+    /// <summary>
+    /// Gives the starting game the focus, at most three times in its first half minute, and never once the user has
+    /// clicked or pressed a key: who goes somewhere else meanwhile is left alone.
+    /// </summary>
+    private void BringToFront()
+    {
+        if (_startingPid == 0) return;
+        var now = DateTime.UtcNow;
+        if (now - _startingSince > TimeSpan.FromSeconds(30) || _broughtToFront >= 3 || Current is null || UserKeys.Any(key => GetAsyncKeyState(key) != 0))
+        { _startingPid = 0; return; }
+        if (_panelOpen || Native.PidOf(Current.Window) != _startingPid) return;
+        var front = Native.GetForegroundWindow();
+        if (Native.PidOf(front) == _startingPid)
+        {
+            // In front for good. (It can lose the focus once more right after it came.)
+            if (_frontSince == DateTime.MinValue) _frontSince = now;
+            else if (now - _frontSince > TimeSpan.FromSeconds(8)) _startingPid = 0;
+            return;
+        }
+        _frontSince = DateTime.MinValue;
+        if (now - _startingSince < TimeSpan.FromSeconds(1) || Native.IsIconic(Current.Window) || !IsWindowVisible(Current.Window)) return;
+        _broughtToFront++;
+        var name = System.IO.Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "") is { Length: > 0 } n ? n : "no program";
+        Log.Info($"[game] {Current.Exe} has just started, but {name} is in front: the game gets the focus");
+        Native.SetForegroundWindow(Current.Window);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
     /// <summary>Checks the remembered game window (also when the panel opens).</summary>
     public void ForgetIfClosed() => FollowOrForget();
@@ -108,6 +221,7 @@ public sealed class GameTracker : IDisposable
         else Log.Info($"[game] {old.Exe} has a new window");
         _goneSince = null;
         Current = next;
+        if (next is not null) Started(next);
         Changed?.Invoke(next);
     }
 

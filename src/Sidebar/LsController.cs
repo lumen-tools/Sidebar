@@ -255,9 +255,7 @@ internal sealed class LsController : IDisposable
         if (!Native.InFront(gamePid))
         {
             if (!_waiting) Log.Info("[lossless] waits until the game is in front");
-            if (!_waiting) _waitsSince = DateTime.UtcNow;
             _waiting = true; _frontSince = null;
-            HelpGameToFront(window, gamePid);
             return;
         }
         if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(700)) { _waiting = true; return; }
@@ -547,55 +545,6 @@ internal sealed class LsController : IDisposable
     }
 
     private bool PanelIsOpen { get { lock (_gate) return _panelOpen; } }
-
-    private DateTime _waitsSince;
-    private IntPtr _frontLogged;
-    private uint _helpedFor;          // the game that was looked after last
-    private int _helped;
-    private DateTime _helpUntil;      // its start: the first half minute
-    private static readonly int[] UserKeys = [0x01, 0x02, 0x04 /* mouse */, 0x09, 0x0D, 0x1B, 0x20, 0x12 /* Alt */, 0x5B, 0x5C /* Windows */];
-
-    /// <summary>
-    /// A game that has just started belongs in front. Its launcher can end up giving the focus back to the desktop or to
-    /// the program that was in front before (Red Dead Redemption 2 in a window), and Lossless Scaling would wait until the
-    /// user clicks into the game. So the game gets the focus, but only during its start and only as long as the user has
-    /// not clicked or pressed a key since: who goes somewhere else is left alone.
-    /// </summary>
-    private void HelpGameToFront(IntPtr game, uint gamePid)
-    {
-        var now = DateTime.UtcNow;
-        if (_helpedFor != gamePid)
-        {
-            _helpedFor = gamePid;
-            _helped = 0;
-            _helpUntil = JustStarted(gamePid) ? now.AddSeconds(30) : DateTime.MinValue; // not one that ran before Sidebar
-            foreach (var key in UserKeys) GetAsyncKeyState(key); // forgets the click that started the game
-        }
-        else if (_helpUntil > now && UserKeys.Any(key => GetAsyncKeyState(key) != 0))
-        {
-            _helpUntil = DateTime.MinValue;
-            Log.Info("[lossless] the user clicked or pressed a key: the focus is left alone");
-        }
-        if (now - _waitsSince < TimeSpan.FromSeconds(1)) return;
-        var front = GetForegroundWindow();
-        if (front != _frontLogged)
-        {
-            _frontLogged = front;
-            var name = Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "") is { Length: > 0 } n ? n : "no program";
-            Log.Info($"[lossless] still waits: in front is {name} ({(front == IntPtr.Zero ? "no window" : Native.ClassOf(front))}){(Native.IsIconic(game) ? ", the game is minimized" : "")}");
-        }
-        if (now > _helpUntil || _helped >= 3 || Native.PidOf(front) == gamePid || Native.IsIconic(game) || !IsWindowVisible(game)) return;
-        _helped++;
-        _waitsSince = now;
-        Log.Info("[lossless] the game has just started and is not in front: it gets the focus");
-        SetForegroundWindow(game);
-    }
-
-    private static bool JustStarted(uint pid)
-    {
-        try { using var p = Process.GetProcessById((int)pid); return DateTime.Now - p.StartTime < TimeSpan.FromMinutes(3); }
-        catch { return false; }
-    }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game
