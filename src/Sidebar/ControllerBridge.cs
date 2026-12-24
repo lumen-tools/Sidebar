@@ -268,7 +268,9 @@ internal sealed class ControllerBridge : IDisposable
             // would land behind it, where games that read only the first slot never look: the real controller is
             // switched off while the virtual one is plugged in, and switched on again right after.
             var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
-            if (firstFree > realSlot) switchedOff = SwitchRealOff(realSlot);
+            // It also takes the controller away from a program that has had it open since before Sidebar started (Steam):
+            // hiding only stops it from being opened anew.
+            if (firstFree > realSlot || _realPads == 1) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -355,7 +357,13 @@ internal sealed class ControllerBridge : IDisposable
             {
                 if (device.IsVirtual()) continue;
                 try { device.Disable(); off.Add(device); }
-                catch (Exception ex) { Log.Error($"[controller] {device.InstanceId} could not be switched off", ex); }
+                catch (Exception ex)
+                {
+                    // A program has it open and Windows asks that program first (error 23, Steam on a Legion Go S). The USB
+                    // port is switched off and on instead, as Handheld Companion does: nobody is asked, and it comes back hidden.
+                    if (Replug(device)) { _replugged.Add(device.InstanceId); off.Add(device); Log.Info("[controller] a program had the real controller open: it was plugged in anew"); }
+                    else Log.Error($"[controller] {device.InstanceId} could not be switched off", ex);
+                }
             }
             for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
         }
@@ -363,14 +371,43 @@ internal sealed class ControllerBridge : IDisposable
         return off;
     }
 
+    private static readonly HashSet<string> _replugged = new(StringComparer.OrdinalIgnoreCase); // come back by themselves
+
+    /// <summary>Plugs a USB controller out and in again (its port is switched off for a moment). False if it is no USB device.</summary>
+    private static bool Replug(PnPDevice device)
+    {
+        try
+        {
+            // Up from the controller's part (MI_xx, IG_xx) to the USB device itself.
+            var id = device.InstanceId;
+            for (var i = 0; i < 4 && (id.Contains("&MI_", StringComparison.OrdinalIgnoreCase) || id.Contains("IG_", StringComparison.OrdinalIgnoreCase)); i++)
+            {
+                if (PnPDevice.GetDeviceByInstanceId(id).GetProperty<string>(DevicePropertyKey.Device_Parent) is not { Length: > 0 } parent) return false;
+                id = parent;
+            }
+            if (!id.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase)) return false;
+            PnPDevice.GetDeviceByInstanceId(id).ToUsbPnPDevice().CyclePort();
+            return true;
+        }
+        catch (Exception ex) { Log.Error($"[controller] {device.InstanceId} could not be plugged in anew", ex); return false; }
+    }
+
     /// <summary>Switches the real controllers on again; returns the real controller's new slot (null if unknown).</summary>
     private static int? SwitchRealOn(List<PnPDevice> off, int virtualSlot = -1)
     {
         if (off.Count == 0) return null;
         var before = ConnectedSlots();
-        foreach (var d in off)
+        var replugged = off.Any(d => _replugged.Contains(d.InstanceId));
+        foreach (var d in off.Where(d => !_replugged.Contains(d.InstanceId)))
             try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
         off.Clear(); // switched on: never twice
+        _replugged.Clear();
+        if (replugged)
+        {
+            // Comes back by itself, perhaps before this was called.
+            for (var i = 0; i < 80 && virtualSlot >= 0; i++) { if (RealSlot(virtualSlot) is int back) return back; Thread.Sleep(50); }
+            return null;
+        }
         for (var i = 0; i < 80; i++)
         {
             var added = ConnectedSlots() & ~before;
@@ -483,8 +520,21 @@ internal sealed class ControllerBridge : IDisposable
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }
+        var wasHidden = _hidden.Count > 0;
         ShowAgain();
+        if (wasHidden) ReplugAll();
         if (_hidHide is not null) Log.Info("[controller] real controllers shown again");
+    }
+
+    /// <summary>Programs that were refused the controller look for it again only when it is plugged in.</summary>
+    private static void ReplugAll()
+    {
+        try
+        {
+            for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
+                if (!device.IsVirtual()) { Replug(device); return; }
+        }
+        catch (Exception ex) { Log.Error("[controller] controllers could not be plugged in anew", ex); }
     }
 
     private static void Try(Action a) { try { a(); } catch (Exception ex) { Log.Error("[controller] HidHide entry", ex); } }

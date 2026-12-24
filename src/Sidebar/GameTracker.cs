@@ -215,12 +215,20 @@ public sealed class GameTracker : IDisposable
             return;
         }
         _frontSince = DateTime.MinValue;
+        // Without counted frames it may be any program. And Windows' own full screen surfaces (task view, Game Bar) were
+        // opened by the user, with a controller too.
+        if (DetectedGames.Read() is null) return;
+        if (IsWindowsSurface(front)) { _startingPid = 0; return; }
         if (now - _startingSince < TimeSpan.FromSeconds(1) || Native.IsIconic(Current.Window) || !IsWindowVisible(Current.Window)) return;
         _broughtToFront++;
         var name = System.IO.Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "") is { Length: > 0 } n ? n : "no program";
         Log.Info($"[game] {Current.Exe} has just started, but {name} is in front: the game gets the focus");
         Native.SetForegroundWindow(Current.Window);
     }
+
+    private static bool IsWindowsSurface(IntPtr window) =>
+        System.IO.Path.GetFileName(Native.GetProcessPath(Native.PidOf(window)) ?? "").ToLowerInvariant()
+            is "shellhost.exe" or "shellexperiencehost.exe" or "startmenuexperiencehost.exe" or "searchhost.exe" or "gamebar.exe" or "xboxpcapp.exe" or "xboxpcappce.exe";
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 

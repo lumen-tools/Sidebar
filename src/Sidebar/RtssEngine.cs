@@ -468,6 +468,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             var flags = uint.TryParse(flagsText.Trim(), System.Globalization.NumberStyles.HexNumber, null, out var f) ? f : 1u;
             Ini.Write(config, "Shared", "Flags", (flags | 0x100).ToString("X8"));
             Ini.Write(config, "Plugins", "OverlayEditor.dll", "1");
+            // RTSS's own switch for its warnings at the start ("... components cannot be hooked right now", at every start
+            // of Windows): nobody sees this RTSS, so nobody can answer them.
+            Ini.Write(config, "Settings", "Silent", "1");
             AddLayoutPlugin(config);
 
             Ini.Write(global, "Statistics", "PercentileBuffer", "1"); // ring
@@ -774,7 +777,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             Log.Info("[fps-limit] RTSS copy started");
             StartTrayHider(_process!);
             var started = _process!;
-            ThreadPool.QueueUserWorkItem(_ => DialogDismisser.Watch(started, TimeSpan.FromSeconds(30)));
+            new Thread(() => DialogDismisser.Watch(started, TimeSpan.FromMinutes(3))) { IsBackground = true, Name = "RTSS dialogs" }.Start();
             ResetGlobalProfile();
             ReassertOsdLater(started);
             return true;
@@ -1201,12 +1204,14 @@ internal static class TrayHider
 
 /// <summary>
 /// Sidebar's RTSS runs out of sight, so its message boxes (such as "Direct3D9Ex components cannot be hooked right now")
-/// are answered with OK and written to the log instead of popping up over the desktop or a game.
+/// are answered with OK and written to the log instead of popping up over the desktop or a game. The desktop RTSS says the
+/// same when it starts with Windows while Sidebar's already works; until it is closed its boxes are answered too.
 /// </summary>
 internal static class DialogDismisser
 {
     private const uint WM_COMMAND = 0x0111;
     private const int IDOK = 1;
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
     private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
@@ -1219,31 +1224,45 @@ internal static class DialogDismisser
     public static void Watch(Process process, TimeSpan within)
     {
         var until = DateTime.UtcNow + within;
+        var look = DateTime.MinValue;
+        HashSet<uint> pids = [];
         try
         {
             while (DateTime.UtcNow < until && !process.HasExited)
             {
-                DismissOnce((uint)process.Id);
-                Thread.Sleep(100);
+                if (DateTime.UtcNow >= look)
+                {
+                    look = DateTime.UtcNow + TimeSpan.FromMilliseconds(500);
+                    pids = [(uint)process.Id];
+                    foreach (var p in Process.GetProcessesByName("RTSS")) using (p) pids.Add((uint)p.Id);
+                }
+                DismissOnce(pids);
+                Thread.Sleep(50);
             }
         }
         catch { }
     }
 
-    private static void DismissOnce(uint pid)
+    private static void DismissOnce(HashSet<uint> pids)
     {
         EnumWindows((hwnd, _) =>
         {
             GetWindowThreadProcessId(hwnd, out var owner);
-            if (owner != pid || !IsWindowVisible(hwnd) || Class(hwnd) != "#32770") return true;
+            if (!pids.Contains(owner) || !IsWindowVisible(hwnd) || Class(hwnd) != "#32770") return true;
             var message = new System.Text.StringBuilder();
+            var parts = 0;
+            var button = IntPtr.Zero;
             EnumChildWindows(hwnd, (child, _) =>
             {
+                parts++;
+                if (button == IntPtr.Zero && Class(child) == "Button") button = child;
                 if (Class(child) == "Static") message.Append(Text(child)).Append(' ');
                 return true;
             }, IntPtr.Zero);
-            Log.Info($"[fps-limit] RTSS said: {message.ToString().Trim()} (answered OK)");
-            PostMessage(hwnd, WM_COMMAND, (IntPtr)IDOK, IntPtr.Zero);
+            if (parts > 4 || message.ToString().Trim().Length == 0) return true; // no message box (RTSS's own window is a dialog too)
+            Log.Once("rtss-said", $"[fps-limit] RTSS said: {message.ToString().Trim()} (answered)");
+            // A box with a single OK button has another id than IDOK for it: the button's own id counts.
+            PostMessage(hwnd, WM_COMMAND, (IntPtr)(button != IntPtr.Zero ? GetDlgCtrlID(button) : IDOK), button);
             return true;
         }, IntPtr.Zero);
     }

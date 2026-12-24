@@ -93,6 +93,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         }
         try
         {
+            LogUnexpectedEnd();
             Directory.CreateDirectory(_dataDir);
             DesktopCloser.Close(DesktopCloser.MangoHud);
             _process = Process.Start(new ProcessStartInfo(_exe, $"--embedded \"{_dataDir}\"")
@@ -112,6 +113,20 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
             Log.Error("overlay engine could not start", ex);
             return false;
         }
+    }
+
+    /// <summary>The engine ended without being told to: how, and the last lines of its own log, once per session.</summary>
+    private void LogUnexpectedEnd()
+    {
+        if (_process is not { HasExited: true } ended) return;
+        try
+        {
+            using var file = new FileStream(Path.Combine(_dataDir, "MangoHud", "app.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(file);
+            var last = reader.ReadToEnd().Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(25);
+            Log.Once("overlay-ended", $"[overlay] the engine had ended by itself (exit code 0x{ended.ExitCode:X}); its log:" + string.Concat(last.Select(l => Environment.NewLine + "    " + l)));
+        }
+        catch (Exception ex) { Log.Once("overlay-ended", $"[overlay] the engine had ended by itself: {ex.Message}"); }
     }
 
     private static IntPtr FindEngineWindow() => FindWindow(WindowClass, null);
