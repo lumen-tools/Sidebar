@@ -1,5 +1,5 @@
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..3ab16fd 100644
+index febd50e..9892527 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
 @@ -99,6 +99,13 @@ static const wchar_t* kScaleNames[2] = {
@@ -151,7 +151,35 @@ index febd50e..3ab16fd 100644
  static HWND find_ls_window(const RECT& game)
  {
      MONITORINFO mi = { sizeof(mi) };
-@@ -853,7 +936,7 @@ struct overlay_gfx {
+@@ -654,6 +737,9 @@ static target_t pick_target_impl(HWND own_overlay)
+     static ULONGLONG sticky_seen = 0;
+     ULONGLONG now = GetTickCount64();
+     bool sticky = fg_pid && fg_pid == sticky_pid && now - sticky_seen < 15000;
++    // Also when no frames of it are counted: under Lossless Scaling's picture Windows may not report the game's own
++    // frames as shown, and while the frame counting starts again there are none at all.
++    bool held = fg_pid && fg_pid == sticky_pid && (lt_etw::troubled() || find_ls_window(mon));
+ 
+     // Program on the bypass list in front: no overlay at all, not even with
+     // "Show always".
+@@ -676,7 +762,7 @@ static target_t pick_target_impl(HWND own_overlay)
+     if (fg && fg != own_overlay && fg_pid != GetCurrentProcessId() && IsWindowVisible(fg) && !IsIconic(fg)) {
+         std::wstring name = process_name(fg_pid);
+         int presents = lt_etw::presents_last_second(fg_pid);
+-        if (!is_not_game(name) && (presents >= 10 || (sticky && presents > 0) || (sticky && now - sticky_seen < 3000))) {
++        if (!is_not_game(name) && (presents >= 10 || held || (sticky && presents > 0) || (sticky && now - sticky_seen < 3000))) {
+             RECT wr;
+             GetWindowRect(fg, &wr);
+             bool fullscreen = wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right && wr.bottom >= mon.bottom;
+@@ -703,7 +789,7 @@ static target_t pick_target_impl(HWND own_overlay)
+     }
+ 
+     if (is_game) {
+-        if (lt_etw::presents_last_second(fg_pid) > 0) { sticky_pid = fg_pid; sticky_seen = now; }
++        if (lt_etw::presents_last_second(fg_pid) > 0 || held) { sticky_pid = fg_pid; sticky_seen = now; }
+         t.show = true;
+         t.pid = fg_pid;
+         t.rect = game_rect;
+@@ -853,7 +939,7 @@ struct overlay_gfx {
          cpu = cpu_mode;
          hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
                                 WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
@@ -160,7 +188,7 @@ index febd50e..3ab16fd 100644
                                 0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
          if (!hwnd) return false;
          if (cpu) {
-@@ -1012,11 +1095,12 @@ static void overlay_main()
+@@ -1012,11 +1098,12 @@ static void overlay_main()
  
      bool visible = false;
      HWND ls_wnd = nullptr;   // Lossless Scaling's window while it scales the game
@@ -174,7 +202,7 @@ index febd50e..3ab16fd 100644
      DWORD last_pid = 0;
      bool new_target = false;
      int last_shown = -1;          // logged frame source: 1 shown, 0 presents
-@@ -1074,11 +1158,14 @@ static void overlay_main()
+@@ -1074,11 +1161,14 @@ static void overlay_main()
              // a new game frame: wrong base frame rate and uneven pacing.
              // Only then, so screenshots and recordings still show it.
              HWND ls = (tgt.show && !tgt.desktop) ? find_ls_window(tgt.rect) : nullptr;
@@ -193,7 +221,7 @@ index febd50e..3ab16fd 100644
                  last_topmost = 0;
              }
          }
-@@ -1105,7 +1192,7 @@ static void overlay_main()
+@@ -1105,7 +1195,7 @@ static void overlay_main()
                  log_line(L"overlay drawn on the %ls", gfx.cpu ? L"CPU" : L"GPU");
              }
              ImGui_ImplDX11_Init(gfx.dev, gfx.ctx);
@@ -202,7 +230,7 @@ index febd50e..3ab16fd 100644
              visible = false;   // show and place the new window below
          }
  
-@@ -1122,16 +1209,26 @@ static void overlay_main()
+@@ -1122,16 +1212,26 @@ static void overlay_main()
              continue;
          }
  
@@ -232,7 +260,7 @@ index febd50e..3ab16fd 100644
          } else if (now - last_topmost > 1000) {
              // Fullscreen games are often topmost too; stay above them.
              SetWindowPos(gfx.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1443,7 +1540,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1443,7 +1543,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -241,7 +269,7 @@ index febd50e..3ab16fd 100644
      return 0;
  }
  
-@@ -1473,6 +1570,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1573,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -249,7 +277,7 @@ index febd50e..3ab16fd 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1586,7 @@ static void tray_add()
+@@ -1488,6 +1589,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -257,7 +285,7 @@ index febd50e..3ab16fd 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1597,7 @@ static void tray_update()
+@@ -1498,6 +1600,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -265,7 +293,7 @@ index febd50e..3ab16fd 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1610,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1613,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -273,7 +301,7 @@ index febd50e..3ab16fd 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +1990,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +1993,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -281,7 +309,7 @@ index febd50e..3ab16fd 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2179,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2182,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -289,7 +317,7 @@ index febd50e..3ab16fd 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2185,10 +2288,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2291,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -321,7 +349,7 @@ index febd50e..3ab16fd 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2326,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2329,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -330,7 +358,7 @@ index febd50e..3ab16fd 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2342,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2345,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -339,7 +367,7 @@ index febd50e..3ab16fd 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2371,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2374,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -348,7 +376,7 @@ index febd50e..3ab16fd 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2398,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2401,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;
@@ -369,11 +397,22 @@ index febd50e..3ab16fd 100644
      tray_add();
  
 diff --git a/fork/src/app/lt_etw.cpp b/fork/src/app/lt_etw.cpp
-index fcc7d0e..b7241c7 100644
+index fcc7d0e..8c435f1 100644
 --- a/fork/src/app/lt_etw.cpp
 +++ b/fork/src/app/lt_etw.cpp
-@@ -21,6 +21,8 @@
+@@ -15,12 +15,19 @@
+ #include <memory>
+ #include <unordered_map>
+ #include <vector>
++#include <algorithm>
++#include <cstdarg>
++#include <cstdio>
  
+ #include "presentmon/PresentData/PresentMonTraceConsumer.hpp"
+ #include "presentmon/PresentData/PresentMonTraceSession.hpp"
+ 
++extern void (*lt_log_hook)(const char*);
++
  static const wchar_t* kSession = L"LTMangoHudWindowsTrace";
  
 +void lt_etw::set_session_name(const wchar_t* name) { kSession = name; }
@@ -381,30 +420,270 @@ index fcc7d0e..b7241c7 100644
  namespace {
  struct chain_t {
      uint64_t last_screen = 0;           // QPC of the last frame shown on screen
-@@ -157,8 +159,10 @@ start_result start()
-     });
+@@ -40,11 +47,23 @@ struct proc_t {
+ 
+ std::mutex g_mtx;
+ std::unordered_map<DWORD, proc_t> g_procs;
+-std::unique_ptr<PMTraceConsumer> g_consumer;
+-std::unique_ptr<PMTraceSession> g_pm;
+-std::thread g_thread;
+-std::thread g_pump_thread;
++
++// One trace session with its threads. The threads hold it too: one that hangs can be left behind while a new session
++// takes over (see watch()).
++struct trace_t {
++    PMTraceConsumer consumer;
++    PMTraceSession pm;
++    std::atomic<bool> run{true};
++    std::atomic<bool> pump_done{false}, trace_done{false};
++    std::atomic<DWORD> trace_tid{0};
++    std::atomic<ULONGLONG> last_present{0};   // when the last present came through (ms)
++};
++std::shared_ptr<trace_t> g_trace;             // under g_ctl
++std::mutex g_ctl;                             // start, stop and restart
++std::thread g_watch_thread;
+ std::atomic<bool> g_running{false};
++std::atomic<ULONGLONG> g_trouble_until{0};
++std::atomic<unsigned long> g_lost_before{0};  // events lost by earlier sessions
+ double g_ns_per_tick = 0;
+ 
+ void trim(std::deque<ULONGLONG>& d, ULONGLONG now)
+@@ -102,78 +121,170 @@ void add_present(const PresentEvent& p, ULONGLONG now)
+     trim(c.shown_ticks, now);
+ }
+ 
+-void pump()
++void pump(trace_t& t)
+ {
+     std::vector<std::shared_ptr<PresentEvent>> presents;
+     std::vector<ProcessEvent> processes;
+-    g_consumer->DequeuePresentEvents(presents);
+-    g_consumer->DequeueProcessEvents(processes);   // not used; keeps the queue empty
++    t.consumer.DequeuePresentEvents(presents);
++    t.consumer.DequeueProcessEvents(processes);   // not used; keeps the queue empty
+     if (presents.empty()) return;
+     ULONGLONG now = GetTickCount64();
++    t.last_present = now;
+     std::lock_guard<std::mutex> lk(g_mtx);
+     for (const auto& p : presents)
+         if (p) add_present(*p, now);
+ }
+-} // namespace
+-
+-namespace lt_etw {
+ 
+-unsigned long events_lost()
++void say(const char* fmt, ...)
+ {
+-    if (!g_running || !g_pm) return 0;
+-    EtwStatus st = {};
+-    if (!g_pm->QueryEtwStatus(&st)) return 0;
+-    return st.mEtwEventsLost + st.mEtwBuffersLost;
++    if (!lt_log_hook) return;
++    char b[256];
++    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
++    lt_log_hook(b);
+ }
+ 
+-start_result start()
++ULONG open_trace(std::shared_ptr<trace_t>& out)
+ {
+-    if (g_running) return start_result::ok;
+     StopNamedTraceSession(kSession);   // stale session of an earlier run
+-
+-    g_consumer = std::make_unique<PMTraceConsumer>();
+-    g_consumer->mTrackDisplay = true;
+-    g_pm = std::make_unique<PMTraceSession>();
+-    g_pm->mPMConsumer = g_consumer.get();
+-    ULONG st = g_pm->Start(nullptr, kSession);
+-    if (st == ERROR_ALREADY_EXISTS) {
++    std::shared_ptr<trace_t> t;
++    ULONG st = ERROR_SUCCESS;
++    for (int attempt = 0; attempt < 2; attempt++) {
++        t = std::make_shared<trace_t>();
++        t->consumer.mTrackDisplay = true;
++        t->pm.mPMConsumer = &t->consumer;
++        st = t->pm.Start(nullptr, kSession);
++        if (st != ERROR_ALREADY_EXISTS) break;
+         StopNamedTraceSession(kSession);
+-        st = g_pm->Start(nullptr, kSession);
+     }
+-    if (st != ERROR_SUCCESS) {
+-        g_pm.reset();
+-        g_consumer.reset();
+-        return st == ERROR_ACCESS_DENIED ? start_result::access_denied : start_result::failed;
+-    }
+-    g_ns_per_tick = 1e9 / (double)g_pm->mTimestampFrequency.QuadPart;
+-    g_running = true;
++    if (st != ERROR_SUCCESS) return st;
++    g_ns_per_tick = 1e9 / (double)t->pm.mTimestampFrequency.QuadPart;
++    t->last_present = GetTickCount64();
+ 
+-    TRACEHANDLE th = g_pm->mTraceHandle;
+-    g_thread = std::thread([th] {
++    std::thread([t] {
+         lt_reserve_crash_stack();
++        t->trace_tid = GetCurrentThreadId();
+         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+-        TRACEHANDLE h = th;
++        TRACEHANDLE h = t->pm.mTraceHandle;
+         ProcessTrace(&h, 1, nullptr, nullptr);
+-    });
++        t->trace_done = true;
++    }).detach();
  
      // ETW delivers real-time events in batches (about once per second), which
 -    // makes the frame-time graph jump. Flush every few ms and hand the
 -    // finished presents over right away.
+-    g_pump_thread = std::thread([] {
 +    // makes the frame-time graph jump. Flush often and hand the finished
 +    // presents over right away - but not too often: every flush hands over one
 +    // buffer per CPU core, and with thousands of them per second Windows runs
 +    // out of buffers and drops events ("ETW: events lost", wrong frame rates).
-     g_pump_thread = std::thread([] {
++    std::thread([t] {
          lt_reserve_crash_stack();
-         while (g_running) {
-@@ -171,7 +175,7 @@ start_result start()
-                 ControlTraceW(s, nullptr, p, EVENT_TRACE_CONTROL_FLUSH);
-             }
-             pump();
+-        while (g_running) {
+-            TRACEHANDLE s = g_pm->mSessionHandle;
+-            if (s) {
+-                std::vector<char> buf(sizeof(EVENT_TRACE_PROPERTIES) + 1024, 0);
+-                auto* p = (EVENT_TRACE_PROPERTIES*)buf.data();
+-                p->Wnode.BufferSize = (ULONG)buf.size();
+-                p->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+-                ControlTraceW(s, nullptr, p, EVENT_TRACE_CONTROL_FLUSH);
+-            }
+-            pump();
 -            Sleep(8);
++        const TRACEHANDLE s = t->pm.mSessionHandle;
++        while (t->run) {
++            std::vector<char> buf(sizeof(EVENT_TRACE_PROPERTIES) + 1024, 0);
++            auto* p = (EVENT_TRACE_PROPERTIES*)buf.data();
++            p->Wnode.BufferSize = (ULONG)buf.size();
++            p->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
++            ControlTraceW(s, nullptr, p, EVENT_TRACE_CONTROL_FLUSH);
++            pump(*t);
 +            Sleep(20);
++        }
++        t->pump_done = true;
++    }).detach();
++    out = t;
++    return ERROR_SUCCESS;
++}
++
++bool wait_for(const std::atomic<bool>& done, int ms)
++{
++    for (; !done && ms > 0; ms -= 10) Sleep(10);
++    return done;
++}
++
++// Ends a session. Never waits for a thread that hangs: it is left behind (at idle priority, so it takes no time from
++// the game) with the objects it uses.
++void close_trace(const std::shared_ptr<trace_t>& t)
++{
++    t->run = false;
++    bool pump_ok = wait_for(t->pump_done, 1000);
++    t->pm.Stop();
++    bool trace_ok = wait_for(t->trace_done, 2000);
++    if (!trace_ok)
++        if (HANDLE h = OpenThread(THREAD_SET_INFORMATION, FALSE, t->trace_tid)) {
++            SetThreadPriority(h, THREAD_PRIORITY_IDLE);
++            CloseHandle(h);
          }
-     });
+-    });
++    if (!pump_ok || !trace_ok)
++        say("ETW: reader thread hangs (%s)", trace_ok ? "pump" : "trace");
++}
++
++// Once a second: is the session still read? If its reader hangs or cannot keep up, Windows drops the events from then
++// on, no program seems to draw frames any more, and the overlay would stay hidden until LT MangoHud is restarted
++// (seen with Red Dead Redemption 2 and Lossless Scaling). Then the session is started again.
++void watch()
++{
++    unsigned long lost_before = 0;
++    int losing = 0, unread = 0;
++    ULONGLONG not_before = 0, pause = 15000;
++    std::shared_ptr<trace_t> seen;
++    while (g_running) {
++        for (int i = 0; i < 10 && g_running; i++) Sleep(100);
++        std::lock_guard<std::mutex> ctl(g_ctl);
++        if (!g_running) break;
++        ULONGLONG now = GetTickCount64();
++        if (!g_trace) {   // the last restart failed
++            if (now < not_before) continue;
++        } else {
++            EtwStatus st = {};
++            if (!g_trace->pm.QueryEtwStatus(&st)) continue;
++            unsigned long lost = st.mEtwEventsLost + st.mEtwBuffersLost;
++            if (g_trace != seen) { seen = g_trace; lost_before = lost; losing = unread = 0; continue; }
++            losing = lost - lost_before > 200 ? losing + 1 : 0;
++            lost_before = lost;
++            // Many full buffers while not one present comes through: the reader does not read.
++            bool silent = now - g_trace->last_present > 2000;
++            unread = (silent && st.mEtwBuffersInUse > 1000) || g_trace->trace_done ? unread + 1 : 0;
++            if (losing || unread) g_trouble_until = now + 4000;
++            if ((losing < 3 && unread < 2) || now < not_before) continue;
++            say("ETW: %s (%lu events lost, %lu of %lu buffers waiting), starting it again",
++                g_trace->trace_done ? "reader ended" : silent ? "nothing is read any more" : "reader cannot keep up",
++                lost, (unsigned long)st.mEtwBuffersInUse, (unsigned long)st.mEtwTotalBuffers);
++            g_lost_before += lost;
++            g_trouble_until = now + 12000;
++            auto old = g_trace;
++            g_trace.reset();
++            close_trace(old);
++            std::lock_guard<std::mutex> lk(g_mtx);
++            g_procs.clear();
++        }
++        ULONG st = open_trace(g_trace);
++        say(st == ERROR_SUCCESS ? "ETW: started again" : "ETW: could not be started again (%lu)", (unsigned long)st);
++        g_trouble_until = GetTickCount64() + 6000;
++        not_before = GetTickCount64() + pause;
++        pause = std::min<ULONGLONG>(pause * 2, 300000);   // never again and again in a row
++    }
++}
++} // namespace
++
++namespace lt_etw {
++
++unsigned long events_lost()
++{
++    std::unique_lock<std::mutex> ctl(g_ctl, std::try_to_lock);
++    if (!ctl || !g_running || !g_trace) return g_lost_before;
++    EtwStatus st = {};
++    if (!g_trace->pm.QueryEtwStatus(&st)) return g_lost_before;
++    return g_lost_before + st.mEtwEventsLost + st.mEtwBuffersLost;
++}
++
++bool troubled() { return GetTickCount64() < g_trouble_until; }
++
++start_result start()
++{
++    std::lock_guard<std::mutex> ctl(g_ctl);
++    if (g_running) return start_result::ok;
++    ULONG st = open_trace(g_trace);
++    if (st != ERROR_SUCCESS)
++        return st == ERROR_ACCESS_DENIED ? start_result::access_denied : start_result::failed;
++    g_running = true;
++    g_watch_thread = std::thread([] { lt_reserve_crash_stack(); watch(); });
      return start_result::ok;
+ }
+ 
+@@ -181,11 +292,10 @@ void stop()
+ {
+     if (!g_running) return;
+     g_running = false;
+-    if (g_pump_thread.joinable()) g_pump_thread.join();
+-    g_pm->Stop();
+-    if (g_thread.joinable()) g_thread.join();
+-    g_pm.reset();
+-    g_consumer.reset();
++    if (g_watch_thread.joinable()) g_watch_thread.join();
++    std::lock_guard<std::mutex> ctl(g_ctl);
++    if (g_trace) close_trace(g_trace);
++    g_trace.reset();
+ }
+ 
+ int presents_last_second(DWORD pid)
 diff --git a/fork/src/app/lt_etw.h b/fork/src/app/lt_etw.h
-index 0ba27a6..72f0620 100644
+index 0ba27a6..08e3e23 100644
 --- a/fork/src/app/lt_etw.h
 +++ b/fork/src/app/lt_etw.h
 @@ -12,6 +12,10 @@ namespace lt_etw {
@@ -417,6 +696,53 @@ index 0ba27a6..72f0620 100644
 +
  start_result start();
  void stop();
+ 
+@@ -27,4 +31,8 @@ std::vector<uint64_t> drain(DWORD pid, bool* shown = nullptr);
+ // Events Windows dropped because the buffers were full (since start).
+ unsigned long events_lost();
+ 
++// True while frames cannot be counted because the ETW session hangs or is being started again: a game that was seen
++// before is then still a game.
++bool troubled();
++
+ }
+diff --git a/fork/src/app/presentmon/PresentData/PresentMonTraceConsumer.cpp b/fork/src/app/presentmon/PresentData/PresentMonTraceConsumer.cpp
+index c49df7b..74ddb1b 100644
+--- a/fork/src/app/presentmon/PresentData/PresentMonTraceConsumer.cpp
++++ b/fork/src/app/presentmon/PresentData/PresentMonTraceConsumer.cpp
+@@ -2155,7 +2155,16 @@ void PMTraceConsumer::RemoveLostPresent(std::shared_ptr<PresentEvent> p)
+             // Make ready for dequeue
+             UpdateReadyCount(true);
+         }
+-        // If not waiting for Present_Stop, it should already be cleaned up properly
++        // If not waiting for Present_Stop, it should already be cleaned up properly.
++        // LT MangoHud: "should". Callers look the present up again after this call until they find another one, so one
++        // that is still in a map keeps the trace thread in an endless loop, and every later event is lost. Make sure.
++        else {
++            StopTrackingPresent(p);
++            for (auto ii = mPresentByThreadId.begin(); ii != mPresentByThreadId.end(); ) {
++                if (ii->second == p) ii = mPresentByThreadId.erase(ii);
++                else ++ii;
++            }
++        }
+     }
+     else {
+         // Present is not completed yet - complete it normally
+@@ -2178,9 +2187,13 @@ void PMTraceConsumer::CompletePresent(std::shared_ptr<PresentEvent> const& p)
+     //
+     // We handle this by throwing away all queued presents up to this point.
+     if (!mHasCompletedAPresent && !p->IsLost) {
+-        for (auto const& pr : mOrderedPresentsByProcessId) {
++        for (auto& pr : mOrderedPresentsByProcessId) {
+             for (auto orderedPresents = &pr.second; !orderedPresents->empty(); ) {
+-                RemoveLostPresent(orderedPresents->begin()->second);
++                auto first = orderedPresents->begin()->second;
++                RemoveLostPresent(first);
++                // LT MangoHud: never the same one twice (endless loop).
++                if (!orderedPresents->empty() && orderedPresents->begin()->second == first)
++                    orderedPresents->erase(orderedPresents->begin());
+             }
+         }
  
 diff --git a/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp b/fork/src/app/presentmon/PresentData/PresentMonTraceSession.cpp
 index 374ff9e..72ce11e 100644
