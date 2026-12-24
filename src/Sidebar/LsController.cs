@@ -50,6 +50,12 @@ internal sealed class LsController : IDisposable
     private DateTime _startedAt;
 
     public bool Active => _ours;
+    /// <summary>Since when its picture is on the game (UTC); null: it does not scale (yet).</summary>
+    public DateTime? ScalingSince { get { var t = Interlocked.Read(ref _scalingSince); return t == 0 ? null : new DateTime(t, DateTimeKind.Utc); } }
+    private long _scalingSince;
+    private volatile bool _leftToUser; // switched off or on with its own hotkey: Sidebar no longer follows it
+    /// <summary>It scales the game, or will once its countdown is over.</summary>
+    public bool Scales { get { lock (_gate) return _profile is not null && !_leftToUser && (_manual ? _pressed : _gamePid != 0 && _doneFor != _gamePid); } }
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
     /// <summary>Lossless Scaling's countdown before it scales: every number, then null once it is over or cut off.</summary>
@@ -186,6 +192,7 @@ internal sealed class LsController : IDisposable
                 if (!PictureShown()) { shown = null; continue; }
                 if (DateTime.UtcNow - (shown ??= DateTime.UtcNow) < TimeSpan.FromSeconds(2)) continue;
                 Log.Info("[lossless] scaling");
+                Interlocked.Exchange(ref _scalingSince, DateTime.UtcNow.Ticks);
                 return;
             }
         }
@@ -367,6 +374,8 @@ internal sealed class LsController : IDisposable
     /// its size back), and ends it after 4 seconds.</summary>
     private void CloseAll()
     {
+        Interlocked.Exchange(ref _scalingSince, 0);
+        _leftToUser = false;
         lock (_countdownGate) { _generation++; Countdown?.Invoke(null); }
         foreach (var p in Process.GetProcessesByName(ProcessName))
         {
@@ -406,6 +415,7 @@ internal sealed class LsController : IDisposable
                 if (hotkey && DateTime.UtcNow - pressed > TimeSpan.FromSeconds(1) && IsDown(key) && modifiers.All(m => IsDown(m)))
                 {
                     Log.Info("[lossless] its own hotkey was pressed: left to the user");
+                    _leftToUser = true;
                     return;
                 }
             }
@@ -419,6 +429,7 @@ internal sealed class LsController : IDisposable
                 if (scaledAt is null && now - shown > TimeSpan.FromSeconds(2))
                 {
                     scaledAt = shown;
+                    Interlocked.Exchange(ref _scalingSince, now.Ticks);
                     Log.Info("[lossless] scaling");
                     SetFailed("");
                 }

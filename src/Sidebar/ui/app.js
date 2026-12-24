@@ -47,6 +47,7 @@ let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
 function openPage(p) {
+  endPctCapture();
   closePicker();
   if (p === "shader") send({ type: "shaderParams" });
   page = p;
@@ -645,6 +646,46 @@ function overlayHiddenRows() {
   return rows;
 }
 
+// "Reset 1% low" and its own shortcut (none until the user sets one).
+let capturingPct = false;
+
+function resetPctRows() {
+  const rows = [{ kind: "action", id: "resetPct", label: "Reset 1% low",
+    sub: "Closes Sidebar and resets 5 seconds later. With Lossless Scaling, 5 seconds after it scales",
+    run: () => send({ type: "overlayResetPct" }) }];
+  if (state.resetPctShortcut && !capturingPct)
+    rows.push({ kind: "remove", id: "resetPctRemove", label: "Shortcut: " + state.resetPctShortcut,
+      run: () => send({ type: "resetPctShortcut", modifiers: 0, key: 0 }) });
+  rows.push({ kind: "action", id: "resetPctKey",
+    label: capturingPct ? "Press the keys\u2026" : state.resetPctShortcut ? "Change shortcut" : "Set a shortcut",
+    sub: capturingPct ? "With Ctrl, Alt, Shift or Win, or an F key alone \u00b7 Esc: cancel"
+      : state.resetPctTaken ? "\u26a0 Another program uses this shortcut. Choose another one"
+      : state.resetPctShortcut ? "" : "No shortcut",
+    run: () => { capturingPct = true; send({ type: "resetPctCapture" }); render(); } });
+  return rows;
+}
+
+function endPctCapture() {
+  if (!capturingPct) return;
+  capturingPct = false;
+  send({ type: "resetPctCancel" });
+  render();
+}
+
+// While "Press the keys..." is shown, the next key with a modifier (or an F key) becomes the shortcut.
+function capturePct(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === "Escape") { endPctCapture(); return; }
+  const vk = e.keyCode; // Windows' own key codes
+  if (!vk || vk >= 229 || [16, 17, 18, 91, 92, 93].includes(vk)) return; // wait for the main key
+  const modifiers = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  if (!modifiers && !(vk >= 112 && vk <= 135)) return; // a plain key would get in the way while playing
+  capturingPct = false;
+  send({ type: "resetPctShortcut", modifiers, key: vk });
+  render();
+}
+
 function overlayRows() {
   const s = state.settings;
   // Two engines with the same MangoHud look: LT MangoHud Windows (a window above the game, levels 1-4, also on the
@@ -679,12 +720,11 @@ function overlayRows() {
       run: () => openPage("overlayHidden") },
     { heading: "Frame times" },
     { kind: "switch", id: "overlayOnePct", label: "1% low", value: !!s.overlayOnePct, sub: rtss ? "Levels 2 and 3" : "Levels 2\u20134" },
+    ...(s.overlayOnePct ? resetPctRows() : []),
     ...(rtss ? [
       { heading: "Frame Gen" },
       { kind: "switch", id: "overlayGeneratedFrames", label: "Show generated frames", value: !!s.overlayGeneratedFrames,
-        sub: "Counts the frames shown on screen: for Lossless Scaling, NVIDIA Smooth Motion and AMD AFMF" }] : [
-      { kind: "action", id: "resetPct", label: "Start 1% low over",
-        run: () => send({ type: "overlayResetPct" }) }]),
+        sub: "Counts the frames shown on screen: for Lossless Scaling, NVIDIA Smooth Motion and AMD AFMF" }] : []),
   ];
 }
 
@@ -1277,6 +1317,7 @@ function switchPage(dir) {
 }
 
 function nav(key) {
+  if (capturingPct) { if (key === "b") endPctCapture(); return; }
   if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
@@ -1303,6 +1344,7 @@ function nav(key) {
 // ---------- input ----------
 
 document.addEventListener("keydown", (e) => {
+  if (capturingPct) { capturePct(e); return; }
   if (e.target && e.target.classList && e.target.classList.contains("slider-number")) {
     if (e.key === "Escape") e.target.blur();
     return; // typing a number: arrows and digits belong to the field
@@ -1375,6 +1417,8 @@ if (host) {
       if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);
+    } else if (msg.type === "hidden") {
+      if (capturingPct) { capturingPct = false; render(); }
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {

@@ -311,6 +311,15 @@ public sealed class ProfileStore
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
         public List<string> OverlayHidden { get; set; } = new();
+        // Shortcut for "Reset 1% low", the same for every game: modifiers (MOD_...) and virtual key; key 0: none.
+        public uint ResetPctModifiers { get; set; }
+        public uint ResetPctKey { get; set; }
+    }
+
+    public (uint Modifiers, uint Key) ResetPctShortcut
+    {
+        get => (_model.ResetPctModifiers, _model.ResetPctKey);
+        set { (_model.ResetPctModifiers, _model.ResetPctKey) = value; Save(); }
     }
 
     public IReadOnlyList<string> OverlayHidden => _model.OverlayHidden ??= new();
@@ -505,6 +514,7 @@ public sealed class ProfileStore
             _ => null,
         };
         if (belongs is null) return;
+        if (plugin == "overlay") _model.ResetPctModifiers = _model.ResetPctKey = 0;
         var defaults = new PanelSettings();
         var props = typeof(PanelSettings).GetProperties().Where(p => p.CanRead && p.CanWrite && belongs(p.Name)).ToList();
         var all = new[] { _model.Global }.Concat(_model.Games.Values.Select(g => g.Settings)).Where(x => x is not null);

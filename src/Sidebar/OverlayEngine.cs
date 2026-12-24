@@ -65,7 +65,7 @@ internal sealed class OverlayEngine : IEngine, IDisposable, IDesktopCounterpart
         Log.Info($"[overlay] {all}");
     }
 
-    /// <summary>Starts the 1% low over.</summary>
+    /// <summary>Starts the 1% low over, also the one the RTSS overlay shows for generated frames.</summary>
     public void ResetOnePercentLow()
     {
         var wnd = FindEngineWindow();

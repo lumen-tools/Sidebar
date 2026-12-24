@@ -89,14 +89,45 @@ public sealed class EngineHost : IDisposable
     public void SetHeadphonesDevice(string id) => _surround.SetHeadphonesDevice(id);
     public Dictionary<string, string> OutputModes => _surround.OutputModes;
     public void SetOutputMode(string output, string mode) => _surround.SetOutputMode(output, mode);
-    public void ResetOnePercentLow() => _overlay.ResetOnePercentLow();
+
+    /// <summary>
+    /// Starts the 1% low over, for both overlay engines. From the panel: five seconds after it has closed, so closing it
+    /// is not counted. While Lossless Scaling is only about to scale, five seconds after it does. The shortcut in a game
+    /// has nothing to wait for otherwise. A new press replaces the one before.
+    /// </summary>
+    public void ResetOnePercentLow(bool fromPanel)
+    {
+        var run = Interlocked.Increment(ref _resetRun);
+        _ = Task.Run(async () =>
+        {
+            var wait = TimeSpan.FromSeconds(5);
+            DateTime asked = DateTime.UtcNow, closed = asked;
+            while (!_stopping && run == Volatile.Read(ref _resetRun))
+            {
+                var now = DateTime.UtcNow;
+                if (_panelOpen) { closed = now; fromPanel = true; }
+                else if ((!fromPanel || now - closed >= wait)
+                         && (!_frameGen.Scales || _frameGen.ScalingSince is { } since && now - since >= wait || now - asked > TimeSpan.FromMinutes(2)))
+                {
+                    _overlay.ResetOnePercentLow();
+                    _fps.ResetOnePercentLow();
+                    Log.Info($"[overlay] 1% low starts over ({(now - asked).TotalSeconds:0} s after the {(fromPanel ? "button" : "shortcut")})");
+                    return;
+                }
+                await Task.Delay(100);
+            }
+        });
+    }
+    private int _resetRun;
+    private volatile bool _panelOpen;
+
     public bool FrameGenActive => _frameGen.Active;
     public bool ManualScaling => _frameGen.ManualScaling;
     public void ScaleNow() => _frameGen.ScaleNow();
     public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
-    public void PanelChanged(bool open) { _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); }
+    public void PanelChanged(bool open) { _panelOpen = open; _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); }
     /// <summary>ASIO drivers that are not running (interface not connected, or used by another program).</summary>
     public string[] AsioStopped => _surround.Asio.Stopped;
 

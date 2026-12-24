@@ -24,6 +24,8 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
 
     public void PanelChanged(bool open) => _ls.PanelChanged(open);
     public bool ManualScaling => _ls.Manual;
+    public bool Scales => _ls.Scales;
+    public DateTime? ScalingSince => _ls.ScalingSince;
     /// <summary>The Scale button (scaling mode Manual): scales once the panel has closed.</summary>
     public void ScaleNow() => _ls.ScaleNow();
     /// <summary>Lossless Scaling's own countdown before it scales; null: none (any more).</summary>

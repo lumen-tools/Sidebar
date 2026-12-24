@@ -129,12 +129,14 @@ public sealed class App : Application
 
         _hotkey = new HotkeyService();
         _hotkey.Pressed += () => TogglePanel("Ctrl+Alt+P");
+        _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
         _bridge = new ControllerBridge();
         _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
+            if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
             if (open) ControllerBridge.LogRumble();
@@ -360,7 +362,24 @@ public sealed class App : Application
                 ClosePanel();
                 break;
             case "overlayResetPct":
-                _engines.ResetOnePercentLow();
+                ClosePanel();
+                _engines.ResetOnePercentLow(fromPanel: true);
+                break;
+            // The panel asks for a new shortcut: the present one rests meanwhile, so it can be pressed again.
+            case "resetPctCapture":
+                _hotkey?.SetReset(0, 0);
+                break;
+            case "resetPctShortcut" when msg.TryGetProperty("modifiers", out var pm) && pm.TryGetUInt32(out var mods)
+                                         && msg.TryGetProperty("key", out var pk) && pk.TryGetUInt32(out var vk):
+                // Taken by another program: the one before stays.
+                _resetPctTaken = vk != 0 && _hotkey is not null && !_hotkey.SetReset(mods, vk);
+                if (_resetPctTaken) Log.Info($"[overlay] shortcut {HotkeyService.Describe(mods, vk)} is used by another program");
+                else _profiles.ResetPctShortcut = (vk == 0 ? 0 : mods, vk);
+                ApplyResetShortcut();
+                PushState();
+                break;
+            case "resetPctCancel":
+                ApplyResetShortcut();
                 break;
             case "surroundFormat" when msg.TryGetProperty("rate", out var fr) && msg.TryGetProperty("bits", out var fb) && msg.TryGetProperty("buffer", out var fm)
                                        && fr.ValueKind == JsonValueKind.Number && fb.ValueKind == JsonValueKind.Number && fm.ValueKind == JsonValueKind.Number:
@@ -750,6 +769,18 @@ public sealed class App : Application
         ConnectedOutput();
         var game = _games?.Current;
         _engines.Apply(game, _profiles.Effective(game?.Exe));
+        ApplyResetShortcut();
+    }
+
+    private bool _resetPctTaken;
+
+    /// <summary>The shortcut for "Reset 1% low" is only taken while the 1% low is on.</summary>
+    private void ApplyResetShortcut()
+    {
+        var (mods, key) = _profiles.ResetPctShortcut;
+        if (!_profiles.Effective(_games?.Current?.Exe).OverlayOnePct) key = 0;
+        if (_hotkey?.SetReset(mods, key) == false)
+            Log.Once("reset-pct", $"[overlay] shortcut {HotkeyService.Describe(mods, key)} is used by another program");
     }
 
 
@@ -763,6 +794,8 @@ public sealed class App : Application
             // The game the overlay can be hidden in.
             overlayApp = game?.Exe,
             overlayHidden = _profiles.OverlayHidden,
+            resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,
+            resetPctTaken = _resetPctTaken,
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),
             status = _engines.Status(),

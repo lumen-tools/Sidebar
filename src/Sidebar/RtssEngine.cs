@@ -427,6 +427,18 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         catch (Exception ex) { Log.Error("[overlay] RTSS OSD could not be switched", ex); }
     }
 
+    /// <summary>Starts RTSS's own 1% low over. (That of generated frames: OverlayEngine.)</summary>
+    public void ResetOnePercentLow()
+    {
+        if (!_wantOsd || !IsOurRtssRunning()) return;
+        try
+        {
+            _hooks ??= new Hooks(Path.Combine(_copyDir, "RTSSHooks64.dll"));
+            _hooks.BeginRecord();
+        }
+        catch (Exception ex) { Log.Error("[overlay] RTSS's 1% low could not be started over", ex); }
+    }
+
     /// <summary>The height of the game's screen (or the primary screen), for the overlay's size.</summary>
     private static int ScreenHeight(GameInfo? game)
     {
@@ -1008,7 +1020,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
         private readonly ProfileFn _load, _save;
         private readonly PropertyFn _set, _get;
-        private readonly UpdateFn _update;
+        private readonly UpdateFn _update, _beginRecord;
         private readonly object _one = new(); // the DLL works on one loaded profile
 
         public Hooks(string dllPath)
@@ -1019,6 +1031,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _set = Marshal.GetDelegateForFunctionPointer<PropertyFn>(NativeLibrary.GetExport(lib, "SetProfileProperty"));
             _get = Marshal.GetDelegateForFunctionPointer<PropertyFn>(NativeLibrary.GetExport(lib, "GetProfileProperty"));
             _update = Marshal.GetDelegateForFunctionPointer<UpdateFn>(NativeLibrary.GetExport(lib, "UpdateProfiles"));
+            _beginRecord = Marshal.GetDelegateForFunctionPointer<UpdateFn>(NativeLibrary.GetExport(lib, "BeginRecord"));
         }
 
         public void SetFramerateLimit(string exe, int limit) => Set(exe, "FramerateLimit", limit);
@@ -1058,6 +1071,9 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
                 _update();
             }
         }
+
+        /// <summary>What RTSS's hotkey "Begin recording" does: the statistics (1% low) of every game start over.</summary>
+        public void BeginRecord() => _beginRecord();
 
         /// <summary>RTSS reads the profile files again (after Sidebar changed one directly).</summary>
         public void Update() => _update();
