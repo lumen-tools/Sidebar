@@ -83,7 +83,7 @@ internal sealed class LsController : IDisposable
         }
         if (open)
         {
-            lock (_bad) { _bad.Clear(); _stops.Clear(); _tries = 0; } // opening the panel is a fresh start
+            _doneFor = 0; // opening the panel is a fresh start
             // What went wrong last time is shown for a few seconds, then the settings again.
             if (Failed is { Length: > 0 } shown)
                 _forget = new Timer(_ => { if (Failed == shown) SetFailed(""); }, null, 8000, Timeout.Infinite);
@@ -204,13 +204,10 @@ internal sealed class LsController : IDisposable
     private bool _waiting;         // for the game to be in front
     private DateTime? _frontSince; // since when it has been
 
-    private volatile bool _restart; // it stopped, or the user left during the countdown: closed and started anew
-    // What is known about this game since the panel was open: sizes it could not be scaled at (exclusive full screen, for
-    // example), and how often scaling stopped by itself at a size.
-    private readonly HashSet<(int, int)> _bad = new();
-    private readonly Dictionary<(int, int), int> _stops = new();
-    private int _tries;
-    private const int MaxTries = 10;
+    private volatile bool _restart; // the user left during the countdown: closed, started anew once the game is back
+    // The running game (pid) that had its one try: it did not work, or scaling has stopped. Nothing more until the panel
+    // is opened or the game is started again.
+    private volatile uint _doneFor;
     private Timer? _forget;
 
     /// <summary>The last scaling did not work; shown in the panel for a few seconds.</summary>
@@ -224,14 +221,15 @@ internal sealed class LsController : IDisposable
 
     private void Sync(string? exe, Dictionary<string, string>? profile, IntPtr window, uint gamePid, bool panelOpen)
     {
-        var wanted = profile is not null && exe is not null && !panelOpen;
+        var done = gamePid != 0 && _doneFor == gamePid;
+        var wanted = profile is not null && exe is not null && !panelOpen && !done;
         var running = _ours && Process.GetProcessesByName(ProcessName).Length > 0;
         if (!wanted)
         {
             _waiting = false; _frontSince = null;
             if (_ours)
             {
-                Log.Info(panelOpen && profile is not null ? "[lossless] closed while Sidebar's panel is out" : "[lossless] off: closed");
+                Log.Info(done && !panelOpen ? "[lossless] closed until the panel is opened" : panelOpen && profile is not null ? "[lossless] closed while Sidebar's panel is out" : "[lossless] off: closed");
                 CloseAll();
                 _ours = false;
             }
@@ -241,6 +239,15 @@ internal sealed class LsController : IDisposable
         if (_ours && _restart) { CloseAll(); _ours = false; }
         _restart = false;
         if (_ours && text == _written && (running || DateTime.UtcNow < _startedAt.AddSeconds(20))) return; // still starting (Steam)
+        if (_ours && text == _written)
+        {
+            // Lossless Scaling has ended by itself (closed by the user, crashed): not started over and over either.
+            Log.Info("[lossless] has ended by itself");
+            _ours = false;
+            _doneFor = gamePid;
+            SetFailed("Scaling stopped");
+            return;
+        }
 
         // Only with the game on screen: with the panel closed by a click on the desktop, or an exclusive full screen
         // game that has minimized itself, Lossless Scaling would count over the desktop and scale whatever is there. A
@@ -378,19 +385,17 @@ internal sealed class LsController : IDisposable
     /// <summary>
     /// Watches over the scaling as long as this Lossless Scaling runs. Only the time with the game in front counts.
     /// - It scales once its picture has stayed for two seconds (in exclusive full screen it only flashes up).
-    /// - No picture some seconds after its countdown: it could not scale. That is shown in the panel, and this size is
-    ///   not tried again. Once the game has another size (back from full screen to a window), it is.
-    /// - The picture is gone although the game is in front: Lossless Scaling gives up when the game's window changes. It
-    ///   is started anew, unless the new size is one that did not work.
-    /// Never a loop: a new start needs a size that has not failed, or is given once for the same size. A user who
-    /// switches scaling off with Lossless Scaling's own hotkey is left alone, too.
+    /// - No picture some seconds after its countdown, or the picture is gone although the game is in front (Lossless
+    ///   Scaling gives up when the game's window changes): that was it. It is shown in the panel, and nothing is tried
+    ///   again until the panel is opened and closed.
+    /// A user who switches scaling off with Lossless Scaling's own hotkey is left alone.
     /// </summary>
     private void Supervise(uint gamePid, int generation)
     {
         var hotkey = ReadHotkey(out var key, out var modifiers);
         var pressed = DateTime.MinValue; // Sidebar's own press of it
-        DateTime? shown = null, gone = null, scaledAt = null, resized = null;
-        (int, int)? scaledSize = null;
+        DateTime? shown = null, gone = null, scaledAt = null;
+        var back = false; // the game has just come back to the front: Lossless Scaling takes a moment to go on
         while (true)
         {
             var inFront = Native.InFront(gamePid);
@@ -405,55 +410,29 @@ internal sealed class LsController : IDisposable
                 }
             }
             var now = DateTime.UtcNow;
-            if (!inFront) { shown = gone = null; continue; } // it takes its picture away meanwhile
+            if (!inFront) { shown = gone = null; back = true; continue; } // it takes its picture away meanwhile
             if (PictureShown())
             {
                 gone = null;
+                back = false;
                 shown ??= now;
                 if (scaledAt is null && now - shown > TimeSpan.FromSeconds(2))
                 {
                     scaledAt = shown;
-                    scaledSize = SizeOf(gamePid);
                     Log.Info("[lossless] scaling");
                     SetFailed("");
                 }
-                // The game changed to full screen or another resolution: started anew for it, also if Lossless Scaling
-                // keeps a picture of what was there before.
-                if (scaledAt is not null && SizeOf(gamePid) is { } changed && changed != scaledSize)
-                {
-                    resized ??= now;
-                    if (now - resized < TimeSpan.FromSeconds(1.5)) continue;
-                    lock (_bad) if (_bad.Contains(changed)) continue;
-                    Log.Info($"[lossless] the game changed from {scaledSize?.Item1}x{scaledSize?.Item2} to {changed.Item1}x{changed.Item2}");
-                    if (TryAgain(generation)) return;
-                    scaledSize = changed;
-                }
-                resized = null;
                 continue;
             }
             shown = null;
             gone ??= now;
             if (scaledAt is not null)
             {
-                if (now - gone < TimeSpan.FromSeconds(2)) continue;
+                if (now - gone < TimeSpan.FromSeconds(back ? 8 : 2)) continue;
                 var lasted = gone.Value - scaledAt.Value;
                 Log.Info($"[lossless] stopped scaling after {lasted.TotalSeconds:0} s {LsCountdown.Message(ProcessName)}");
-                var sizeNow = SizeOf(gamePid);
-                if (sizeNow is null) continue;
-                bool again;
-                lock (_bad)
-                {
-                    if (sizeNow == scaledSize)
-                    {
-                        // By itself, with nothing changed: once more, then no longer at this size.
-                        var stops = lasted > TimeSpan.FromMinutes(1) ? 1 : _stops.GetValueOrDefault(sizeNow.Value) + 1;
-                        _stops[sizeNow.Value] = stops;
-                        if (stops >= 2) _bad.Add(sizeNow.Value);
-                    }
-                    again = !_bad.Contains(sizeNow.Value);
-                }
-                if (again && TryAgain(generation)) return;
-                break;
+                Finish(gamePid, generation, "Scaling stopped");
+                return;
             }
             var counted = _countedFor == generation;
             var since = counted && new DateTime(Interlocked.Read(ref _countedAt), DateTimeKind.Utc) is var at && at > gone ? at : gone.Value;
@@ -467,49 +446,19 @@ internal sealed class LsController : IDisposable
                 Log.Info("[lossless] no countdown: scale hotkey pressed");
                 continue;
             }
-            break;
-        }
-
-        var size = SizeOf(gamePid);
-        Log.Info($"[lossless] could not scale the game at {size?.Item1}x{size?.Item2} {LsCountdown.Message(ProcessName)}");
-        SetFailed("Could not scale");
-        if (size is not null) lock (_bad) _bad.Add(size.Value);
-        // Waits for another size of the game, one that has not failed.
-        (int, int)? other = null;
-        var otherSince = DateTime.UtcNow;
-        while (true)
-        {
-            Thread.Sleep(500);
-            if (generation != _generation || !_ours || _stopping) return;
-            var present = SizeOf(gamePid);
-            if (present != other) { other = present; otherSince = DateTime.UtcNow; continue; }
-            if (present is null || DateTime.UtcNow - otherSince < TimeSpan.FromSeconds(1.5)) continue;
-            lock (_bad) if (_bad.Contains(present.Value)) continue;
-            Log.Info($"[lossless] the game is now {present.Value.Item1}x{present.Value.Item2}");
-            if (TryAgain(generation)) return;
-            while (generation == _generation && _ours && !_stopping) Thread.Sleep(1000);
+            Log.Info($"[lossless] could not scale the game {LsCountdown.Message(ProcessName)}");
+            Finish(gamePid, generation, "Could not scale");
             return;
         }
     }
 
-    private bool TryAgain(int generation)
+    private void Finish(uint gamePid, int generation, string text)
     {
-        if (generation != _generation) return true; // another one has taken over
-        lock (_bad)
-            if (++_tries > MaxTries)
-            {
-                Log.Info("[lossless] tried often enough: not again until the panel is opened");
-                return false;
-            }
-        Log.Info($"[lossless] tried again ({_tries})");
-        _restart = true;
+        if (generation != _generation) return;
+        SetFailed(text);
+        _doneFor = gamePid;
         _wake.Set();
-        return true;
     }
-
-    /// <summary>The size of the game's window in front; null while the game is not in front.</summary>
-    private static (int, int)? SizeOf(uint gamePid) =>
-        Native.InFront(gamePid) && Native.GetClientRect(Native.GetForegroundWindow(), out var r) ? (r.Right - r.Left, r.Bottom - r.Top) : null;
 
     private static bool IsDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 

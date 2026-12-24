@@ -92,9 +92,8 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   is scaled, a game or not. Until then you can switch to another window. It tries once; opening the panel ends it.
 - **Only over the game:** Lossless Scaling is started once the game is really in front. On the desktop, or while the game
   is minimized, Sidebar waits; leaving the game during the countdown cancels it, and it counts again when you come back.
-- **It follows the game:** if scaling stops because the game changes (another resolution, full screen, a window), Sidebar
-  starts it anew. A size at which it did not work (exclusive full screen, for example) is not tried again until you open
-  the panel, so it never tries over and over.
+- **One try:** if it cannot scale, or scaling stops because the game changes (another resolution, full screen, a window),
+  Sidebar does not start it again by itself. Open and close the panel for a new try.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
   white at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.
