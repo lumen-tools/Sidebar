@@ -59,9 +59,11 @@ jobs:
       - name: Tools
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q mingw-w64 glslang-tools ninja-build python3-mako
-          pip install --break-system-packages -q meson mako
+          # Now and then a download hangs for minutes: given up after two and tried again.
+          again() { for i in 1 2 3; do timeout -k 10 120 "$@" && return 0; echo "::warning::try $i of '$*' failed or hung"; sleep 5; done; return 1; }
+          again sudo apt-get update -q
+          again sudo apt-get install -y -q mingw-w64 glslang-tools ninja-build python3-mako
+          again pip install --break-system-packages -q meson mako
 
       - name: Build
         working-directory: ltmh/fork
