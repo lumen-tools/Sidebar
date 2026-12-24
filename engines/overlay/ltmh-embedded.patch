@@ -1133,16 +1133,17 @@ index 0000000..0b18816
 +};
 diff --git a/fork/src/app/rtss_graph.h b/fork/src/app/rtss_graph.h
 new file mode 100644
-index 0000000..5807ecf
+index 0000000..49da361
 --- /dev/null
 +++ b/fork/src/app/rtss_graph.h
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,166 @@
 +#pragma once
 +// The frame-time graph of the "(Generated frames)" overlays, drawn into RTSS's overlay by us. The Overlay editor could do
 +// it, but it renews its overlay by its own clock (every 16 ms at best), out of step with the game: the graph moved by one,
 +// two, four frames in turn, and with 1024 values on 150 pixels the line twitched. So the overlay only says where the
 +// graph is (the tag <OBJ=20000>, a place in the editor's data area that the editor itself never reaches), and the graph
-+// is written here: one value per pixel, moved right after each picture of the game, ready for the next one.
++// is written here, and it moves exactly as RTSS's own graph does: by one pixel with each picture of the game. With frame
++// generation several frames belong to one picture; the pixel shows their average, or the longest if one stands out.
 +// RTSS's shared memory: RTSSSharedMemory.h in its SDK.
 +#include <windows.h>
 +#include <algorithm>
@@ -1160,8 +1161,13 @@ index 0000000..5807ecf
 +    BYTE* mem = nullptr;
 +    SIZE_T bytes = 0;
 +    DWORD slot = 0, app = 0, values = 0;             // offsets in the memory (0: none), values in the graph
-+    DWORD game = 0, picture = 0;
-+    ULONGLONG looked = 0, moved = 0;
++    DWORD game = 0;
++    ULONGLONG looked = 0;
++    // The game's pictures, seen in RTSS's memory: the position in its ring of frame times, or the last frame time.
++    DWORD seen_pos = 0, seen_time = 0; int pos_changes = 0, time_changes = 0;
++    int64_t picture_at = 0, write_at = 0;            // ns; write_at 0: nothing to write
++    double period = 0;                               // ns from picture to picture
++    float value = 0.f;
 +    frame_pacer pacer;
 +    graph_stepper stepper;
 +    std::vector<float> line = std::vector<float>(MAX_VALUES, 0.f);
@@ -1187,6 +1193,9 @@ index 0000000..5807ecf
 +    {
 +        pacer.clear();
 +        stepper.clear();
++        pos_changes = time_changes = 0;
++        picture_at = write_at = 0;
++        period = 0;
 +        std::fill(line.begin(), line.end(), 0.f);
 +    }
 +
@@ -1235,21 +1244,40 @@ index 0000000..5807ecf
 +    {
 +        look(game_pid);
 +        if (!slot) { if (pacer.waiting.size() > 500) pacer.clear(); return; }
-+        const size_t due = pacer.due(clock_ns() - DELAY);
-+        const ULONGLONG now = GetTickCount64();
-+        size_t n = 0;
-+        const DWORD drawn = app ? at(app + 5020) ^ (at(app + 280) << 10) : 0;   // position in RTSS's ring of frame times, last frame time
-+        if (app && drawn != picture) {               // the game has just handed over a picture
-+            picture = drawn;
-+            moved = now;
-+            n = stepper.step(due);
-+        } else if (now - moved > 150) n = due;       // no pictures to go by: as the frames come
-+        if (!n) return;
-+        const auto next = pacer.take(n);
-+        if (next.empty()) return;
-+        const size_t k = std::min(next.size(), line.size());
-+        line.erase(line.begin(), line.begin() + k);
-+        for (size_t i = next.size() - k; i < next.size(); i++) line.push_back((float)(next[i] / 1e6));
++        const int64_t now = clock_ns();
++        if (app) {
++            const DWORD pos = at(app + 5020), time = at(app + 280);
++            const bool pos_new = pos != seen_pos, time_new = time != seen_time;
++            seen_pos = pos; seen_time = time;
++            if (pos_new && pos_changes < 1000) pos_changes++;
++            if (time_new && time_changes < 1000) time_changes++;
++            if (pos_changes * 4 > time_changes ? pos_new : time_new) {
++                if (write_at) move(now);             // the one before has not been written yet
++                const double t = (double)(now - picture_at);
++                if (picture_at && t < 2e8) period = period ? period + 0.1 * (t - period) : t;
++                picture_at = now;
++                // Not now: RTSS may draw this picture's overlay a moment before or after it counts the picture, and the
++                // graph would move twice for one picture and not at all for the next. Halfway to the next one is safe.
++                write_at = now + (int64_t)(period ? period / 2 : 5e6);
++            }
++        }
++        if (write_at && now >= write_at) move(now);
++        else if (now - picture_at > 200000000 && pacer.due(now - DELAY) >= 3) move(now);   // no pictures to go by
++    }
++
++    void move(int64_t now)
++    {
++        write_at = 0;
++        const size_t due = pacer.due(now - DELAY);
++        const auto next = pacer.take(stepper.step(due));
++        if (!next.empty()) {
++            double sum = 0, longest = 0;
++            for (uint64_t t : next) { sum += t / 1e6; longest = std::max(longest, t / 1e6); }
++            const double average = sum / next.size();
++            value = (float)(longest > 1.5 * average ? longest : average);
++        } else if (pacer.waiting.empty()) return;    // nothing is shown any more
++        line.erase(line.begin());
++        line.push_back(value);
 +        write();
 +    }
 +
