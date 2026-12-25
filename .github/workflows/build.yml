@@ -263,7 +263,7 @@ jobs:
           Get-ChildItem "$dir/*.cso" | ForEach-Object { "{0,8}  {1}" -f $_.Length, $_.Name }
 
       - name: Publish
-        run: dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained true -o out/Sidebar
+        run: dotnet publish src/Sidebar/Sidebar.csproj -c Release -r win-x64 --self-contained true -p:SidebarBuild=${{ github.run_number }} -o out/Sidebar
 
       # UIAccess (the panel and the LT MangoHud overlay above full screen games) needs signed programs whose certificate
       # Windows trusts. Each build makes its own certificate, signs with it and throws the private key away: only the

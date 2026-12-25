@@ -27,6 +27,11 @@ public sealed class App : Application
         return app.Run();
     }
 
+    /// <summary>"2.3.5 (Build 482)"; without the number if it was not built by the CI.</summary>
+    private static readonly string VersionText = typeof(App).Assembly.GetName().Version?.ToString(3)
+        + (typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "Build")?.Value is { Length: > 0 } build ? $" (Build {build})" : "");
+
     private const string MutexName = @"Local\Sidebar.SingleInstance";
     private const string OpenEventName = Launcher.OpenEventName;
     private const string QuitEventName = Launcher.QuitEventName;
@@ -84,7 +89,7 @@ public sealed class App : Application
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
-        Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started{(UiAccess.Active() ? " (uiAccess: above full screen games)" : UiAccess.IsStarter ? " (without uiAccess)" : "")}");
+        Log.Info($"Sidebar {VersionText} started{(UiAccess.Active() ? " (uiAccess: above full screen games)" : UiAccess.IsStarter ? " (without uiAccess)" : "")}");
 
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
@@ -826,7 +831,7 @@ public sealed class App : Application
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
-            version = typeof(App).Assembly.GetName().Version?.ToString(3),
+            version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
             refreshRate = FrameGen.Presenter.RefreshRate(game?.Window ?? Native.GetDesktopWindow()),

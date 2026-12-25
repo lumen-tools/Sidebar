@@ -30,6 +30,11 @@
     <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
   </ItemGroup>
 
+  <!-- The CI's build number: several builds can have the same version until it is published. -->
+  <ItemGroup Condition="'$(SidebarBuild)' != ''">
+    <AssemblyMetadata Include="Build" Value="$(SidebarBuild)" />
+  </ItemGroup>
+
   <ItemGroup>
     <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
     <!-- Engines built by the CI jobs (overlay: patched LT MangoHud Windows). Missing ones are skipped. -->

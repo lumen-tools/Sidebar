@@ -140,6 +140,20 @@ begin
   Result := RestartNeeded;
 end;
 
+{ Sidebar gives back what it changed when it ends (RTSS, HWiNFO, sound), which can take several seconds: waited for, so
+  its files are free and the new one does not meet the old. After 20 seconds it is ended. }
+procedure WaitForSidebar;
+var
+  Code: Integer;
+  Script: String;
+begin
+  Script := '$p = @(Get-Process Sidebar,SidebarStart -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' }); ' +
+            'if ($p) { $p | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; $p | Where-Object { -not $_.HasExited } | Stop-Process -Force -ErrorAction SilentlyContinue }';
+  if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Sleep(8000);
+  Sleep(500);
+end;
+
 { An update replaces the files of a running Sidebar: stop it first. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -151,12 +165,12 @@ begin
     { --update: the controller stays hidden meanwhile, or a running Steam would take it (older versions ignore it). }
     Exec(ExpandConstant('{app}\SidebarStart.exe'), '--quit --update', '', SW_HIDE, ewWaitUntilTerminated, Code);
     SidebarStopped := True;
-    Sleep(3000);
+    WaitForSidebar;
   end
   else if FileExists(ExpandConstant('{app}\Sidebar.exe')) then
   begin
     Exec(ExpandConstant('{app}\Sidebar.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(3000);
+    WaitForSidebar;
   end;
   Result := '';
 end;
