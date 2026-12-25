@@ -18,6 +18,7 @@ internal static class Components
         var list = new List<Item>
         {
             Included("overlay", "Overlay", "LT MangoHud engine", Path.Combine(engines, "overlay", "LTMangoHudWindows.exe")),
+            new Item("tdp", "TDP", "Power limit of the chip, on Lenovo handhelds only (through Lenovo's own interface)", true, "Included", null, null),
             Included("shader", "Shader", "WinGlass engine", Path.Combine(engines, "shader", "WinGlass.exe")),
             Included("surround-engine", "Surround", "Surround engine and rooms", Path.Combine(engines, "surround", "rooms")),
         };
