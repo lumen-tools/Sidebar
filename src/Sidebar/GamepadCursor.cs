@@ -15,6 +15,9 @@ internal sealed class GamepadCursor : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private volatile bool _on, _running = true, _windowsCursor;
     private readonly LeftStickCursor _watch = new();
+    private PointerWatch? _pointer;     // only while this cursor is on
+    private volatile string? _other;    // another program moves the pointer: how
+    private long _seen;                 // when the Game Bar's cursor was last seen moving
     private bool _left, _right; // mouse buttons held down by the triggers
 
     public volatile bool PanelOpen;
@@ -72,12 +75,21 @@ internal sealed class GamepadCursor : IDisposable
                     sampled = tick;
                     if (Watch(tick, leftX, leftY))
                     {
-                        _windowsCursor = _watch.On;
-                        Log.Info("[cursor] the Game Bar's gamepad cursor is " + (_watch.On ? "on" : "off") + (_watch.On && _on ? ": Desktop Mode goes off" : ""));
-                        if (_watch.On) _on = false;
-                        Changed?.Invoke();
+                        Found(_watch.On, _watch.On ? "the pointer follows the left stick" : "the pointer stays");
                     }
                 }
+
+                if (_other is { } how) { _other = null; if (!_windowsCursor) { _watch.Set(true); Found(true, "pointer " + how); } }
+                // Not seen moving for a while (its switch says nothing): free again; it goes off anew with the first move.
+                if (_windowsCursor && tick - _seen > 30_000) { _watch.Set(false); Found(false, "not seen for 30 s"); }
+
+                if (_on && _pointer is null)
+                {
+                    _other = null;
+                    _pointer = new PointerWatch();
+                    _pointer.Other += text => { _other = text; _wake.Set(); };
+                }
+                else if (!_on && _pointer is { } done) { _pointer = null; done.Dispose(); Log.Info("[cursor] while it was on: " + done.Summary); }
 
                 if (!_on || PanelOpen)
                 {
@@ -122,7 +134,19 @@ internal sealed class GamepadCursor : IDisposable
         var (x, y) = (info.at.X, info.at.Y);
         // Far enough from the edge the stick points to, on both axes that are pushed.
         var room = (stickX > 0.3 ? x < right - 8 : stickX > -0.3 || x > left + 8) && (stickY > 0.3 ? y > top + 8 : stickY > -0.3 || y < bottom - 8);
-        return _watch.Feed(now, stickX, stickY, x, y, (info.flags & 1) != 0, room);
+        _pointer?.Sample(x, y, (info.flags & 1) != 0);
+        var changed = _watch.Feed(now, stickX, stickY, x, y, (info.flags & 1) != 0, room);
+        if (_watch.Moving) _seen = now;
+        return changed;
+    }
+
+    private void Found(bool on, string how)
+    {
+        _windowsCursor = on;
+        if (on) _seen = Environment.TickCount64;
+        Log.Info($"[cursor] the Game Bar's gamepad cursor is {(on ? "on" : "off")} ({how}){(on && _on ? ": Desktop Mode goes off" : "")}");
+        if (on) _on = false;
+        Changed?.Invoke();
     }
 
     /// <summary>-1 to 1, 0 inside the dead zone; small movements are finer.</summary>
@@ -161,7 +185,7 @@ internal sealed class GamepadCursor : IDisposable
 
     private static void Send(uint flags, int x = 0, int y = 0, int data = 0)
     {
-        var input = new[] { new INPUT { type = 0 /* MOUSE */, dx = x, dy = y, mouseData = data, dwFlags = flags } };
+        var input = new[] { new INPUT { type = 0 /* MOUSE */, dx = x, dy = y, mouseData = data, dwFlags = flags, dwExtraInfo = PointerWatch.Own } };
         SendInput(1, input, Marshal.SizeOf<INPUT>());
     }
 
@@ -171,6 +195,7 @@ internal sealed class GamepadCursor : IDisposable
         _running = false;
         _wake.Set();
         _thread.Join(500);
+        _pointer?.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }

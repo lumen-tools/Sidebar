@@ -133,7 +133,7 @@ in Xbox mode the program in front gets it too. Windows' prompt for administrator
 from any program.
 
 It is Sidebar's own, not the Game Bar's gamepad cursor, and the two never run together: once the Game Bar's cursor moves,
-Desktop Mode goes off, and it stays greyed out until the other one is off. Sidebar recognises it by the pointer following
+Desktop Mode goes off, and it stays greyed out until the other one is off. Sidebar recognises it by another program moving the pointer, or the pointer following
 the left stick: after turning it off, push the left stick once.
 
 ### If the controller or the cursor does not respond (handhelds)

@@ -18,6 +18,14 @@ internal sealed class LeftStickCursor
 
     public bool On { get; private set; }
 
+    /// <summary>Seen in another way (PointerWatch), or not seen for a while.</summary>
+    public void Set(bool on) { On = on; _still = 0; _tracking = false; }
+
+    private long _pushed; // when the stick was last pushed: Windows can send a moment of "let go" in between
+
+    /// <summary>Right now the pointer goes where the stick points.</summary>
+    public bool Moving => _tracking && _agree >= Agree;
+
     /// <summary>Another hand moves the pointer (Sidebar's own cursor), or the stick is let go.</summary>
     public void Pause() => _tracking = false;
 
@@ -28,7 +36,8 @@ internal sealed class LeftStickCursor
     public bool Feed(long now, double stickX, double stickY, int x, int y, bool showing, bool room)
     {
         var push = Math.Sqrt(stickX * stickX + stickY * stickY);
-        if (push < 0.3) { _tracking = false; return false; }
+        if (push < 0.3) { if (now - _pushed > 80) _tracking = false; return false; }
+        _pushed = now;
         if (!_tracking)
         {
             _tracking = true;
@@ -46,6 +55,7 @@ internal sealed class LeftStickCursor
         if (distance >= 1) _still = 0;
         else if (push >= 0.5 && room) _still += Math.Min(now - _last, 50);
         _last = now;
+        if (_still >= 100) { _agree = 0; _travel = 0; }
 
         var on = On;
         if (_agree >= Agree && _travel >= Travel && showing) on = true;

@@ -77,7 +77,20 @@ internal static class RawPad
         if (length <= 0 || count <= 0 || data + (long)length * count > size) return;
         var report = new byte[length];
         Buffer.BlockCopy(buffer, data + (count - 1) * length, report, 0, length); // the latest one
-        var pad = Decode(report, description);
+        // Windows can send the same controller twice: the real one and a copy of its own, without what the Game Bar's cursor
+        // uses. Each is kept for itself; of both, what is pressed or pushed counts.
+        var device = (IntPtr)BitConverter.ToInt64(buffer, 8);
+        Pads[device] = Decode(report, description);
+        if (Pads.Count > 1 && Environment.TickCount64 - _padsChecked > 1000)
+        {
+            _padsChecked = Environment.TickCount64;
+            foreach (var other in Pads.Keys.Where(k => k != device).ToList())
+            {
+                uint length2 = 0;
+                if (GetRawInputDeviceInfoW(other, 0x20000007, IntPtr.Zero, ref length2) != 0) Pads.Remove(other); // unplugged
+            }
+        }
+        var pad = Merged();
         lock (Gate)
         {
             if (pad.wButtons == _pad.wButtons && pad.sThumbLX == _pad.sThumbLX && pad.sThumbLY == _pad.sThumbLY
@@ -86,6 +99,24 @@ internal static class RawPad
             _packet++;
         }
         if (pad.wButtons != 0) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
+    }
+
+    private static readonly Dictionary<IntPtr, Native.XINPUT_GAMEPAD> Pads = new();
+    private static long _padsChecked;
+
+    private static Native.XINPUT_GAMEPAD Merged()
+    {
+        var all = new Native.XINPUT_GAMEPAD();
+        static int Far(short x, short y) => Math.Abs((int)x) + Math.Abs((int)y);
+        foreach (var pad in Pads.Values)
+        {
+            all.wButtons |= pad.wButtons;
+            all.bLeftTrigger = Math.Max(all.bLeftTrigger, pad.bLeftTrigger);
+            all.bRightTrigger = Math.Max(all.bRightTrigger, pad.bRightTrigger);
+            if (Far(pad.sThumbLX, pad.sThumbLY) > Far(all.sThumbLX, all.sThumbLY)) (all.sThumbLX, all.sThumbLY) = (pad.sThumbLX, pad.sThumbLY);
+            if (Far(pad.sThumbRX, pad.sThumbRY) > Far(all.sThumbRX, all.sThumbRY)) (all.sThumbRX, all.sThumbRY) = (pad.sThumbRX, pad.sThumbRY);
+        }
+        return all;
     }
 
     private static IntPtr DescriptionOf(IntPtr device)
