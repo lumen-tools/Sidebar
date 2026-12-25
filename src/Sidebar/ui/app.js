@@ -142,6 +142,15 @@ function tdpWatts(s) {
   return Math.min(t.max || 30, Math.max(t.min || 5, parseInt(s.tdpWatts, 10) || t.own || 15));
 }
 
+// The controller as a mouse (made by Sidebar, not the Game Bar's), only on the desktop.
+function cursorRow() {
+  const c = state.cursor || {};
+  const reason = state.game ? "Not while a game is running" : c.xboxMode ? "Only on the desktop, not in Xbox mode" : "";
+  return { kind: "switch", id: "gamepadCursor", label: "Gamepad cursor", value: !!c.on, disabled: !!reason,
+    sub: reason || (c.on && c.windows ? "\u26a0 Turn off the Game Bar's gamepad cursor first" : "Right stick: mouse \u00b7 left stick: wheel \u00b7 RT / LT: left / right click"),
+    set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } };
+}
+
 function homeRows() {
   const s = state.settings;
   const ls = lsSwitchRow(s);
@@ -158,6 +167,8 @@ function homeRows() {
     plugin("sound", "Sound", missing("hificable") ? "Stereo only \u00b7 " + NEEDS.hificable : switchingNow() ? "Switching\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
         : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s)),
+    { heading: "Desktop" },
+    cursorRow(),
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
     { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",

@@ -123,14 +123,20 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 - If Handheld Companion runs, Sidebar leaves the controller to it.
 - Without the two drivers, Sidebar works as before: the game also receives the controller input while the panel is out.
 
+### Gamepad cursor (desktop)
+
+The controller as a mouse, with a switch on the overview (off by default): **right stick** mouse, **left stick** wheel,
+**right trigger** left click, **left trigger** right click. It is Sidebar's own. The Game Bar's cannot be
+switched on while HidHide is installed (Windows' device for it does not start then), so the two never meet. Games and Steam get nothing from the controller meanwhile. It goes off when a game starts
+and in Xbox mode. Windows' prompt for administrator rights (the dark screen) takes no input from any program.
+
 ### If the controller or the cursor does not respond (handhelds)
 
 - **The built-in controller does nothing after a restart (Lenovo Legion Go):** open Lenovo's quick menu once and close it
   again. This is a known problem of Lenovo's software and happens without Sidebar too.
-- **The Game Bar's gamepad cursor does not move:** make sure the controller itself responds (see above), then switch the
-  cursor off and on again in the Game Bar's settings. If it still does not move, restart Windows.
-- **The controller moves the mouse pointer instead of Steam or the game:** the gamepad cursor is on. Switch it off in the
-  Game Bar's settings.
+- **The Game Bar's gamepad cursor cannot be switched on:** that is so with HidHide. Use Sidebar's own (above).
+- **The controller moves the mouse pointer instead of Steam or the game:** the gamepad cursor is on. Switch it off on
+  Sidebar's overview.
 
 ## Install
 

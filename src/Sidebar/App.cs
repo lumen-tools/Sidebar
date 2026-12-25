@@ -46,6 +46,7 @@ public sealed class App : Application
     private ControllerService? _controller;
     private ControllerBridge? _bridge;
     private SteamInput? _steamInput;
+    private GamepadCursor? _cursor;
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
@@ -94,8 +95,10 @@ public sealed class App : Application
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
         _bridge = new ControllerBridge();
-        XboxCursor.Start();
+        ThreadPool.QueueUserWorkItem(_ => XboxCursor.Restore());
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
+        _cursor = new GamepadCursor();
+        _cursor.Changed += () => Dispatcher.BeginInvoke(() => { UpdateCursor(); PushState(); });
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -120,6 +123,7 @@ public sealed class App : Application
         _games.Changed += game =>
         {
             Log.Info($"Game: {game?.Exe ?? "none"}");
+            if (game is not null) SetCursor(false); // games have the controller
             ApplyCurrent();
             PushState();
         };
@@ -151,7 +155,8 @@ public sealed class App : Application
             if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
-            _steamInput?.PanelChanged(open);
+            if (_cursor is not null) _cursor.PanelOpen = open;
+            UpdateCursor();
             if (open) ControllerBridge.LogRumble();
             _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
@@ -204,6 +209,23 @@ public sealed class App : Application
         else if (args.Contains("--open")) _openWhenReady ??= "--open"; // started from the Start menu
         _startupDone = true;
         OpenIfWaiting();
+    }
+
+    // ---------- the controller as a mouse ----------
+
+    private void SetCursor(bool on)
+    {
+        if (_cursor is null || _cursor.On == on || (on && (_games?.Current is not null || RealPad.InXboxMode))) return;
+        _cursor.On = on;
+        UpdateCursor();
+    }
+
+    /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
+    private void UpdateCursor()
+    {
+        var mouse = _cursor is { On: true, WindowsCursor: false };
+        if (_bridge is not null) _bridge.CursorOn = mouse;
+        _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
     }
 
     private CountdownWindow? _countdown;
@@ -619,6 +641,10 @@ public sealed class App : Application
                 ApplyCurrent();
                 PushState();
                 break;
+            case "cursor" when msg.TryGetProperty("value", out var cu):
+                SetCursor(cu.ValueKind == JsonValueKind.True);
+                PushState();
+                break;
             case "autostart" when msg.TryGetProperty("value", out var a):
                 Autostart.Set(a.ValueKind == JsonValueKind.True);
                 _autostartOn = Autostart.IsEnabled();
@@ -828,6 +854,7 @@ public sealed class App : Application
                                     eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
+            cursor = new { on = _cursor?.On == true, xboxMode = RealPad.InXboxMode, windows = _cursor?.WindowsCursor == true },
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = VersionText,
@@ -904,8 +931,8 @@ public sealed class App : Application
         Log.Info("Quit from the panel");
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
+        _cursor?.Dispose();
         _controller?.Dispose();
-        XboxCursor.Stop();
         _steamInput?.Dispose();
         _bridge?.Dispose();
         _engines.Dispose();

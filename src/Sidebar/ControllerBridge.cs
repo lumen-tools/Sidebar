@@ -33,6 +33,8 @@ internal sealed class ControllerBridge : IDisposable
 
     /// <summary>True while the panel is out: the game gets "nothing pressed".</summary>
     public volatile bool PanelOpen;
+    /// <summary>True while the controller is Sidebar's mouse: the game gets "nothing pressed" as well.</summary>
+    public volatile bool CursorOn;
 
     // Rumble commands from games since the panel last opened, and how many could not be sent: one line per panel
     // opening (only if there were any), so a lost rumble shows whether the game stopped sending or the controller refused.
@@ -162,7 +164,6 @@ internal sealed class ControllerBridge : IDisposable
                 foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
                 _hidden.Clear();
             }
-            AllowGameInput(); // before anything is hidden
             HideRealControllers();
             _hidHide.IsActive = true;
             Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
@@ -240,47 +241,6 @@ internal sealed class ControllerBridge : IDisposable
         Log.Info(leave ? LeftAloneText : $"[controller] desktop: real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
     }
 
-    /// <summary>
-    /// Handhelds: the Game Bar's gamepad cursor gets the controller from Windows' GameInput service. Hidden from it, the
-    /// cursor could not be switched on once Sidebar had hidden the controller (on the desktop, with no Steam that had it
-    /// before). Only on handhelds: a game that uses GameInput can then see the real controller beside the virtual one.
-    /// </summary>
-    private void AllowGameInput()
-    {
-        if (!Handheld.Is) return;
-        try
-        {
-            var programs = new List<string>();
-            foreach (var service in new[] { "GameInputRedistService", "GameInputSvc" })
-            {
-                using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + service);
-                var image = Environment.ExpandEnvironmentVariables(key?.GetValue("ImagePath") as string ?? "").Trim();
-                if (image.StartsWith(@"\??\")) image = image[4..];
-                var end = image.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-                if (end < 0) continue;
-                var exe = image[..(end + 4)].Trim('"');
-                if (!Path.GetFileName(exe).StartsWith("GameInput", StringComparison.OrdinalIgnoreCase)) continue; // never a shared host (svchost)
-                programs.Add(exe);
-                if (Path.GetDirectoryName(exe) is { } folder) programs.Add(Path.Combine(folder, "GameInputRawInputProxy.exe"));
-            }
-            var allowed = Allow(programs);
-            Log.Info($"[controller] handheld: Windows' GameInput sees the real controller, for the gamepad cursor: {(allowed.Count > 0 ? string.Join(", ", allowed) : programs.Any(File.Exists) ? "allowed already" : "service not found")}");
-        }
-        catch (Exception ex) { Log.Error("[controller] GameInput could not be allowed", ex); }
-    }
-
-    private List<string> Allow(IEnumerable<string> programs)
-    {
-        var allowed = new List<string>();
-        foreach (var exe in programs.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (_hidHide!.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase)) continue;
-            try { _hidHide.AddApplicationPath(exe); _allowed.Add(exe); allowed.Add(Path.GetFileName(exe)); }
-            catch (Exception ex) { Log.Error($"[controller] {exe} could not be allowed", ex); }
-        }
-        return allowed;
-    }
-
     private bool _surfacesAllowed;
 
     /// <summary>
@@ -304,7 +264,13 @@ internal sealed class ControllerBridge : IDisposable
                     if (package?.GetValue("PackageRootFolder") is not string folder) continue;
                     foreach (var exe in new[] { "GameBar.exe", "XboxGameBarWidgets.exe" }) programs.Add(Path.Combine(folder, exe));
                 }
-            var allowed = Allow(programs);
+            var allowed = new List<string>();
+            foreach (var exe in programs.Where(File.Exists))
+            {
+                if (_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase)) continue;
+                try { _hidHide.AddApplicationPath(exe); _allowed.Add(exe); allowed.Add(Path.GetFileName(exe)); }
+                catch (Exception ex) { Log.Error($"[controller] {exe} could not be allowed", ex); }
+            }
             SaveState();
             Log.Info($"[controller] Windows' own surfaces see the real controller: {string.Join(", ", allowed)}");
         }
@@ -361,7 +327,7 @@ internal sealed class ControllerBridge : IDisposable
                 if (_suspended) { Thread.Sleep(100); continue; }
                 try { CheckMode(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); }
                 if (_leftAlone) { Thread.Sleep(100); continue; }
-                var open = PanelOpen;
+                var open = PanelOpen || CursorOn;
                 for (var slot = 0; slot < 4; slot++)
                 {
                     if (IsVirtual(slot)) continue;
