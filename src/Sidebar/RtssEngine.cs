@@ -39,7 +39,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         // so switching to the RTSS overlays later is live.
         // Generated frames count too: the overlay takes its numbers from LT MangoHud's counting (OverlayEngine starts it).
         var shownFrames = OverlayEngine.FeedsRtss(settings);
-        _wantLayout = RtssOverlays.LayoutFor(settings, ScreenHeight(game), shownFrames);
+        _wantLayout = RtssOverlays.ForPower(RtssOverlays.LayoutFor(settings, ScreenHeight(game), shownFrames), RtssOverlays.PluggedIn());
         _wantOsd = settings.OverlayOn && settings.OverlayEngine == "rtss" && _wantLayout is not null;
         // The note to restart the game goes once that game window is gone (restarted or another game).
         if ((Status.StartsWith("Restart the game to see") || Status.StartsWith("RTSS overlay:") || Status.StartsWith("The new RTSS overlay")) &&
@@ -381,7 +381,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
             _loadedLayout = layout;
             // For RTSS's next start as well.
             Ini.Write(Path.Combine(_copyDir, "Plugins", "Client", "OverlayEditor.cfg"), "Settings", "Layout", layout);
-            Log.Info($"[overlay] layout {Path.GetFileName(layout)} loaded while RTSS runs");
+            Log.Info($"[overlay] layout {Path.GetFileName(layout)} loaded while RTSS runs ({Path.GetFileName(Path.GetDirectoryName(layout))})");
             return true;
         }
         catch (Exception ex) { Log.Error("[overlay] layout could not be loaded while RTSS runs", ex); return false; }

@@ -1737,8 +1737,8 @@ index 14dd2db..8e7ef96 100644
      bool discharging = false;
      bool have = query_batteries(rate_mw, cap_mwh, discharging);
 -    bool on_battery = sps.ACLineStatus == 0 || (have && discharging);
-+    // Plugged in and full, a battery can still report a few hundredths of a watt: not on battery (it showed 99:59).
-+    bool on_battery = sps.ACLineStatus == 0 || (have && discharging && (rate_mw <= -1000 || rate_mw >= 1000));
++    // Plugged in, a battery can still give a few watts for a moment: Windows' word on the charger counts (time and plug took turns).
++    bool on_battery = sps.ACLineStatus == 0 || (sps.ACLineStatus != 1 && have && discharging);
  
      if (on_battery) {
          current_status = "Discharging";

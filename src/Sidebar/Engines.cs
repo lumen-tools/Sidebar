@@ -59,6 +59,14 @@ public sealed class EngineHost : IDisposable
             _hwinfo,
         ];
         _fps.Meter = new RtssMeter(_surround.TakeOverlayMeter, _surround.LiveMeterLabels, System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
+        _power = new System.Threading.Timer(_ =>
+        {
+            var plugged = RtssOverlays.PluggedIn();
+            if (plugged == _plugged) return;
+            _plugged = plugged;
+            _powerChanged = true;
+            _wake.Set();
+        }, null, 500, 500);
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
         _tdp.StatusChanged += () => StatusChanged?.Invoke();
@@ -174,6 +182,11 @@ public sealed class EngineHost : IDisposable
     private System.Threading.Timer? _closer;
     private int _closing;
 
+    // The charger was connected or taken away: the RTSS overlay shows the plug or the remaining time.
+    private readonly System.Threading.Timer _power;
+    private bool? _plugged = RtssOverlays.PluggedIn();
+    private volatile bool _powerChanged;
+
     private void GuardDesktopVersions()
     {
         if (Interlocked.Exchange(ref _closing, 1) == 1) return; // the previous round is still closing something
@@ -232,12 +245,23 @@ public sealed class EngineHost : IDisposable
 
     private void Work()
     {
+        (GameInfo? Game, PanelSettings Settings)? last = null;
         while (!_stopping)
         {
             _wake.WaitOne();
             (GameInfo? Game, PanelSettings Settings)? job;
             lock (_gate) { job = _pending; _pending = null; }
-            if (job is null || _stopping) continue;
+            if (_stopping) continue;
+            var power = _powerChanged;
+            _powerChanged = false;
+            if (job is null)
+            {
+                if (power && last is not null)
+                    try { _fps.Apply(last.Value.Game, last.Value.Settings); }
+                    catch (Exception ex) { Log.Error($"engine {_fps.Name} failed", ex); }
+                continue;
+            }
+            last = job;
 
             var before = string.Join("|", Status().Values);
             foreach (var engine in _engines)
@@ -254,6 +278,7 @@ public sealed class EngineHost : IDisposable
     {
         _stopping = true;
         _closer?.Dispose();
+        _power.Dispose();
         _wake.Set();
         _soundWake.Set();
         _worker?.Join(3000);

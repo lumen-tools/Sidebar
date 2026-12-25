@@ -40,6 +40,53 @@ internal static class RtssOverlays
         var path = Path.Combine(Folder, $"MangoHud Level {level}{onePct} - {size}.ovl");
         return File.Exists(path) ? path : null;
     }
+
+    /// <summary>
+    /// The same layout for the charger as Windows reports it. The overlay itself can only go by the battery's power draw,
+    /// and a battery also gives a few watts now and then while the charger is connected: plug and remaining time took
+    /// turns. So Sidebar hands RTSS a copy that says "plugged in" or "on battery" outright. Without a battery in the
+    /// layout, or when Windows does not know, it stays the file it is.
+    /// </summary>
+    public static string? ForPower(string? layout, bool? pluggedIn)
+    {
+        if (layout is null || pluggedIn is not { } plugged) return layout;
+        try
+        {
+            var text = File.ReadAllText(layout, System.Text.Encoding.Latin1);
+            var lines = text.Split("\r\n");
+            var name = "";
+            var changed = false;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].StartsWith('[')) name = "";
+                else if (lines[i].StartsWith("Name=", StringComparison.Ordinal)) name = lines[i][5..];
+                else if (lines[i].StartsWith("Formula=", StringComparison.Ordinal) && name is ("BatDraining" or "PluggedIn"))
+                {
+                    lines[i] = "Formula=" + (name == "PluggedIn"
+                        ? plugged ? "HasBatLevel ? 1 : 0" : "HasBatLevel ? 0 : 0"
+                        : plugged ? "HasBatLevel ? 0 : 0" : "BatDraw > 0");
+                    changed = true;
+                }
+            }
+            if (!changed) return layout;
+            text = string.Join("\r\n", lines);
+            var file = Path.Combine(AppPaths.DataDir, "rtss-layouts", plugged ? "Plugged in" : "On battery", Path.GetFileName(layout));
+            if (!File.Exists(file) || File.ReadAllText(file, System.Text.Encoding.Latin1) != text)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, text, System.Text.Encoding.Latin1);
+            }
+            return file;
+        }
+        catch (Exception ex) { Log.Once("rtss-power", "[overlay] layout for the charger: " + ex.Message); return layout; }
+    }
+
+    /// <summary>Whether the charger is connected, as Windows says it (null: Windows does not know).</summary>
+    public static bool? PluggedIn() => GetSystemPowerStatus(out var now) ? now.Line switch { 0 => false, 1 => true, _ => null } : null;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PowerStatus { public byte Line, Battery, Percent, Saver; public int Left, Full; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out PowerStatus status);
 }
 
 /// <summary>Reads and writes RTSS's ini-style files (profiles, Config, plugin settings) the way RTSS itself does.</summary>
