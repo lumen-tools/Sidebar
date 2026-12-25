@@ -75,7 +75,7 @@ const
   SetupKey = 'SOFTWARE\lumen-tools\Sidebar Setup';
 
 var
-  RestartNeeded: Boolean;
+  RestartNeeded, SidebarStopped: Boolean;
 
 { Finds an installed program by its exact display name; returns its uninstall key. }
 function FindProductKey(RootKey: Integer; Name: String; var Key: String): Boolean;
@@ -148,7 +148,9 @@ begin
   { Versions before 1.2 have no SidebarStart.exe. }
   if FileExists(ExpandConstant('{app}\SidebarStart.exe')) then
   begin
-    Exec(ExpandConstant('{app}\SidebarStart.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    { --update: the controller stays hidden meanwhile, or a running Steam would take it (older versions ignore it). }
+    Exec(ExpandConstant('{app}\SidebarStart.exe'), '--quit --update', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    SidebarStopped := True;
     Sleep(3000);
   end
   else if FileExists(ExpandConstant('{app}\Sidebar.exe')) then
@@ -157,6 +159,15 @@ begin
     Sleep(3000);
   end;
   Result := '';
+end;
+
+{ At the end in any case, also when cancelled: if no Sidebar runs then, the controller is shown again. }
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if SidebarStopped and FileExists(ExpandConstant('{app}\SidebarStart.exe')) then
+    Exec(ExpandConstant('{app}\SidebarStart.exe'), '--release-controllers', '', SW_HIDE, ewNoWait, Code);
 end;
 
 { Finds an installed program by part of its name; returns its uninstall command. }

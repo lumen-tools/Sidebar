@@ -18,10 +18,10 @@ public sealed class App : Application
 
         // SidebarStart.exe (Sidebar without uiAccess, for the scheduled task, the setup and the Start menu) starts
         // Sidebar.exe through the shell, so Windows grants it uiAccess (the panel above full screen games).
-        if (UiAccess.IsStarter && !args.Any(a => a is "--uninstall" or "--quit") && Launcher.IsElevated() && UiAccess.StartMain(args)) return 0;
+        if (UiAccess.IsStarter && !args.Any(a => a is "--uninstall" or "--quit" or "--release-controllers") && Launcher.IsElevated() && UiAccess.StartMain(args)) return 0;
 
         // Started as the user (Start menu, Windows search): open the running Sidebar or start it elevated.
-        if (!Launcher.IsElevated() && !args.Any(a => a is "--uninstall" or "--quit")) return Launcher.Run(args);
+        if (!Launcher.IsElevated() && !args.Any(a => a is "--uninstall" or "--quit" or "--release-controllers")) return Launcher.Run(args);
 
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         return app.Run();
@@ -59,8 +59,10 @@ public sealed class App : Application
 
         var args = e.Args.Select(a => a.ToLowerInvariant()).ToHashSet();
         if (args.Contains("--uninstall")) { Uninstaller.Run(QuitEventName); Shutdown(); return; }
+        if (args.Contains("--release-controllers")) { ReleaseControllers(); Shutdown(); return; }
         if (args.Contains("--quit"))
         {
+            if (args.Contains("--update")) ControllerBridge.StayHiddenForUpdate();
             Launcher.Signal(QuitEventName);
             Shutdown();
             return;
@@ -878,6 +880,20 @@ public sealed class App : Application
             folder = ShaderStates.Folder,
             items = ShaderStates.All().Select(s => new { name = s.Name, preset = s.Preset, pixelSize = s.PixelSize }).ToArray(),
         });
+
+    /// <summary>
+    /// Run by the setup at its end: the controller stays hidden during an update, and the new Sidebar takes that over. If
+    /// none starts within half a minute (not wanted, setup cancelled), the controller is shown again.
+    /// </summary>
+    private static void ReleaseControllers()
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            if (Mutex.TryOpenExisting(MutexName, out var running)) { running.Dispose(); return; }
+            Thread.Sleep(500);
+        }
+        ControllerBridge.Release();
+    }
 
     private void Quit()
     {

@@ -76,17 +76,60 @@ internal sealed class ControllerBridge : IDisposable
     public static bool HidHideInstalled() => AppListed("HidHide");
     public static bool ViGEmBusInstalled() => AppListed("ViGEm Bus Driver");
 
+    private static string UpdateMarker => Path.Combine(AppPaths.DataDir, "controllers-stay-hidden");
+
+    /// <summary>The setup ends Sidebar for an update: a program that runs meanwhile (Steam) would take the controller if it were shown.</summary>
+    public static void StayHiddenForUpdate()
+    {
+        try { File.WriteAllText(UpdateMarker, ""); } catch (Exception ex) { Log.Error("[controller] update", ex); }
+    }
+
+    private static bool Updating()
+    {
+        try
+        {
+            var marker = new FileInfo(UpdateMarker);
+            if (!marker.Exists) return false;
+            var fresh = DateTime.UtcNow - marker.LastWriteTimeUtc < TimeSpan.FromMinutes(1);
+            marker.Delete();
+            return fresh;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>No Sidebar took over after an update: the controllers are shown again.</summary>
+    public static void Release() => ShowAgainAfterCrash();
+
+    /// <summary>What an earlier Sidebar left hidden (an update, or it did not end cleanly) becomes this one's, without showing it in between.</summary>
+    private bool TakeOver()
+    {
+        if (!File.Exists(StateFile)) return false;
+        var lines = File.ReadAllLines(StateFile).Where(l => l.Length > 0).ToList();
+        var blocked = _hidHide!.BlockedInstanceIds.ToList();
+        var apps = _hidHide.ApplicationPaths.ToList();
+        foreach (var line in lines)
+        {
+            if (line == "deactivate") continue;
+            if (line.StartsWith("app:")) { if (apps.Contains(line[4..], StringComparer.OrdinalIgnoreCase)) _allowed.Add(line[4..]); }
+            else if (blocked.Contains(line, StringComparer.OrdinalIgnoreCase)) _hidden.Add(line);
+        }
+        _wasActive = !lines.Contains("deactivate");
+        Log.Info($"[controller] taken over from the Sidebar before: {_hidden.Count} hidden device entries");
+        return true;
+    }
+
     public ControllerBridge()
     {
-        ShowAgainAfterCrash();
         if (!HidHideInstalled() || !ViGEmBusInstalled())
         {
+            ShowAgainAfterCrash();
             Status = "Needs HidHide and ViGEmBus (Components)";
             Log.Info("[controller] HidHide or ViGEmBus not installed: the game still sees the controller while the panel is out");
             return;
         }
         if (System.Diagnostics.Process.GetProcessesByName("HandheldCompanion").Length > 0)
         {
+            ShowAgainAfterCrash();
             Status = "Handheld Companion handles the controller";
             Log.Info("[controller] Handheld Companion runs: Sidebar leaves the controller to it");
             return;
@@ -101,6 +144,7 @@ internal sealed class ControllerBridge : IDisposable
                 _hidHide = null;
                 return;
             }
+            var tookOver = TakeOver();
             // Sidebar may look through the cloak (both of its exe names).
             foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
@@ -108,8 +152,13 @@ internal sealed class ControllerBridge : IDisposable
                     _hidHide.AddApplicationPath(exe);
                     _allowed.Add(exe);
                 }
-            _wasActive = _hidHide.IsActive;
+            if (!tookOver) _wasActive = _hidHide.IsActive;
             _xboxMode = RealPad.InXboxMode;
+            if (_xboxMode)
+            {
+                foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
+                _hidden.Clear();
+            }
             HideRealControllers();
             _hidHide.IsActive = true;
             Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
@@ -623,6 +672,11 @@ internal sealed class ControllerBridge : IDisposable
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }
+        if (_hidHide is not null && Updating())
+        {
+            Log.Info("[controller] update: real controllers stay hidden until the new Sidebar runs");
+            return;
+        }
         ShowAgain();
         if (_hidHide is not null) Log.Info("[controller] real controllers shown again");
     }
