@@ -283,7 +283,7 @@ internal sealed class RtssMeter : IDisposable
         return new string(sb.ToString().Normalize(NormalizationForm.FormD).Where(c => c is >= ' ' and <= '~' and not ('<' or '>' or '%')).ToArray());
     }
 
-    private const int FirstLayer = 26;   // the overlays use 0 to 25
+    private const int FirstLayer = 64;   // RTSS shares its layers (0 to 255) between all programs: the ones below belong to the overlays (checked in the build)
     private const int Samples = 512;     // as many as the Overlay editor gives its graphs
     private const int ObjectSize = 20 + 16 + Samples * 4;
 

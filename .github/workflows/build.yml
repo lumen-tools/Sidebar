@@ -211,6 +211,11 @@ jobs:
           cp -r rtss-overlays/overlays rtss-overlays/font rtss-overlays/LICENSE src/Sidebar/engines/rtss-overlays/
           test -f "src/Sidebar/engines/rtss-overlays/overlays/Generated frames/MangoHud Level 2 (Generated frames) - 1080p (Linux-Skalierung).ovl"
           ls src/Sidebar/engines/rtss-overlays/overlays | wc -l
+          # Live Meter's layers in RTSS begin above all of the overlays' (the same number twice: both jump about).
+          first=$(grep -oP 'FirstLayer = \K[0-9]+' src/Sidebar/RtssMeter.cs)
+          most=$(grep -rhoP '^Layers=\K[0-9]+' src/Sidebar/engines/rtss-overlays/overlays | sort -n | tail -1)
+          echo "overlays: up to $most layers, Live Meter from $first"
+          test "$most" -le "$first"
 
       # Sidebar's plugin for its own copy of RTSS (a 32-bit program): another overlay level while a game runs.
       - name: RTSS layout plugin
