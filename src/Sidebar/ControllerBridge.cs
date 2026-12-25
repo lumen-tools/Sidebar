@@ -125,6 +125,42 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
+    private bool _surfacesAllowed;
+
+    /// <summary>
+    /// The Game Bar and Windows' task view take no input from a virtual controller of ViGEmBus (known from Handheld
+    /// Companion too), so they may see the real one: they use it only while they are open themselves. Allowed after the
+    /// first virtual controller is plugged in: a program that has the real one open keeps it from being switched off.
+    /// </summary>
+    private void AllowWindowsSurfaces()
+    {
+        if (_surfacesAllowed || _hidHide is null) return;
+        _surfacesAllowed = true;
+        try
+        {
+            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            var programs = new List<string> { Path.Combine(windows, "explorer.exe"), Path.Combine(windows, "System32", "ShellHost.exe") };
+            // The Game Bar is a Store app: its folder has the version in its name.
+            using (var packages = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                foreach (var name in packages?.GetSubKeyNames().Where(n => n.StartsWith("Microsoft.XboxGamingOverlay_", StringComparison.OrdinalIgnoreCase)) ?? [])
+                {
+                    using var package = packages!.OpenSubKey(name);
+                    if (package?.GetValue("PackageRootFolder") is not string folder) continue;
+                    foreach (var exe in new[] { "GameBar.exe", "XboxGameBarWidgets.exe" }) programs.Add(Path.Combine(folder, exe));
+                }
+            var allowed = new List<string>();
+            foreach (var exe in programs.Where(File.Exists))
+            {
+                if (_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase)) continue;
+                try { _hidHide.AddApplicationPath(exe); _allowed.Add(exe); allowed.Add(Path.GetFileName(exe)); }
+                catch (Exception ex) { Log.Error($"[controller] {exe} could not be allowed", ex); }
+            }
+            SaveState();
+            Log.Info($"[controller] Windows' own surfaces see the real controller: {string.Join(", ", allowed)}");
+        }
+        catch (Exception ex) { Log.Error("[controller] Windows' own surfaces could not be allowed", ex); }
+    }
+
     /// <summary>Every real (not virtual) XInput or XInput-over-HID device is added to HidHide's list.</summary>
     private void HideRealControllers()
     {
@@ -324,6 +360,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             }
             _slotOf[pad] = virtualSlot;
+            AllowWindowsSurfaces(); // before the real controller is switched on again: that is when they look for it
             if (!known && falseError)
             {
                 // Cannot be unplugged after a false error (ViGEm takes it for not plugged in): it stays and counts as
