@@ -129,8 +129,7 @@ function locked(p) {
   if (p === "tdp") return !state.tdp ? "Asking the device \u2026" : !state.tdp.ok ? state.tdp.reason : "";
   if (p === "lossless") return missing("lossless") && !s.lsEnabled ? NEEDS.lossless : "";
   if (p === "shader") return missing("shader") && !s.shader ? "WinGlass is missing \u00b7 run Sidebar's setup again" : "";
-  if (p === "desktop") return state.game ? "Not while a game is running" : (state.cursor || {}).xboxMode ? "Not in Xbox mode" : "";
-  return ""; // Sound: choosing the output works without any other program
+  return ""; // Sound (choosing the output works without any other program) and Desktop Mode
 }
 
 function plugin(p, label, sub) {
@@ -494,16 +493,15 @@ function desktopWarning() {
 // Desktop Mode: the controller as a mouse (made by Sidebar, not the Game Bar's cursor).
 function desktopRows() {
   const c = state.cursor || {};
-  const reason = locked("desktop");
   return [
-    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, disabled: !!reason, sub: reason || (c.on ? "" : "Off"),
+    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, sub: c.on ? "" : "Off",
       set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } },
     ...(desktopWarning() ? [{ kind: "note", tone: "warn", text: desktopWarning() }] : []),
     { kind: "info", label: "Right stick", sub: "Mouse" },
     { kind: "info", label: "Left stick", sub: "Mouse wheel" },
     { kind: "info", label: "Right trigger", sub: "Left click" },
     { kind: "info", label: "Left trigger", sub: "Right click" },
-    { kind: "note", text: "The controller as a mouse on the desktop. It goes off when a game starts." },
+    { kind: "note", text: "The controller is the mouse until this is switched off." },
   ];
 }
 

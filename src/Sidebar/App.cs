@@ -123,7 +123,6 @@ public sealed class App : Application
         _games.Changed += game =>
         {
             Log.Info($"Game: {game?.Exe ?? "none"}");
-            if (game is not null) SetCursor(false); // games have the controller
             ApplyCurrent();
             PushState();
         };
@@ -215,7 +214,7 @@ public sealed class App : Application
 
     private void SetCursor(bool on)
     {
-        if (_cursor is null || _cursor.On == on || (on && (_games?.Current is not null || RealPad.InXboxMode))) return;
+        if (_cursor is null || _cursor.On == on) return;
         _cursor.On = on;
         UpdateCursor();
     }
@@ -854,7 +853,7 @@ public sealed class App : Application
                                     eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
-            cursor = new { on = _cursor?.On == true, xboxMode = RealPad.InXboxMode, windows = _cursor?.WindowsCursor == true },
+            cursor = new { on = _cursor?.On == true, windows = _cursor?.WindowsCursor == true },
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = VersionText,

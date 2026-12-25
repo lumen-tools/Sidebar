@@ -23,7 +23,7 @@ internal static class Components
             Included("surround-engine", "Surround", "Surround engine and rooms", Path.Combine(engines, "surround", "rooms")),
         };
 
-        list.Add(new Item("desktop", "Desktop Mode", "The controller as a mouse on the desktop", true, "Included", null, null));
+        list.Add(new Item("desktop", "Desktop Mode", "The controller as a mouse", true, "Included", null, null));
 
         // Comes with Sidebar's setup (installed by it where missing).
         var drivers = ControllerBridge.HidHideInstalled() && ControllerBridge.ViGEmBusInstalled();

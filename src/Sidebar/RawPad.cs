@@ -5,7 +5,7 @@ namespace Sidebar;
 /// <summary>
 /// The controller for the panel in Xbox mode, from two sources: Windows' raw input, which also reaches a program that is
 /// not in front, and the panel's own page, whose web process is what Windows takes for the program in front while the
-/// panel is out. Only for the panel (its two triggers share one axis there); games have the real controller themselves.
+/// panel is out. For the panel and Desktop Mode; games have the real controller themselves.
 /// </summary>
 internal static class RawPad
 {
@@ -80,7 +80,8 @@ internal static class RawPad
         var pad = Decode(report, description);
         lock (Gate)
         {
-            if (pad.wButtons == _pad.wButtons && pad.sThumbLX == _pad.sThumbLX && pad.sThumbLY == _pad.sThumbLY) return;
+            if (pad.wButtons == _pad.wButtons && pad.sThumbLX == _pad.sThumbLX && pad.sThumbLY == _pad.sThumbLY
+                && pad.sThumbRX == _pad.sThumbRX && pad.sThumbRY == _pad.sThumbRY && pad.bLeftTrigger == _pad.bLeftTrigger && pad.bRightTrigger == _pad.bRightTrigger) return;
             _pad = pad;
             _packet++;
         }
@@ -126,6 +127,15 @@ internal static class RawPad
         if (Value(0x39) is uint hat && hat < Hat.Length) pad.wButtons |= Hat[hat];
         if (Value(0x30) is uint x and <= 65535) pad.sThumbLX = (short)((int)x - 32768);
         if (Value(0x31) is uint y and <= 65535) pad.sThumbLY = (short)(32767 - (int)y);
+        if (Value(0x33) is uint rx and <= 65535) pad.sThumbRX = (short)((int)rx - 32768);
+        if (Value(0x34) is uint ry and <= 65535) pad.sThumbRY = (short)(32767 - (int)ry);
+        // Both triggers share one axis: the left one pulls it up from the middle, the right one down (both at once cancel out).
+        if (Value(0x32) is uint z and <= 65535)
+        {
+            var pull = ((int)z - 32768) * 255 / 32640;
+            pad.bLeftTrigger = (byte)Math.Clamp(pull, 0, 255);
+            pad.bRightTrigger = (byte)Math.Clamp(-pull, 0, 255);
+        }
         return pad;
     }
 

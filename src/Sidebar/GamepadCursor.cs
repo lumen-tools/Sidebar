@@ -4,10 +4,11 @@ using Microsoft.Win32;
 namespace Sidebar;
 
 /// <summary>
-/// The controller as a mouse on the desktop, made by Sidebar itself: right stick moves, left stick is the wheel, right
+/// The controller as a mouse, made by Sidebar itself: right stick moves, left stick is the wheel, right
 /// trigger is the left button, left trigger the right one. Windows' own gamepad cursor (Game Bar) does not get along with
 /// a hidden controller and a virtual one beside it; this one reads the real controller, which Sidebar always sees.
-/// It waits while the panel is out and while Windows' cursor is on. In Xbox mode, and when a game starts (App), it goes off.
+/// It waits while the panel is out and while Windows' cursor is on. It works everywhere, also in games and in Xbox mode,
+/// and goes on and off only by its switch.
 /// </summary>
 internal sealed class GamepadCursor : IDisposable
 {
@@ -47,7 +48,6 @@ internal sealed class GamepadCursor : IDisposable
             {
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Environment.TickCount64 - asked > 500) { asked = Environment.TickCount64; SetWindowsCursor(WindowsHasIt()); }
-                if (RealPad.InXboxMode) { On = false; Changed?.Invoke(); continue; }
                 if (PanelOpen || _windowsCursor) { Let(); last = 0; Thread.Sleep(50); continue; }
 
                 var seconds = last == 0 ? 0 : Math.Min(0.05, System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds);
