@@ -1778,3 +1778,24 @@ index b30bce5..f34fdf0 100644
                      NULL, min_time, max_time,
                      ImVec2(width, height));
                  } else {
+diff --git a/fork/src/overlay.cpp b/fork/src/overlay.cpp
+index aa68b47..aa17284 100644
+--- a/fork/src/overlay.cpp
++++ b/fork/src/overlay.cpp
+@@ -584,11 +584,14 @@ void render_imgui(swapchain_stats& data, struct overlay_params& params, ImVec2&
+    }
+    ImGuiTableFlags table_flags = ImGuiTableFlags_NoClip;
+    if(real_params->enabled[OVERLAY_PARAM_ENABLED_horizontal])
+-      table_flags = ImGuiTableFlags_NoClip | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX;
++      table_flags = ImGuiTableFlags_NoClip | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX | ImGuiTableFlags_NoKeepColumnsVisible;
++   // LT MangoHud Windows: the bar always has room for every item. It had as many columns as the picture before needed:
++   // when one came in (battery time, the graph after a pause), it went to a second row, and the bar grew for a moment.
++   const int hud_columns = real_params->enabled[OVERLAY_PARAM_ENABLED_horizontal] ? 64 : (int)real_params->table_columns;
+ 
+    if (!real_params->no_display && !steam_focused && get_params()->table_columns){
+       ImGui::Begin("Main", &gui_open, ImGuiWindowFlags_NoDecoration);
+-      if (ImGui::BeginTable("hud", real_params->table_columns, table_flags )) {
++      if (ImGui::BeginTable("hud", hud_columns, table_flags )) {
+          HUDElements.place = 0;
+          for (auto& func : HUDElements.ordered_functions){
+             if(!real_params->enabled[OVERLAY_PARAM_ENABLED_horizontal] && func.name != "exec")
