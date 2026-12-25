@@ -36,6 +36,15 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private bool _left;    // another power mode was chosen on the device meanwhile: left alone
     private bool _refused; // the device did not take a limit: not tried again until Sidebar starts anew
     private int _corrected;
+    private (int Sustained, int Slow, int Fast)? _taken; // what the device reported right after it took Sidebar's limit
+    private long _handled = long.MinValue / 2;           // the change of the power supply that is written to the log
+    private byte _line = 255;                            // plugged in (1) or not (0), as last seen
+
+    /// <summary>
+    /// Plugged in or unplugged (or awake again) a moment ago: Lenovo's firmware and Legion Space then put their own limits
+    /// back, more than once and not always so that the device reports it. So Sidebar's is set again for a while in any case.
+    /// </summary>
+    private bool PowerChanged => Environment.TickCount64 - Interlocked.Read(ref _powerEvent) < 30_000;
 
     public TdpEngine()
     {
@@ -73,12 +82,31 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private void OnPower(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Suspend) return;
+        // Windows also reports each percent of the battery this way.
+        if (e.Mode == PowerModes.StatusChange && !LineChanged()) return;
         Interlocked.Exchange(ref _powerEvent, Environment.TickCount64);
         _wake.Set();
     }
 
+    private bool LineChanged()
+    {
+        if (!GetSystemPowerStatus(out var now) || now.Line > 1) return false;
+        lock (_gate)
+        {
+            if (now.Line == _line) return false;
+            var known = _line <= 1;
+            _line = now.Line;
+            return known;
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PowerStatus { public byte Line, Battery, Percent, Saver; public int Left, Full; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out PowerStatus status);
+
     private void Work()
     {
+        LineChanged(); // how it is now
         try { Supported = Find(); }
         catch (Exception ex) { Supported = No("Only supported on Lenovo handhelds"); Log.Info("[tdp] the device could not be asked: " + ex.Message); }
         Log.Info(Supported.Ok ? $"[tdp] Lenovo's interface: {Supported.Min} to {Supported.Max} W" : "[tdp] not available: " + Supported.Reason);
@@ -102,7 +130,8 @@ internal sealed class TdpEngine : IEngine, IDisposable
             if (stop) return;
             if (Status != status || Supported.Own != own) StatusChanged?.Invoke();
             // Legion Space can set its own limits again at any time (its slider, its start, after sleep), so it is looked at.
-            _wake.WaitOne(on && !_refused ? 5000 : Timeout.Infinite);
+            _wake.WaitOne(!on || _refused ? Timeout.Infinite : PowerChanged ? 1500 : 5000);
+            if (on && LineChanged()) Interlocked.Exchange(ref _powerEvent, Environment.TickCount64); // Windows' message can be late
         }
     }
 
@@ -113,7 +142,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     {
         if (Mode() is not { } mode) return;
         if (changed) _left = false;
-        if (mode != Custom && _before is not null && !changed && Environment.TickCount64 - Interlocked.Read(ref _powerEvent) > 30_000)
+        if (mode != Custom && _before is not null && !changed && !PowerChanged)
         {
             // Chosen on the device (Legion L + Y, Legion Space): that is the user's word, until the mode is custom again.
             if (!_left) { _left = true; Log.Info($"[tdp] mode {mode} was chosen on the device: left alone"); }
@@ -122,13 +151,24 @@ internal sealed class TdpEngine : IEngine, IDisposable
         }
         _left = false;
         Status = "";
-        if (mode == Custom && Get(Sustained) == watts) { if (_before is not null) return; }
+        var forced = PowerChanged;
+        var nudge = false;
+        if (mode == Custom && _before is not null && !changed && !forced && _taken is { } taken && taken.Sustained == watts && Now() == taken) return;
         if (_before is null)
         {
             if (Get(Sustained) is not { } a || Get(Slow) is not { } b || Get(Fast) is not { } c) { Refuse("its limits cannot be read"); return; }
             Remember(new Before(mode, a, b, c, watts));
         }
-        else if (!changed && _corrected++ < 5) Log.Info($"[tdp] limit was {Get(Sustained)?.ToString() ?? "?"} W (mode {mode}): set again");
+        else if (forced)
+        {
+            var since = Interlocked.Read(ref _powerEvent);
+            if (_handled != since || mode != Custom || Get(Sustained) != watts)
+                Log.Info($"[tdp] {(_line == 0 ? "on battery" : "plugged in")}: device has mode {mode}, {Text(Now())} W, Sidebar's {watts} W set again");
+            // The device can still report Sidebar's limit and no longer keep to it; the same value again may then do nothing.
+            nudge = _handled != since;
+            _handled = since;
+        }
+        else if (!changed && _corrected++ < 20) Log.Info($"[tdp] limits were {Text(Now())} W (mode {mode}): {watts} W set again");
 
         if (mode != Custom)
         {
@@ -136,18 +176,25 @@ internal sealed class TdpEngine : IEngine, IDisposable
             for (var i = 0; i < 20 && Mode() != Custom; i++) Thread.Sleep(50);
         }
         Remember(_before! with { Set = watts });
+        if (nudge) { var other = watts > Supported!.Min ? watts - 1 : watts + 1; Set(other, other, other); Thread.Sleep(200); }
         for (var attempt = 0; attempt < 3; attempt++)
         {
             Set(watts, watts, watts);
             Thread.Sleep(200);
             if (Get(Sustained) == watts)
             {
+                _taken = Now();
                 if (changed) Log.Info($"[tdp] {watts} W");
                 return;
             }
         }
+        _taken = null;
+        if (forced) return; // Lenovo's software sets its own at the same moment: once more in a moment
         Refuse($"asked for {watts} W, it says {Get(Sustained)?.ToString() ?? "nothing"}");
     }
+
+    private static (int Sustained, int Slow, int Fast) Now() => (Get(Sustained) ?? 0, Get(Slow) ?? 0, Get(Fast) ?? 0);
+    private static string Text((int Sustained, int Slow, int Fast) w) => $"{w.Sustained}/{w.Slow}/{w.Fast}";
 
     private void Refuse(string why)
     {
@@ -161,6 +208,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     {
         var before = _before!;
         _before = null;
+        _taken = null;
         try
         {
             // Changed by somebody else meanwhile (another mode, Legion Space's own limits): that stays.
