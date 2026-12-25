@@ -1195,11 +1195,20 @@ function mouseMoved(e) {
   return !!from && Math.abs(from.x - e.screenX) + Math.abs(from.y - e.screenY) > 0;
 }
 
-// What the panel opens with: the plugin that was open last, else the overview.
-const PARENT = { shaderBrowse: "shader", shaderStates: "shader", overlayHidden: "overlay", autoeq: "sound", channels: "sound" };
-function lastPlugin() {
-  const p = PARENT[page] || page;
-  return PLUGINS.includes(p) ? p : "home";
+// Opened again within two minutes, the panel is where it was closed in a plugin (page, selection and scroll height): a look
+// at the game between two changes. Later, or closed elsewhere, it starts with the overview from the top.
+const REMEMBER_MS = 2 * 60 * 1000;
+const PLUGIN_PAGES = [...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels"];
+let closedAt = null;
+function rememberPlace() {
+  closedAt = PLUGIN_PAGES.includes(page) ? { page, focusIndex, top: document.getElementById("page-" + page).scrollTop, time: Date.now() } : null;
+}
+function reopen() {
+  const at = closedAt && closedAt.page === page && Date.now() - closedAt.time < REMEMBER_MS ? closedAt : null;
+  openPage(at ? page : "home");
+  if (at) { focusIndex = Math.min(at.focusIndex, Math.max(0, current.length - 1)); paintFocus(); }
+  document.getElementById("page-" + page).scrollTo({ top: at ? at.top : 0, behavior: "instant" });
+  mouseAt = null; // where the pointer rests now does not count
 }
 
 let current = [];
@@ -1419,7 +1428,7 @@ if (host) {
     if (msg.type === "state") {
       const hadGame = !!state.game;
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
-      if (hadGame && !state.game && lastPlugin() !== "home") openPage("home"); // from the game back to the desktop
+      if (hadGame && !state.game && PLUGIN_PAGES.includes(page)) openPage("home"); // from the game back to the desktop
       else render();
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
     } else if (msg.type === "pad") {
@@ -1469,14 +1478,13 @@ if (host) {
     } else if (msg.type === "meter") {
       updateMeter(msg);
     } else if (msg.type === "hidden") {
+      rememberPlace();
       if (capturingPct) { capturingPct = false; render(); }
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
-      else { send({ type: "components" }); openPage(lastPlugin()); }
-      mouseAt = null; // where the pointer rests now does not count
-      document.getElementById("page-" + page).scrollTo({ top: 0, behavior: "instant" });
+      else { send({ type: "components" }); reopen(); }
       // Tell the app once the new content is on screen: then it slides the panel in.
       requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "painted" })));
     }
