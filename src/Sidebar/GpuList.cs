@@ -3,8 +3,8 @@ using Vortice.DXGI;
 namespace Sidebar;
 
 /// <summary>
-/// The GPUs for "Preferred GPU", shown with the names Windows gives them ("(integrated)" behind an integrated one, a
-/// number behind the second of two equal ones). The choice is saved by role ("dedicated", "integrated", "dedicated2"),
+/// The GPUs for "Preferred GPU", shown with the names Windows gives them (a number behind the second
+/// of two equal ones). The choice is saved by role ("dedicated", "integrated", "dedicated2"),
 /// so it still fits after a new graphics card. Lossless Scaling keeps
 /// the choice as a number (PreferredGpuId): 0 = automatic, then 1, 2 … in the order Windows lists the GPUs from the
 /// most powerful down (checked on a laptop: 1 = RTX 5070 Ti, 2 = the integrated Intel GPU).
@@ -47,7 +47,6 @@ internal static class GpuList
             var same = adapters.Count(a => a.Name == name);
             var label = name.Length == 0 ? $"GPU {i + 1}" : name;
             if (same > 1) label += $" #{adapters.Take(i + 1).Count(a => a.Name == name)}";
-            if (isIntegrated) label += " (integrated)";
             if (isIntegrated)
             {
                 n++;
