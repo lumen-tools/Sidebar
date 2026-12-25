@@ -1195,16 +1195,15 @@ function mouseMoved(e) {
   return !!from && Math.abs(from.x - e.screenX) + Math.abs(from.y - e.screenY) > 0;
 }
 
-// Opened again within two minutes, the panel is where it was closed in a plugin (page, selection and scroll height): a look
-// at the game between two changes. Later, or closed elsewhere, it starts with the overview from the top.
-const REMEMBER_MS = 2 * 60 * 1000;
+// The panel opens where it was closed in a plugin (page, selection and scroll height), as long as nothing changed around
+// it: with another game, back on the desktop or after a restart it starts with the overview from the top.
 const PLUGIN_PAGES = [...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels"];
 let closedAt = null;
 function rememberPlace() {
-  closedAt = PLUGIN_PAGES.includes(page) ? { page, focusIndex, top: document.getElementById("page-" + page).scrollTop, time: Date.now() } : null;
+  closedAt = PLUGIN_PAGES.includes(page) ? { page, focusIndex, top: document.getElementById("page-" + page).scrollTop } : null;
 }
 function reopen() {
-  const at = closedAt && closedAt.page === page && Date.now() - closedAt.time < REMEMBER_MS ? closedAt : null;
+  const at = closedAt && closedAt.page === page ? closedAt : null;
   openPage(at ? page : "home");
   if (at) { focusIndex = Math.min(at.focusIndex, Math.max(0, current.length - 1)); paintFocus(); }
   document.getElementById("page-" + page).scrollTo({ top: at ? at.top : 0, behavior: "instant" });
@@ -1426,9 +1425,9 @@ if (host) {
     const msg = e.data;
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "state") {
-      const hadGame = !!state.game;
+      const gameBefore = state.game ? state.game.exe : "";
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
-      if (hadGame && !state.game && PLUGIN_PAGES.includes(page)) openPage("home"); // from the game back to the desktop
+      if (gameBefore !== (state.game ? state.game.exe : "") && PLUGIN_PAGES.includes(page)) openPage("home"); // another game, or the desktop
       else render();
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
     } else if (msg.type === "pad") {
