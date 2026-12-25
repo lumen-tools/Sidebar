@@ -113,7 +113,6 @@ internal sealed class ControllerBridge : IDisposable
             HideRealControllers();
             _hidHide.IsActive = true;
             Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
-            RealPad.Paths = RealPaths;
             _client = new ViGEmClient();
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
@@ -150,7 +149,6 @@ internal sealed class ControllerBridge : IDisposable
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         _knownReal.Clear();
         _xboxMode = xbox;
-        RealPad.Release(TimeSpan.FromMilliseconds(200));
         foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
         _hidden.Clear();
         HideRealControllers();
@@ -443,7 +441,6 @@ internal sealed class ControllerBridge : IDisposable
     private List<PnPDevice> SwitchRealOff(int realSlot)
     {
         var off = new List<PnPDevice>();
-        RealPad.Release(TimeSpan.FromSeconds(8));
         try
         {
             foreach (var device in RealDevices())
@@ -459,14 +456,6 @@ internal sealed class ControllerBridge : IDisposable
         }
         catch (Exception ex) { Log.Error("[controller] real controllers could not be switched off", ex); }
         return off;
-    }
-
-    private static List<string> RealPaths()
-    {
-        List<string> paths = [];
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out var path, out var id, i); i++)
-            if (!PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) paths.Add(path);
-        return paths;
     }
 
     private static List<PnPDevice> RealDevices()
@@ -631,7 +620,6 @@ internal sealed class ControllerBridge : IDisposable
     {
         _running = false;
         _thread?.Join(500);
-        RealPad.Release(TimeSpan.FromMinutes(1));
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }
