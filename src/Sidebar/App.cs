@@ -939,7 +939,7 @@ public sealed class App : Application
         {
             string? chosen = null;
             var problems = new List<string>();
-            foreach (var file in files.Reverse()) // the first one picked ends up at the top of the list and is chosen
+            foreach (var file in Enumerable.Reverse(files)) // the first one picked ends up at the top of the list and is chosen
             {
                 if (ShaderImports.Import(file) is { } error) problems.Add($"{System.IO.Path.GetFileName(file)}: {error}");
                 else chosen = ShaderImports.Category + "/" + file;
