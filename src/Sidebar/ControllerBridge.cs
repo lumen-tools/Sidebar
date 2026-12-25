@@ -109,6 +109,7 @@ internal sealed class ControllerBridge : IDisposable
                     _allowed.Add(exe);
                 }
             _wasActive = _hidHide.IsActive;
+            _xboxMode = RealPad.InXboxMode;
             HideRealControllers();
             _hidHide.IsActive = true;
             RealPad.Paths = RealPaths;
@@ -116,7 +117,7 @@ internal sealed class ControllerBridge : IDisposable
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            Log.Info($"[controller] real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
+            Log.Info(_xboxMode ? XboxModeText : $"[controller] real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
         }
         catch (Exception ex)
         {
@@ -124,6 +125,28 @@ internal sealed class ControllerBridge : IDisposable
             Log.Error("[controller] bridge could not start", ex);
             ShowAgain();
         }
+    }
+
+    private const string XboxModeText = "[controller] Xbox mode: games and Steam have the real controller, Sidebar only reads along";
+    private volatile bool _xboxMode;
+
+    /// <summary>
+    /// In Xbox mode Windows gives a controller's input only to the program in front. A virtual controller fed by Sidebar
+    /// stayed empty there, so nothing is passed on: games have the real controller, with everything on it. Not
+    /// even its HID part may be hidden: through it Steam gets the input for games played with Steam Input.
+    /// </summary>
+    private void CheckMode()
+    {
+        var xbox = RealPad.InXboxMode;
+        if (xbox == _xboxMode) return;
+        for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
+        _knownReal.Clear();
+        _xboxMode = xbox;
+        RealPad.Release(TimeSpan.FromMilliseconds(200));
+        foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
+        _hidden.Clear();
+        HideRealControllers();
+        Log.Info(xbox ? XboxModeText : $"[controller] desktop: real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
     }
 
     private bool _surfacesAllowed;
@@ -171,6 +194,7 @@ internal sealed class ControllerBridge : IDisposable
         void Take(PnPDevice device)
         {
             if (device.IsVirtual()) return;
+            if (_xboxMode) return;
             ids.Add(device.InstanceId);
             if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
         }
@@ -209,6 +233,8 @@ internal sealed class ControllerBridge : IDisposable
             while (_running)
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
+                try { CheckMode(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); }
+                if (_xboxMode) { Thread.Sleep(100); continue; }
                 var open = PanelOpen;
                 for (var slot = 0; slot < 4; slot++)
                 {
@@ -426,14 +452,12 @@ internal sealed class ControllerBridge : IDisposable
         return off;
     }
 
-    private static (List<string> Xusb, List<string> Hid) RealPaths()
+    private static List<string> RealPaths()
     {
-        List<string> xusb = [], hid = [];
+        List<string> paths = [];
         for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out var path, out var id, i); i++)
-            if (!PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) xusb.Add(path);
-        for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out var path, out var id, i); i++)
-            if (id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && !PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) hid.Add(path);
-        return (xusb, hid);
+            if (!PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) paths.Add(path);
+        return paths;
     }
 
     private static List<PnPDevice> RealDevices()

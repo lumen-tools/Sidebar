@@ -5,6 +5,30 @@
 const host = window.chrome && window.chrome.webview ? window.chrome.webview : null;
 const send = (msg) => { if (host) host.postMessage(msg); else console.log("send", msg); };
 
+// Xbox mode: Windows gives the controller to this page, not to the app, while the panel is in front. The page only passes
+// on what is pressed (in XInput's bits, left stick as D-pad); the app does the rest, as with every other controller input.
+const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x100, 5: 0x200, 8: 0x20, 9: 0x10, 12: 1, 13: 2, 14: 4, 15: 8 };
+let padTimer = 0, padLast = 0, padSent = 0;
+function readPad() {
+  let bits = 0;
+  for (const pad of navigator.getGamepads()) {
+    if (!pad || pad.mapping !== "standard") continue;
+    for (const i in PAD_BITS) if (pad.buttons[i] && pad.buttons[i].pressed) bits |= PAD_BITS[i];
+    const [x, y] = pad.axes;
+    if (y < -0.5) bits |= 1; else if (y > 0.5) bits |= 2;
+    if (x < -0.5) bits |= 4; else if (x > 0.5) bits |= 8;
+  }
+  const now = performance.now();
+  if (bits === padLast && !(bits && now - padSent > 100)) return;
+  padLast = bits; padSent = now;
+  send({ type: "pad", buttons: bits });
+}
+function watchPad(on) {
+  clearInterval(padTimer);
+  padTimer = on && navigator.getGamepads ? setInterval(readPad, 16) : 0;
+  padLast = 0;
+}
+
 let state = {
   game: null,
   perGame: false,
@@ -1373,6 +1397,8 @@ if (host) {
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
       render();
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
+    } else if (msg.type === "pad") {
+      watchPad(!!msg.on);
     } else if (msg.type === "shaders") {
       shaderList = Array.isArray(msg.items) ? msg.items : [];
       if (page === "shaderBrowse") render();
