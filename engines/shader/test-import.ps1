@@ -53,19 +53,32 @@ if ((Describe "own.slang").params[1][5] -ne 0) { throw "wrong default" }
 if (!(Describe "broken.slang").error) { throw "no error for a broken shader" }
 if (!(Describe "lost.slangp").missing) { throw "no error for a missing file" }
 
+# The "game": over the whole screen WinGlass keeps itself out of screen capture, so the test could not see it there.
+$game = "$env:TEMP\game.ps1"
+@'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form
+$f.Text = "SidebarTestGame"; $f.FormBorderStyle = "None"; $f.WindowState = "Maximized"; $f.BackColor = [Drawing.Color]::Blue
+[Windows.Forms.Application]::Run($f)
+'@ | Set-Content -Encoding ascii $game
+$window = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$game`"" -PassThru
+Start-Sleep 8
+
 function Profile($name, $px, $extra) {
-  $display = [Windows.Forms.Screen]::PrimaryScreen.DeviceName
   $path = "$dir\own.slangp".Replace("\", "\\")
-  [IO.File]::WriteAllText("$data\$name.sgp", "ProfileVersion `"1.1`"`r`nPixelSize `"$px`"`r`nBilinear `"0`"`r`nShaderPath `"$path`"`r`nCaptureDesktop `"$display`"`r`nTransparent `"1`"`r`nFrameSkip `"1`"`r`n$extra`r`n")
+  [IO.File]::WriteAllText("$data\$name.sgp", "ProfileVersion `"1.1`"`r`nPixelSize `"$px`"`r`nBilinear `"0`"`r`nShaderPath `"$path`"`r`nCaptureWindow `"SidebarTestGame`"`r`nTransparent `"1`"`r`nFrameSkip `"1`"`r`n$extra`r`n")
   "$data\$name.sgp"
 }
 function Pixel($step) {
   $b = New-Object Drawing.Bitmap 1, 1
   $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-  [Drawing.Graphics]::FromImage($b).CopyFromScreen([int]($s.Width / 3), [int]($s.Height / 3), 0, 0, $b.Size)
-  $c = $b.GetPixel(0, 0); Write-Host "$step -> $($c.R),$($c.G),$($c.B)"; $c
+  [Drawing.Graphics]::FromImage($b).CopyFromScreen([int]($s.Width / 2), [int]($s.Height / 2), 0, 0, $b.Size)
+  $c = $b.GetPixel(0, 0); Write-Host "$step -> $($c.R),$($c.G),$($c.B)"
+  if (Test-Path "$data\import-error.txt") { Write-Host "import error -> $(Get-Content -Raw "$data\import-error.txt")" }
+  if ($run) { $run.Refresh(); Write-Host "WinGlass -> exited $($run.HasExited), window $($run.MainWindowHandle) '$($run.MainWindowTitle)'" }
+  $c
 }
-Pixel "before" | Out-Null
+if ((Pixel "before").B -lt 240) { throw "the test window is not there" }
 $a = Profile "a" "1" 'Param-0-RED "1"'
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$a`"" -PassThru
 Start-Sleep 15
@@ -78,5 +91,5 @@ if ($run.HasExited -or $c.R -gt 15 -or $c.G -gt 15) { throw "the profile was not
 [T]::Send($run.Id, "param RED 1"); Start-Sleep 2
 $c = Pixel "RED 1 live"
 if ($run.HasExited -or $c.R -lt 240 -or $c.G -gt 15) { throw "the parameter did not change live" }
-$run.Kill()
+$run.Kill(); $window.Kill()
 Write-Host "imported shaders work"
