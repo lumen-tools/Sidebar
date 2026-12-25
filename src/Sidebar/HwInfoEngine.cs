@@ -9,16 +9,16 @@ namespace Sidebar;
 /// HWiNFO for the RTSS overlay's battery (its layouts read the battery from HWiNFO's shared memory). Like RTSS, Sidebar
 /// runs its own copy of the HWiNFO installed on this PC: copied to Sidebar's folder, with its own settings (sensors
 /// only, shared memory on, no welcome screen), started unseen - no window, no tray icon - while the RTSS overlay is on.
-/// The desktop HWiNFO is closed meanwhile (two copies would share one shared memory).
+/// The desktop HWiNFO is closed as long as Sidebar runs (two copies would share one shared memory).
 /// HWiNFO may not be shipped with Sidebar (its licence allows bundling only with the author's approval), so the copy
 /// comes from the user's own installation. The free version's shared memory limit is left as it is: when it ends,
 /// Sidebar does not restart HWiNFO to get around it.
 /// </summary>
 internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
 {
-    /// <summary>While Sidebar's copy runs, a desktop HWiNFO opened meanwhile is closed: both would write to the same place.</summary>
+    /// <summary>True while Sidebar's own copy runs. The desktop HWiNFO is closed as long as Sidebar runs, like RTSS.</summary>
     public bool Active => _process is { HasExited: false };
-    public string[] DesktopNames => Active ? ["HWiNFO64", "HWiNFO32"] : []; // otherwise it is yours to use
+    public string[] DesktopNames { get; } = ["HWiNFO64", "HWiNFO32"];
 
     private readonly string _copyDir = Path.Combine(AppPaths.DataDir, "hwinfo");
     private volatile Process? _process;

@@ -184,7 +184,7 @@ Sidebar runs its own copies of RTSS, LT MangoHud, WinGlass and HWiNFO and its ow
 | Sidebar's part | Closed on the desktop |
 |---|---|
 | FPS limit | `RTSS.exe` |
-| Overlay | `LTMangoHudWindows.exe`; Live Meter (`Live.Meter.exe`, `Live Meter.exe`, `LiveMeterUIAccess.exe`); `HWiNFO64.exe` while Sidebar's own HWiNFO runs (RTSS overlay on) |
+| Overlay | `LTMangoHudWindows.exe`; Live Meter (`Live.Meter.exe`, `Live Meter.exe`, `LiveMeterUIAccess.exe`); `HWiNFO64.exe` |
 | Shader | `WinGlass.exe` |
 | Surround | `VBCABLE_AsioBridge.exe`, `VirtualSurroundHost.exe`, `Skylight Horizon 360.exe` |
 

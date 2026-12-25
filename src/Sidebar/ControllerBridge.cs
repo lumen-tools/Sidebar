@@ -183,6 +183,20 @@ internal sealed class ControllerBridge : IDisposable
                         _knownReal.Remove(slot);
                         continue;
                     }
+                    // The real controller came back later than Add waited for it: its virtual controller is still kept
+                    // under the slot that is the virtual one's own by now.
+                    if (_virtual[slot] is null)
+                        for (var k = 0; k < 4; k++)
+                            if (k != slot && IsVirtual(k) && _virtual[k] is { } waiting)
+                            {
+                                _virtual[k] = null;
+                                _virtual[slot] = waiting;
+                                _knownReal.Remove(k);
+                                _knownReal.Add(slot);
+                                _packet[slot] = 0;
+                                Log.Info($"[controller] the real controller is back in slot {slot + 1}");
+                                break;
+                            }
                     // A controller that showed up just after a virtual one was plugged in is most likely that
                     // virtual one, still without its reported slot: never copied (it would become a second, third ...
                     // virtual controller for the same real one).
@@ -291,7 +305,9 @@ internal sealed class ControllerBridge : IDisposable
                 throw;
             }
             _lastPlug = DateTime.UtcNow;
-            var known = false;
+            var virtualSlot = FindSlotOf(pad);
+            var known = virtualSlot >= 0;
+            if (known) lock (VirtualSlots) VirtualSlots.Add(virtualSlot);
             for (var i = 0; i < 40 && !known; i++)
             {
                 try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); known = true; }
@@ -310,6 +326,7 @@ internal sealed class ControllerBridge : IDisposable
                     Thread.Sleep(50);
                 }
             }
+            _slotOf[pad] = virtualSlot;
             if (!known && falseError)
             {
                 // Cannot be unplugged after a false error (ViGEm takes it for not plugged in): it stays and counts as
@@ -326,8 +343,8 @@ internal sealed class ControllerBridge : IDisposable
                 Log.Info("[controller] virtual controller got no XInput slot: removed");
                 return null;
             }
-            var virtualSlot = -1;
-            try { virtualSlot = pad.UserIndex; } catch { lock (VirtualSlots) virtualSlot = VirtualSlots.Count > 0 ? VirtualSlots.Max() : -1; }
+            if (virtualSlot < 0) try { virtualSlot = pad.UserIndex; } catch { lock (VirtualSlots) virtualSlot = VirtualSlots.Count > 0 ? VirtualSlots.Max() : -1; }
+            _slotOf[pad] = virtualSlot;
             if (switchedOff.Count > 0)
             {
                 var newReal = SwitchRealOn(switchedOff, virtualSlot);
@@ -346,6 +363,8 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
+    private readonly Dictionary<IXbox360Controller, int> _slotOf = new(); // each virtual controller's slot (-1: not found)
+
     private int? _movedTo; // set by Add when the real controller came back in another slot
 
     /// <summary>Switches the real controllers off (their XInput devices) and waits until the slot is free.</summary>
@@ -354,25 +373,64 @@ internal sealed class ControllerBridge : IDisposable
         var off = new List<PnPDevice>();
         try
         {
-            for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
+            foreach (var device in RealDevices())
             {
-                if (device.IsVirtual()) continue;
-                try { device.Disable(); off.Add(device); }
-                catch (Exception ex)
+                try { device.Disable(); off.Add(device); continue; }
+                catch (Exception ex) { Log.Info($"[controller] {device.InstanceId} is in use ({ex.Message}): it is plugged in anew"); }
+                // A program has it open and Windows asks that program first (error 23, Steam on a Legion Go S). The USB port
+                // is switched off and on, as Handheld Companion does: nobody is asked, and it comes back hidden, so no
+                // program can open it. Then it can be switched off. (Not the virtual one plugged in while the real one is
+                // away for that moment: whichever came first took slot 1, and Sidebar mixed the two up.)
+                if (!Replug(device)) continue;
+                for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
+                PnPDevice? again = null;
+                for (var i = 0; i < 160 && again is null; i++)
                 {
-                    // A program has it open and Windows asks that program first (error 23, Steam on a Legion Go S). The USB
-                    // port is switched off and on instead, as Handheld Companion does: nobody is asked, and it comes back hidden.
-                    if (Replug(device)) { _replugged.Add(device.InstanceId); off.Add(device); Log.Info("[controller] a program had the real controller open: it was plugged in anew"); }
-                    else Log.Error($"[controller] {device.InstanceId} could not be switched off", ex);
+                    Thread.Sleep(50);
+                    if (ConnectedSlots() != 0) again = RealDevices().FirstOrDefault(d => d.InstanceId.Equals(device.InstanceId, StringComparison.OrdinalIgnoreCase));
                 }
+                if (again is null) { Log.Info("[controller] it has not come back yet"); continue; }
+                try { again.Disable(); off.Add(again); }
+                catch (Exception ex) { Log.Info($"[controller] still in use ({ex.Message}): the virtual controller comes after it"); }
             }
-            for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
+            if (off.Count > 0)
+                for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
         }
         catch (Exception ex) { Log.Error("[controller] real controllers could not be switched off", ex); }
         return off;
     }
 
-    private static readonly HashSet<string> _replugged = new(StringComparer.OrdinalIgnoreCase); // come back by themselves
+    private static List<PnPDevice> RealDevices()
+    {
+        var found = new List<PnPDevice>();
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
+            if (!device.IsVirtual()) found.Add(device);
+        return found;
+    }
+
+    /// <summary>
+    /// Finds the virtual controller's slot by what it reports: the sticks are moved a little (far inside every dead zone)
+    /// and the slot that shows exactly that is the one. -1 if none does.
+    /// </summary>
+    private static int FindSlotOf(IXbox360Controller pad)
+    {
+        const short lx = 2311, ly = -1777, rx = 1933;
+        var found = -1;
+        try
+        {
+            pad.SetAxisValue(Xbox360Axis.LeftThumbX, lx); pad.SetAxisValue(Xbox360Axis.LeftThumbY, ly); pad.SetAxisValue(Xbox360Axis.RightThumbX, rx);
+            for (var i = 0; i < 60 && found < 0; i++)
+            {
+                pad.SubmitReport();
+                Thread.Sleep(25);
+                for (var slot = 0; slot < 4 && found < 0; slot++)
+                    if (Native.XInputGetState((uint)slot, out var s) == 0 && s.Gamepad.sThumbLX == lx && s.Gamepad.sThumbLY == ly && s.Gamepad.sThumbRX == rx) found = slot;
+            }
+        }
+        catch (Exception ex) { Log.Error("[controller] the virtual controller takes no input", ex); }
+        try { Neutral(pad); pad.SubmitReport(); } catch { }
+        return found;
+    }
 
     /// <summary>Plugs a USB controller out and in again (its port is switched off for a moment). False if it is no USB device.</summary>
     private static bool Replug(PnPDevice device)
@@ -398,17 +456,9 @@ internal sealed class ControllerBridge : IDisposable
     {
         if (off.Count == 0) return null;
         var before = ConnectedSlots();
-        var replugged = off.Any(d => _replugged.Contains(d.InstanceId));
-        foreach (var d in off.Where(d => !_replugged.Contains(d.InstanceId)))
+        foreach (var d in off)
             try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
         off.Clear(); // switched on: never twice
-        _replugged.Clear();
-        if (replugged)
-        {
-            // Comes back by itself, perhaps before this was called.
-            for (var i = 0; i < 80 && virtualSlot >= 0; i++) { if (RealSlot(virtualSlot) is int back) return back; Thread.Sleep(50); }
-            return null;
-        }
         for (var i = 0; i < 80; i++)
         {
             var added = ConnectedSlots() & ~before;
@@ -428,9 +478,22 @@ internal sealed class ControllerBridge : IDisposable
 
     private void Remove(int slot, IXbox360Controller pad)
     {
-        try { lock (VirtualSlots) VirtualSlots.Remove(pad.UserIndex); } catch { }
-        try { pad.Disconnect(); } catch { }
         _virtual[slot] = null;
+        var known = _slotOf.Remove(pad, out var its) && its >= 0;
+        try
+        {
+            if (!known) { its = pad.UserIndex; known = true; }
+        }
+        catch { }
+        var unplugged = false;
+        try { pad.Disconnect(); unplugged = true; } catch { }
+        if (!unplugged && VirtualCount() == 0)
+        {
+            // After a "success as an error" ViGEm does not know it as plugged in: closing the connection unplugs it.
+            try { _client?.Dispose(); _client = new ViGEmClient(); unplugged = true; }
+            catch (Exception ex) { Log.Error("[controller] ViGEmBus connection could not be renewed", ex); }
+        }
+        if (unplugged && known) lock (VirtualSlots) VirtualSlots.Remove(its);
         Log.Info($"[controller] real controller in slot {slot + 1} gone: virtual one removed");
     }
 
