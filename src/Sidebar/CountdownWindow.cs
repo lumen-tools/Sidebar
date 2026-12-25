@@ -8,8 +8,8 @@ using System.Windows.Media.Effects;
 namespace Sidebar;
 
 /// <summary>
-/// Lossless Scaling's countdown over the game: a small white number, centred near the top of the screen. It takes
-/// neither the focus nor clicks.
+/// Lossless Scaling's countdown over the game: a small white number in a square, centred near the top of the screen.
+/// It takes neither the focus nor clicks.
 /// </summary>
 internal sealed class CountdownWindow : Window
 {
@@ -21,7 +21,6 @@ internal sealed class CountdownWindow : Window
         FontSize = 40,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        // Readable on a bright picture too.
         Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 0, Opacity = 0.9 },
     };
     private IntPtr _hwnd;
@@ -40,8 +39,9 @@ internal sealed class CountdownWindow : Window
         Topmost = true;
         Left = Top = -32000; // placed by ShowNumber
         Width = Height = 100;
-        // The box is sized in the screen's pixels; the number fills it whatever Windows' scaling is.
-        Content = new Viewbox { Child = new Grid { Width = 80, Height = 64, Children = { _number } } };
+        // The box is sized in the screen's pixels; the square fills it whatever Windows' scaling is. Its background is
+        // MangoHud's (020202, half transparent, no round corners), so the number can be read on a bright picture too.
+        Content = new Viewbox { Child = new Grid { Width = 64, Height = 64, Background = new SolidColorBrush(Color.FromArgb(128, 2, 2, 2)), Children = { _number } } };
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
@@ -60,7 +60,7 @@ internal sealed class CountdownWindow : Window
         if (!Native.GetMonitorInfo(Native.MonitorOf(game), ref info)) return;
         if (!IsVisible) Show();
         var screen = info.rcMonitor;
-        int screenHeight = screen.Bottom - screen.Top, height = Math.Max(32, screenHeight * 5 / 100), width = height * 5 / 4;
+        int screenHeight = screen.Bottom - screen.Top, height = Math.Max(32, screenHeight * 5 / 100), width = height;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, (screen.Left + screen.Right - width) / 2, screen.Top + screenHeight * 9 / 100,
             width, height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
     }

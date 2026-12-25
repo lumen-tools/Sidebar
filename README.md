@@ -97,7 +97,7 @@ pacing and the FPS counter are exactly Lossless Scaling's.
 - **One try:** if it cannot scale, or scaling stops because the game changes (another resolution, full screen, a window),
   Sidebar does not start it again by itself. Open and close the panel for a new try.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
-  white at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
+  white in a dark square at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.
 - **Generated frames in the RTSS overlay:** RTSS counts the frames the game draws. With *Show generated
   frames* on the Overlay page, FPS, frame times and 1% low come from the frames Windows reports as shown on screen
