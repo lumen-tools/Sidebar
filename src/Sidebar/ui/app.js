@@ -47,7 +47,8 @@ const METER_FLOOR_DB = -60;
 const METER_RELEASE = 0.8; // per update (20 per second): Live Meter's 0.93 per frame at 60 frames per second
 let page = "home";
 let resetArmed = false; // "Reset all settings" asks for a second press
-let focusIndex = 0;
+let focusIndex = 0; // the selected row; BACK_ARROW: the arrow at the top left
+const BACK_ARROW = -1;
 
 // The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
@@ -1168,7 +1169,11 @@ function render() {
     }
 
     if (row.kind !== "info") {
-      r.addEventListener("mouseenter", () => { focusIndex = focusables.indexOf(row); paintFocus(); });
+      r.addEventListener("mousemove", (e) => {
+        if (!mouseMoved(e) || focusIndex === focusables.indexOf(row)) return;
+        focusIndex = focusables.indexOf(row);
+        paintFocus();
+      });
       row.element = r;
       focusables.push(row);
     }
@@ -1181,11 +1186,29 @@ function render() {
   syncPicker();
 }
 
+// Whether the mouse itself was moved. A page that slides or scrolls under a resting pointer sends mouse events too: the
+// panel opened with the selection on whatever row came to lie under it.
+let mouseAt = null;
+function mouseMoved(e) {
+  const from = mouseAt;
+  mouseAt = { x: e.screenX, y: e.screenY };
+  return !!from && Math.abs(from.x - e.screenX) + Math.abs(from.y - e.screenY) > 0;
+}
+
+// What the panel opens with: the plugin that was open last, else the overview.
+const PARENT = { shaderBrowse: "shader", shaderStates: "shader", overlayHidden: "overlay", autoeq: "sound", channels: "sound" };
+function lastPlugin() {
+  const p = PARENT[page] || page;
+  return PLUGINS.includes(p) ? p : "home";
+}
+
 let current = [];
 let setupShownOnce = false;
 
 function paintFocus() {
   current.forEach((row, i) => row.element.classList.toggle("focus", i === focusIndex));
+  document.getElementById("backArrow")?.classList.toggle("focus", focusIndex === BACK_ARROW);
+  if (focusIndex === BACK_ARROW) { document.getElementById("page-" + page).scrollTo({ top: 0 }); return; }
   const f = current[focusIndex];
   // Keep the focused row comfortably inside the page, with a little of the next row in view.
   if (f) f.element.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -1265,7 +1288,7 @@ function paintPicker() {
   picker.options.forEach(([, label], i) => {
     const item = el("button", "picker-item" + (i === picker.index ? " focus" : ""), label);
     item.type = "button";
-    item.addEventListener("mouseenter", () => { picker.index = i; list.querySelectorAll(".picker-item").forEach((b, j) => b.classList.toggle("focus", j === i)); });
+    item.addEventListener("mousemove", (e) => { if (!mouseMoved(e) || picker.index === i) return; picker.index = i; list.querySelectorAll(".picker-item").forEach((b, j) => b.classList.toggle("focus", j === i)); });
     item.addEventListener("click", () => choosePicker(i));
     list.append(item);
   });
@@ -1345,11 +1368,11 @@ function nav(key) {
   if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
-    case "up": focusIndex = Math.max(0, focusIndex - 1); paintFocus(); break;
+    case "up": focusIndex = Math.max(BACK_ARROW, focusIndex - 1); paintFocus(); break;
     case "down": focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
-    case "a": activate(row); break;
+    case "a": if (focusIndex === BACK_ARROW) nav("b"); else activate(row); break;
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
@@ -1394,8 +1417,10 @@ if (host) {
     const msg = e.data;
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "state") {
+      const hadGame = !!state.game;
       state = { ...state, ...msg, settings: { ...state.settings, ...(msg.settings || {}) } };
-      render();
+      if (hadGame && !state.game && lastPlugin() !== "home") openPage("home"); // from the game back to the desktop
+      else render();
       if (msg.showSetup && page !== "setup" && !setupShownOnce) { setupShownOnce = true; page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
     } else if (msg.type === "pad") {
       watchPad(!!msg.on);
@@ -1449,7 +1474,9 @@ if (host) {
       nav(msg.key);
     } else if (msg.type === "shown") {
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
-      else { page = "home"; focusIndex = 0; send({ type: "components" }); render(); }
+      else { send({ type: "components" }); openPage(lastPlugin()); }
+      mouseAt = null; // where the pointer rests now does not count
+      document.getElementById("page-" + page).scrollTo({ top: 0, behavior: "instant" });
       // Tell the app once the new content is on screen: then it slides the panel in.
       requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "painted" })));
     }
