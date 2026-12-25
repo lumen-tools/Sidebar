@@ -11,6 +11,15 @@ public static class T {
   [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, ref C l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int i);
+  // Windows gives such a window a button in the taskbar: visible, without an owner, no tool window.
+  public static bool InTaskbar(uint pid) {
+    var found = false;
+    EnumWindows((h, l) => { uint o; GetWindowThreadProcessId(h, out o); if (o == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLongW(h, -20) & 0x80) == 0) found = true; return true; }, IntPtr.Zero);
+    return found;
+  }
   public static void Send(uint pid, string text) {
     var b = Encoding.UTF8.GetBytes(text); var m = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, m, b.Length);
     var c = new C { d = new IntPtr(0x53424152), n = b.Length, p = m };
@@ -100,7 +109,9 @@ function Check($step, $r, $g, $b) {
 $library = (Get-Content -Raw (Profile "a" "1" "")) -replace 'ShaderPath "[^"]*"', "ShaderCategory `"crt-vibe`"`r`nShaderName `"notexture-any-game`""
 [IO.File]::WriteAllText("$data\l.sgp", $library)
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$data\l.sgp`"" -PassThru; $null = $run.Handle
-Start-Sleep 12
+$since = [Diagnostics.Stopwatch]::StartNew()
+while ($since.Elapsed.TotalSeconds -lt 12) { if ([T]::InTaskbar($run.Id)) { throw "WinGlass gets a taskbar button ($($since.ElapsedMilliseconds) ms after its start)" } }
+Write-Host "panel after its start -> no taskbar button"
 Set-PixelSizes "library"
 $run.Kill(); Start-Sleep 2
 $a = Profile "a" "1" 'Param-0-RED "1"'
