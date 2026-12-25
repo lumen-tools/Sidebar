@@ -280,15 +280,14 @@ function soundRows() {
     // The chain's format (as in Virtual Surround Host): Hi-Fi Cable, Sidebar's surround and the headphones run with it.
     { heading: "Format of the chain" },
     ...formatRows(off),
-    // Own HeSuVi presets (.wav, 7 or 14 channels): copied into Sidebar, listed as "Own · name".
-    ...(s.surroundMode === "headphones"
-      ? [{ kind: "action", id: "importRooms", label: "Import HeSuVi preset \u203a", disabled: off,
-          sub: roomNote || "A .wav from HeSuVi\u2019s hrir folder or any HeSuVi preset",
-          run: () => { roomNote = ""; send({ type: "importRooms" }); } },
-        ...((s.surroundRoom || "").startsWith("own:")
-          ? [{ kind: "action", id: "removeRoom", label: "Remove this preset", danger: true, disabled: off,
-              run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
-          : [])]
+    // Own HeSuVi presets (.wav, 7 or 14 channels): copied into Sidebar, listed as "Own · name". Importing works in every
+    // mode and without an output: it only copies the files and chooses the room for Virtual Surround.
+    { kind: "action", id: "importRooms", label: "Import HeSuVi preset \u203a",
+      sub: roomNote || "A .wav from HeSuVi\u2019s hrir folder or any HeSuVi preset",
+      run: () => { roomNote = ""; send({ type: "importRooms" }); } },
+    ...(s.surroundMode === "headphones" && (s.surroundRoom || "").startsWith("own:")
+      ? [{ kind: "action", id: "removeRoom", label: "Remove this preset", danger: true, disabled: off,
+          run: () => send({ type: "removeRoom", value: s.surroundRoom }) }]
       : []),
   ];
 }
