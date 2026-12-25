@@ -34,6 +34,42 @@ index efd4a8d..b94c366 100644
      {
          int index = 0;
          try
+diff --git a/ShaderGlass/CaptureManager.cpp b/ShaderGlass/CaptureManager.cpp
+index f86ef21..695cabf 100644
+--- a/ShaderGlass/CaptureManager.cpp
++++ b/ShaderGlass/CaptureManager.cpp
+@@ -215,8 +215,8 @@ bool CaptureManager::StartSession()
+             m_d3dDevice, captureItem, m_options.captureWindow, m_options.outputWindow, pixelFormat, *m_shaderGlass, m_options.maxCaptureRate, m_frameEvent);
+     }
+ 
+-    m_active = true;
+-    CreateThread(NULL, 0, ThreadFuncProxy, this, 0, NULL);
++    m_active      = true;
++    m_frameThread = CreateThread(NULL, 0, ThreadFuncProxy, this, 0, NULL);
+ 
+     UpdateCursor();
+     return true;
+@@ -371,6 +371,20 @@ void CaptureManager::Exit()
+         if(m_deviceCapture.m_active)
+             m_deviceCapture.Stop();
+ 
++        // Sidebar: the thread that draws has to be done before what it draws with is taken away (it was not waited
++        // for: loading a profile while the shader ran could end WinGlass). Drawing can send this window messages.
++        if(m_frameThread)
++        {
++            const auto until = GetTickCount64() + 5000;
++            while(GetTickCount64() < until && MsgWaitForMultipleObjects(1, &m_frameThread, FALSE, 100, QS_SENDMESSAGE) != WAIT_OBJECT_0)
++            {
++                MSG msg;
++                PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE | (QS_SENDMESSAGE << 16));
++            }
++            CloseHandle(m_frameThread);
++            m_frameThread = NULL;
++        }
++
+         m_session->Stop();
+         delete m_session.release();
+ 
 diff --git a/ShaderGlass/Embedded.h b/ShaderGlass/Embedded.h
 new file mode 100644
 index 0000000..b1e943a
