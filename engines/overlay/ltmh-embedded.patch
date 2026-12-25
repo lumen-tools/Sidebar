@@ -1697,7 +1697,7 @@ index 0000000..49da361
 +    }
 +};
 diff --git a/fork/src/battery_win32.cpp b/fork/src/battery_win32.cpp
-index 14dd2db..bab949a 100644
+index 14dd2db..8e7ef96 100644
 --- a/fork/src/battery_win32.cpp
 +++ b/fork/src/battery_win32.cpp
 @@ -3,11 +3,31 @@
@@ -1732,7 +1732,17 @@ index 14dd2db..bab949a 100644
  // Reads charge rate (mW) and remaining capacity (mWh) from every battery via
  // the Windows battery class driver (IOCTL_BATTERY_QUERY_STATUS). No admin needed.
  // Returns false if no battery could be read.
-@@ -102,10 +122,14 @@ void BatteryStats::update()
+@@ -92,7 +112,8 @@ void BatteryStats::update()
+     unsigned long cap_mwh = 0;
+     bool discharging = false;
+     bool have = query_batteries(rate_mw, cap_mwh, discharging);
+-    bool on_battery = sps.ACLineStatus == 0 || (have && discharging);
++    // Plugged in and full, a battery can still report a few hundredths of a watt: not on battery (it showed 99:59).
++    bool on_battery = sps.ACLineStatus == 0 || (have && discharging && (rate_mw <= -1000 || rate_mw >= 1000));
+ 
+     if (on_battery) {
+         current_status = "Discharging";
+@@ -102,10 +123,14 @@ void BatteryStats::update()
          // non-zero so the HUD never falls back to the plug icon on battery.
          current_watt = watts > 0.05f ? watts : 0.1f;
  
@@ -1750,7 +1760,7 @@ index 14dd2db..bab949a 100644
          else
              remaining_time = 0;
      } else {
-@@ -113,6 +137,7 @@ void BatteryStats::update()
+@@ -113,6 +138,7 @@ void BatteryStats::update()
          current_status = sps.ACLineStatus == 1 ? "Charging" : "Unknown";
          current_watt = 0;
          remaining_time = 0;

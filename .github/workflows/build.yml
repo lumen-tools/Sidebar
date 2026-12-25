@@ -30,7 +30,7 @@ env:
   ROOMS_REPO: lumen-tools/Decky-Headphone-Surround
   ROOMS_COMMIT: 47674fffa357b6a859fa957c41e666b6bb632452
   RTSS_OVERLAYS_REPO: lumen-tools/MangoHud-RTSS-Overlays
-  RTSS_OVERLAYS_COMMIT: c741756fcd59341072bfe5627418040280995918
+  RTSS_OVERLAYS_COMMIT: 96176a12d8d1a87eeec868b9f4284a4611d87bde
 
 jobs:
   overlay-engine:
