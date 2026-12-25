@@ -51,7 +51,7 @@ let focusIndex = 0; // the selected row; BACK_ARROW: the arrow at the top left
 const BACK_ARROW = -1;
 
 // The six plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
-const PLUGINS = ["overlay", "fps", "tdp", "lossless", "shader", "sound"];
+const PLUGINS = ["overlay", "fps", "tdp", "lossless", "shader", "sound", "desktop"];
 const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels", "settings", "setup"];
 let shaderStates = [];        // save states (Documents\Sidebar\Save States)
 let statesFolder = "";
@@ -129,6 +129,7 @@ function locked(p) {
   if (p === "tdp") return !state.tdp ? "Asking the device \u2026" : !state.tdp.ok ? state.tdp.reason : "";
   if (p === "lossless") return missing("lossless") && !s.lsEnabled ? NEEDS.lossless : "";
   if (p === "shader") return missing("shader") && !s.shader ? "WinGlass is missing \u00b7 run Sidebar's setup again" : "";
+  if (p === "desktop") return state.game ? "Not while a game is running" : (state.cursor || {}).xboxMode ? "Not in Xbox mode" : "";
   return ""; // Sound: choosing the output works without any other program
 }
 
@@ -140,15 +141,6 @@ function plugin(p, label, sub) {
 function tdpWatts(s) {
   const t = state.tdp || {};
   return Math.min(t.max || 30, Math.max(t.min || 5, parseInt(s.tdpWatts, 10) || t.own || 15));
-}
-
-// The controller as a mouse (made by Sidebar, not the Game Bar's), only on the desktop.
-function cursorRow() {
-  const c = state.cursor || {};
-  const reason = state.game ? "Not while a game is running" : c.xboxMode ? "Only on the desktop, not in Xbox mode" : "";
-  return { kind: "switch", id: "gamepadCursor", label: "Gamepad cursor", value: !!c.on, disabled: !!reason,
-    sub: reason || (c.on && c.windows ? "\u26a0 Turn off the Game Bar's gamepad cursor first" : "Right stick: mouse \u00b7 left stick: wheel \u00b7 RT / LT: left / right click"),
-    set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } };
 }
 
 function homeRows() {
@@ -167,8 +159,7 @@ function homeRows() {
     plugin("sound", "Sound", missing("hificable") ? "Stereo only \u00b7 " + NEEDS.hificable : switchingNow() ? "Switching\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
         : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s)),
-    { heading: "Desktop" },
-    cursorRow(),
+    plugin("desktop", "Desktop Mode", desktopWarning() ? "\u26a0 " + desktopWarning() : (state.cursor || {}).on ? "The controller is the mouse" : "Off"),
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
     { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",
@@ -495,6 +486,27 @@ function tdpRows() {
   ];
 }
 
+function desktopWarning() {
+  const c = state.cursor || {};
+  return c.on && c.windows ? "Turn off the Game Bar's gamepad cursor first" : "";
+}
+
+// Desktop Mode: the controller as a mouse (made by Sidebar, not the Game Bar's cursor).
+function desktopRows() {
+  const c = state.cursor || {};
+  const reason = locked("desktop");
+  return [
+    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, disabled: !!reason, sub: reason || (c.on ? "" : "Off"),
+      set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } },
+    ...(desktopWarning() ? [{ kind: "note", tone: "warn", text: desktopWarning() }] : []),
+    { kind: "info", label: "Right stick", sub: "Mouse" },
+    { kind: "info", label: "Left stick", sub: "Mouse wheel" },
+    { kind: "info", label: "Right trigger", sub: "Left click" },
+    { kind: "info", label: "Left trigger", sub: "Right click" },
+    { kind: "note", text: "The controller as a mouse on the desktop. It goes off when a game starts." },
+  ];
+}
+
 function settingsRows() {
   return [
     { heading: "General" },
@@ -531,7 +543,7 @@ function setupRows() {
     return rows;
   }
   // First what comes with Sidebar, then what you install yourself.
-  const INCLUDED = ["overlay", "shader", "surround-engine", "controller"];
+  const INCLUDED = ["overlay", "tdp", "desktop", "shader", "surround-engine", "controller"];
   const included = components.filter((c) => INCLUDED.includes(c.id));
   const own = components.filter((c) => !INCLUDED.includes(c.id));
   const ordered = [];
@@ -673,6 +685,7 @@ function rowsFor(p) {
     case "shaderStates": return shaderStatesRows();
     case "overlayHidden": return overlayHiddenRows();
     case "sound": return [...soundRows(), ...resetRows("sound", "Sound")];
+    case "desktop": return desktopRows();
     case "autoeq": return autoEqRows();
     case "channels": return channelRows();
     case "setup": return setupRows();
