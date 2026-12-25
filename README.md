@@ -351,7 +351,7 @@ GitHub Actions builds everything on every push: the overlay engine (MinGW on Ubu
 
 ## Licences
 
-Sidebar's own code: see `LICENSE` (to be chosen). Bundled: LT MangoHud Windows (MIT, built from source), Live Meter (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
+Sidebar's own code: GPL-3.0 (see `LICENSE`). Bundled: LT MangoHud Windows (MIT, built from source), Live Meter (MIT, built from source), WinGlass (GPL-3.0, built from source), room presets from the ASH IR Dataset (CC BY-NC-SA 4.0) and SADIE II (Apache 2.0, see LICENSE-SADIE.txt), licence texts next to the files.
 
 ## License
 
