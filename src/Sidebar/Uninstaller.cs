@@ -59,7 +59,7 @@ internal static class Uninstaller
         var marker = Path.Combine(data, "keep-settings");
         if (File.Exists(marker))
         {
-            var keep = new[] { "profiles.json", "surround.json", "setup-done", "rooms" };
+            var keep = new[] { "profiles.json", "surround.json", "setup-done", "rooms", "shaders" };
             for (var attempt = 0; attempt < 5; attempt++)
             {
                 var left = false;

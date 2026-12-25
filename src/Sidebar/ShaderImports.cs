@@ -39,13 +39,21 @@ internal static class ShaderImports
     private static readonly Dictionary<string, (long Written, string Error)> Failed = new(StringComparer.OrdinalIgnoreCase);
 
     private static string DataDir => Path.Combine(AppPaths.DataDir, "shader");
-    private static string ListFile => Path.Combine(DataDir, "imports.json");
+    /// <summary>In a folder of its own: it belongs to the settings, which an uninstall keeps or deletes as a whole.</summary>
+    private static string ListDir => Path.Combine(AppPaths.DataDir, "shaders");
+    private static string ListFile => Path.Combine(ListDir, "imports.json");
     private static string Exe => Path.Combine(AppContext.BaseDirectory, "engines", "shader", "WinGlass.exe");
 
     private static List<Entry> Entries()
     {
         if (_entries is not null) return _entries;
-        try { if (File.Exists(ListFile)) _entries = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(ListFile)); }
+        try
+        {
+            // The first build of 2.4.2 had the list in WinGlass's folder.
+            var old = Path.Combine(DataDir, "imports.json");
+            if (File.Exists(old) && !File.Exists(ListFile)) { Directory.CreateDirectory(ListDir); File.Move(old, ListFile); }
+            if (File.Exists(ListFile)) _entries = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(ListFile));
+        }
         catch (Exception ex) { Log.Error("[shader] the list of imported shaders could not be read", ex); }
         return _entries ??= [];
     }
@@ -54,7 +62,7 @@ internal static class ShaderImports
     {
         try
         {
-            Directory.CreateDirectory(DataDir);
+            Directory.CreateDirectory(ListDir);
             File.WriteAllText(ListFile, JsonSerializer.Serialize(_entries));
         }
         catch (Exception ex) { Log.Error("[shader] the list of imported shaders could not be saved", ex); }
