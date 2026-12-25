@@ -16,7 +16,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     public string Name => "tdp";
 
     /// <summary>What the panel shows: null while the device is still being asked.</summary>
-    public sealed record Support(bool Ok, int Min, int Max, int Default, string Reason);
+    public sealed record Support(bool Ok, int Min, int Max, string Reason);
     public Support? Supported { get; private set; }
     /// <summary>A note for the panel, "" if there is nothing to say.</summary>
     public string Status { get; private set; } = "";
@@ -46,7 +46,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var watts = int.TryParse(settings.TdpWatts, out var n) ? n : 0;
+        var watts = int.TryParse(settings.TdpWatts, out var n) ? n : 15;
         lock (_gate)
         {
             if (_on == settings.TdpOn && _watts == watts) return;
@@ -66,7 +66,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     {
         try { Supported = Find(); }
         catch (Exception ex) { Supported = No("Only supported on Lenovo handhelds"); Log.Info("[tdp] the device could not be asked: " + ex.Message); }
-        Log.Info(Supported.Ok ? $"[tdp] Lenovo's interface: {Supported.Min} to {Supported.Max} W, default {Supported.Default} W" : "[tdp] not available: " + Supported.Reason);
+        Log.Info(Supported.Ok ? $"[tdp] Lenovo's interface: {Supported.Min} to {Supported.Max} W" : "[tdp] not available: " + Supported.Reason);
         StatusChanged?.Invoke();
         if (!Supported.Ok) return;
         try { if (File.Exists(_file)) _before = JsonSerializer.Deserialize<Before>(File.ReadAllText(_file)); } catch { }
@@ -79,7 +79,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
             try
             {
                 if (stop || !on) { if (_before is not null) Restore(); _left = false; Status = _refused ? Refused : ""; }
-                else if (!_refused) Hold(Math.Clamp(watts > 0 ? watts : Supported.Default, Supported.Min, Supported.Max), changed);
+                else if (!_refused) Hold(Math.Clamp(watts, Supported.Min, Supported.Max), changed);
             }
             catch (Exception ex) { Log.Once("tdp", "[tdp] " + ex.Message); }
             if (stop) return;
@@ -168,9 +168,9 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     // CPU power limits of the custom mode: sustained (SPL), for minutes (SPPT) and for a moment (FPPT).
     private const int Slow = 0x0101FF00, Sustained = 0x0102FF00, Fast = 0x0103FF00;
-    private readonly Dictionary<int, (int Min, int Max, int Default)> _ranges = new();
+    private readonly Dictionary<int, (int Min, int Max)> _ranges = new();
 
-    private static Support No(string reason) => new(false, 0, 0, 0, reason);
+    private static Support No(string reason) => new(false, 0, 0, reason);
 
     private Support Find()
     {
@@ -190,7 +190,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
                 {
                     var id = Convert.ToInt32(o["IDs"]);
                     if (id is Slow or Sustained or Fast)
-                        _ranges[id] = (Convert.ToInt32(o["MinValue"]), Convert.ToInt32(o["MaxValue"]), Convert.ToInt32(o["DefaultValue"]));
+                        _ranges[id] = (Convert.ToInt32(o["MinValue"]), Convert.ToInt32(o["MaxValue"]));
                 }
             if (_ranges.Count != 3 || Mode() is null || Get(Sustained) is null)
             {
@@ -199,9 +199,9 @@ internal sealed class TdpEngine : IEngine, IDisposable
             }
         }
         catch (Exception ex) { Log.Info($"[tdp] {named}: {ex.Message}"); return No(nothing); }
-        var (min, max, normal) = _ranges[Sustained];
+        var (min, max) = _ranges[Sustained];
         if (min < 1 || max <= min || max > 100) { Log.Info($"[tdp] implausible limits: {min} to {max} W"); return No(nothing); }
-        return new Support(true, min, max, Math.Clamp(normal, min, max), "");
+        return new Support(true, min, max, "");
     }
 
     private static bool HandheldCase()
