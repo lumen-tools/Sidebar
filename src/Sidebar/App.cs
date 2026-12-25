@@ -83,6 +83,9 @@ public sealed class App : Application
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
         Log.Info($"Sidebar {typeof(App).Assembly.GetName().Version} started{(UiAccess.Active() ? " (uiAccess: above full screen games)" : UiAccess.IsStarter ? " (without uiAccess)" : "")}");
 
+        // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
+        // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
+        _bridge = new ControllerBridge();
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -131,7 +134,6 @@ public sealed class App : Application
         _hotkey.Pressed += () => TogglePanel("Ctrl+Alt+P");
         _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
-        _bridge = new ControllerBridge();
         _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
