@@ -573,13 +573,6 @@ function importRow() {
     run: () => { shaderImport = { busy: false, error: "" }; send({ type: "shaderImport" }); } };
 }
 
-/// Under an imported shader: nothing for a copy in Sidebar's folder, except where two have the same name; else its place.
-function importedPlace(id) {
-  const copy = /\\Sidebar\\shaders\\([^\\]+)\\/i.exec(id);
-  if (!copy) return id.slice(id.indexOf("/") + 1);
-  return shaderImports.some((o) => o !== id && presetName(o) === presetName(id)) ? copy[1] : "";
-}
-
 /// The folder "Imported" in the browser.
 function importedRows() {
   const s = state.settings;
@@ -590,7 +583,7 @@ function importedRows() {
   ];
   if (shaderImport.error) rows.push({ kind: "note", text: shaderImport.error });
   for (const id of shaderImports)
-    rows.push({ kind: "action", id: "p-" + id, label: (id === s.shaderPreset ? "\u2713 " : "") + presetName(id), sub: importedPlace(id),
+    rows.push({ kind: "action", id: "p-" + id, label: (id === s.shaderPreset ? "\u2713 " : "") + presetName(id), sub: id.slice(id.indexOf("/") + 1),
       run: () => {
         state.settings.shaderPreset = id;
         send({ type: "set", key: "shaderPreset", value: id });

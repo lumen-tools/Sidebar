@@ -532,7 +532,7 @@ public sealed class App : Application
             }
             case "shaderImport":
             {
-                // As WinGlass's "Import custom...": copied into Sidebar's folder, WinGlass compiles it.
+                // As WinGlass's "Import custom...": the file stays where it is, WinGlass compiles it.
                 var picked = _panel?.PickFiles("Import a shader", "Slang presets or shaders (*.slangp;*.slang)|*.slangp;*.slang");
                 if (picked is not { Length: > 0 }) break;
                 ShaderImport(exe, picked);
@@ -942,9 +942,8 @@ public sealed class App : Application
             var problems = new List<string>();
             foreach (var file in Enumerable.Reverse(files)) // the first one picked ends up at the top of the list and is chosen
             {
-                var (id, error) = ShaderImports.Import(file);
-                if (error is not null) problems.Add($"{System.IO.Path.GetFileName(file)}: {error}");
-                else chosen = id;
+                if (ShaderImports.Import(file) is { } error) problems.Add($"{System.IO.Path.GetFileName(file)}: {error}");
+                else chosen = ShaderImports.Category + "/" + file;
             }
             Dispatcher.BeginInvoke(() =>
             {

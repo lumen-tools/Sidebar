@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace Sidebar;
 
 /// <summary>
-/// The user's own shaders (.slangp and .slang), as WinGlass's "Import custom...". An imported shader is copied with all
-/// files it uses into Sidebar's settings folder (shaders\name), so the original can be deleted. Sidebar's WinGlass compiles
-/// it once without a window (-describe) and tells its parameters, for the sliders, or why it does not work.
-/// A preset of this kind has the id "Imported/" and the full path of its file.
+/// The user's own shaders (.slangp and .slang), as WinGlass's "Import custom..." and "Recent imports": the file stays
+/// where it is and WinGlass compiles it. Sidebar's WinGlass does that once without a window when a file is imported
+/// (-describe) and tells its parameters, for the sliders, or why it does not work.
+/// A preset of this kind has the id "Imported/" and the file's full path.
 /// </summary>
 internal static class ShaderImports
 {
@@ -28,7 +28,6 @@ internal static class ShaderImports
     public sealed class Entry
     {
         public string Path { get; set; } = "";
-        public string Source { get; set; } = "";        // where it was imported from; empty: the file is used where it is
         public long Compiled { get; set; }              // when WinGlass read it; a new import starts the shader anew
         public bool Listed { get; set; } = true;        // taken off the list: still known while a setting uses it
         public List<ShaderParam> Params { get; set; } = [];
@@ -83,93 +82,17 @@ internal static class ShaderImports
     /// <summary>Known already, or compiled now (takes a moment). Returns what is wrong, or null.</summary>
     public static string? Ensure(string path)
     {
-        if (!File.Exists(path))
-            return ShaderFiles.IsBelow(path, ListDir)
-                ? "It was removed from the imported shaders. Import it again to use it."
-                : $"The file is not there any more: {path}";
+        if (!File.Exists(path)) return $"The file is not there any more: {path}";
         lock (Gate)
         {
             if (Find(path) is not null) return null;
             if (Failed.TryGetValue(path, out var f) && f.Written == File.GetLastWriteTimeUtc(path).Ticks) return f.Error;
         }
-        return Add(path, list: false);
-    }
-
-    /// <summary>Copies the shader with all files it uses into Sidebar's folder and puts it at the top of the list.</summary>
-    public static (string? Id, string? Error) Import(string file)
-    {
-        lock (Compiling)
-        {
-            file = Path.GetFullPath(file);
-            string? copy = null;
-            if (!ShaderFiles.IsBelow(file, ListDir))
-            {
-                try { copy = CopyIn(file); }
-                catch (Exception ex) { Log.Error($"[shader] {file} could not be copied", ex); }
-            }
-            if (copy is not null)
-            {
-                var works = Add(copy, source: file) is null;
-                if (!works) DeleteCopy(copy);
-                KeepOrDropOld(FolderOf(copy), drop: works);
-                if (works) return (Prefix + copy, null);
-            }
-            // The copy does not work: the original says why. If that one works, it is used where it is.
-            var error = Add(file);
-            if (error is null) Log.Info($"[shader] {Path.GetFileName(file)} is used where it is: {file}");
-            return error is null ? (Prefix + file, null) : (null, error);
-        }
-    }
-
-    /// <summary>A shader imported again replaces its copy, so the settings and save states with it stay valid.</summary>
-    private static string? CopyIn(string file)
-    {
-        if (!File.Exists(file) || !IsShaderFile(file) || ShaderFiles.Collect(file) is not { } found) return null;
-        string? folder;
-        lock (Gate) folder = Entries().FirstOrDefault(e => e.Source.Equals(file, StringComparison.OrdinalIgnoreCase))?.Path is { } known ? FolderOf(known) : null;
-        if (folder is null)
-        {
-            var name = Path.GetFileNameWithoutExtension(file).Trim(' ', '.');
-            if (name.Length > 60) name = name[..60].Trim(' ', '.');
-            if (name.Length == 0) name = "shader";
-            folder = Path.Combine(ListDir, name);
-            for (var i = 2; Directory.Exists(folder); i++) folder = Path.Combine(ListDir, $"{name} {i}");
-        }
-        else if (Directory.Exists(folder))
-        {
-            if (Directory.Exists(folder + Old)) Directory.Delete(folder + Old, true);
-            Directory.Move(folder, folder + Old); // back again if the new one does not work
-        }
-        var copy = ShaderFiles.Copy(found.Files, found.Root, folder);
-        Log.Info($"[shader] {Path.GetFileName(file)}: {found.Files.Count} files copied to {folder}");
-        return copy;
-    }
-
-    private const string Old = ".old";
-
-    private static void KeepOrDropOld(string folder, bool drop)
-    {
-        try
-        {
-            if (!Directory.Exists(folder + Old)) return;
-            if (drop) Directory.Delete(folder + Old, true);
-            else if (!Directory.Exists(folder)) Directory.Move(folder + Old, folder);
-        }
-        catch (Exception ex) { Log.Error($"[shader] {folder + Old} is left over", ex); }
-    }
-
-    /// <summary>The folder of a copy: the one directly in "shaders".</summary>
-    private static string FolderOf(string copy) =>
-        Path.Combine(ListDir, Path.GetRelativePath(ListDir, copy).Split(Path.DirectorySeparatorChar)[0]);
-
-    private static void DeleteCopy(string copy)
-    {
-        try { if (ShaderFiles.IsBelow(copy, ListDir) && Directory.Exists(FolderOf(copy))) Directory.Delete(FolderOf(copy), true); }
-        catch (Exception ex) { Log.Error($"[shader] the copy {copy} could not be deleted", ex); }
+        return Import(path, list: false);
     }
 
     /// <summary>Compiles the file and puts it at the top of the list. Returns what is wrong, or null.</summary>
-    private static string? Add(string path, bool list = true, string source = "")
+    public static string? Import(string path, bool list = true)
     {
         lock (Compiling)
         {
@@ -195,10 +118,8 @@ internal static class ShaderImports
                 }
                 Failed.Remove(path);
                 var listed = list || Find(path)?.Listed == true;
-                if (source.Length == 0) source = Find(path)?.Source ?? "";
-                // Its copy takes the place of the same file used where it is.
-                Entries().RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase) || (source.Length > 0 && e.Path.Equals(source, StringComparison.OrdinalIgnoreCase)));
-                Entries().Insert(0, new Entry { Path = path, Source = source, Compiled = DateTime.UtcNow.Ticks, Params = items, Listed = listed });
+                Entries().RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+                Entries().Insert(0, new Entry { Path = path, Compiled = DateTime.UtcNow.Ticks, Params = items, Listed = listed });
                 Save();
             }
             Log.Info($"[shader] imported {Path.GetFileName(path)}: {items.Count} parameters");
@@ -206,14 +127,13 @@ internal static class ShaderImports
         }
     }
 
-    /// <summary>Takes a shader off the list and deletes Sidebar's copy; the user's own file stays.</summary>
+    /// <summary>Takes a shader off the list; the file stays.</summary>
     public static void Remove(string path)
     {
         lock (Gate)
         {
             if (Find(path) is not { } e) return;
-            if (ShaderFiles.IsBelow(path, ListDir)) { Entries().Remove(e); DeleteCopy(path); }
-            else e.Listed = false; // used where it is: still known while a setting uses it
+            e.Listed = false;
             Save();
         }
     }
