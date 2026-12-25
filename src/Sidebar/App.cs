@@ -357,7 +357,7 @@ public sealed class App : Application
         switch (type)
         {
             case "ready":
-                _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray() });
+                PushShaders();
                 PushState();
                 // A Start menu start asked to open the panel while its page was still loading: opened now. Opened before
                 // the page was there, the panel stayed invisible, also for every later open.
@@ -526,16 +526,24 @@ public sealed class App : Application
                 break;
             case "shaderParams":
             {
-                // The adjustable parameters of the current preset (with the preset's own defaults), for the sliders.
-                var preset = _profiles.Effective(exe).ShaderPreset;
-                _panel?.Send(new
-                {
-                    type = "shaderParams",
-                    preset,
-                    items = ShaderEngine.Parameters(preset).Select(p => new { name = p.Name, desc = p.Description, min = p.Min, max = p.Max, def = p.Default, step = p.Step }).ToArray(),
-                });
+                PushShaderParams(_profiles.Effective(exe).ShaderPreset);
                 break;
             }
+            case "shaderImport":
+            {
+                // As WinGlass's "Import custom...": the file stays where it is, WinGlass compiles it.
+                var picked = _panel?.PickFiles("Import a shader", "Slang presets or shaders (*.slangp;*.slang)|*.slangp;*.slang");
+                if (picked is not { Length: > 0 }) break;
+                ShaderImport(exe, picked);
+                break;
+            }
+            case "shaderImportRemove" when msg.TryGetProperty("id", out var sir) && sir.GetString() is { } gone && ShaderImports.Is(gone):
+                ShaderImports.Remove(ShaderImports.PathOf(gone));
+                if (_profiles.Effective(exe).ShaderPreset == gone
+                    && _profiles.TrySet(exe, "shaderPreset", JsonSerializer.SerializeToElement(new PanelSettings().ShaderPreset))) ApplyCurrent();
+                PushShaders();
+                PushState();
+                break;
             case "components":
                 PushComponents();
                 break;
@@ -898,6 +906,52 @@ public sealed class App : Application
             }
             catch (Exception ex) { Log.Error("component check failed", ex); }
             finally { Volatile.Write(ref _componentsRunning, 0); }
+        });
+    }
+
+    /// <summary>All presets for the browser: WinGlass's own and the user's imported ones.</summary>
+    private void PushShaders() =>
+        _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray(), imports = ShaderImports.Ids() });
+
+    /// <summary>The adjustable parameters of a preset (with the preset's own defaults), for the sliders.</summary>
+    private void PushShaderParams(string preset)
+    {
+        void Push(string? error) => _panel?.Send(new
+        {
+            type = "shaderParams",
+            preset,
+            error,
+            items = ShaderEngine.Parameters(preset).Select(p => new { name = p.Name, desc = p.Description, min = p.Min, max = p.Max, def = p.Default, step = p.Step }).ToArray(),
+        });
+        if (!ShaderImports.Is(preset)) { Push(null); return; }
+        // An imported one is compiled first if it is not known here yet (a save state from another PC).
+        Task.Run(() =>
+        {
+            var error = ShaderImports.Ensure(ShaderImports.PathOf(preset));
+            Dispatcher.BeginInvoke(() => Push(error));
+        });
+    }
+
+    private void ShaderImport(string? exe, string[] files)
+    {
+        _panel?.Send(new { type = "shaderImport", busy = true, error = (string?)null });
+        Task.Run(() =>
+        {
+            string? chosen = null;
+            var problems = new List<string>();
+            foreach (var file in files.Reverse()) // the first one picked ends up at the top of the list and is chosen
+            {
+                if (ShaderImports.Import(file) is { } error) problems.Add($"{System.IO.Path.GetFileName(file)}: {error}");
+                else chosen = ShaderImports.Category + "/" + file;
+            }
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (chosen is not null && _profiles.TrySet(exe, "shaderPreset", JsonSerializer.SerializeToElement(chosen))) ApplyCurrent();
+                PushShaders();
+                PushState();
+                PushShaderParams(_profiles.Effective(exe).ShaderPreset);
+                _panel?.Send(new { type = "shaderImport", busy = false, error = problems.Count > 0 ? string.Join("\n", problems) : null });
+            });
         });
     }
 

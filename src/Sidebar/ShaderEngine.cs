@@ -55,6 +55,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
 
     private static PresetInfo Resolve(string id)
     {
+        if (ShaderImports.Is(id)) return new PresetInfo(ShaderImports.Category, ShaderImports.PathOf(id), [], []);
         var slash = id.LastIndexOf('/');
         var list = Data.Value.Presets;
         if (slash > 0)
@@ -69,6 +70,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     /// <summary>The adjustable parameters of a preset with its own defaults, in pass order, each name once.</summary>
     public static List<ShaderParam> Parameters(string presetId)
     {
+        if (ShaderImports.Is(presetId)) return ShaderImports.Params(ShaderImports.PathOf(presetId));
         var preset = Resolve(presetId);
         var result = new List<ShaderParam>();
         var byName = new Dictionary<string, int>();
@@ -136,6 +138,17 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         var want = settings.Shader && (global || (game is not null && Native.IsWindow(game.Window)));
         // WinGlass reads its presentation options only when it starts: a change restarts it.
         var presentation = $"{settings.ShaderFlipMode}|{settings.ShaderTearing}|{settings.ShaderMaxCaptureRate}|{settings.ShaderHdr}|{settings.ShaderFps}";
+        if (want && ShaderImports.Is(settings.ShaderPreset))
+        {
+            // A shader of the user's own: compiled again when it was imported again; not started when it does not work.
+            var file = ShaderImports.PathOf(settings.ShaderPreset);
+            if (ShaderImports.Ensure(file) is { } problem)
+            {
+                Log.Once("shader-import", $"[shader] {file}: {problem}");
+                want = false;
+            }
+            else { Log.Clear("shader-import"); presentation += "|" + ShaderImports.Compiled(file); }
+        }
         var key = !want ? null : global ? $"desktop|{PrimaryDisplay()}|{settings.ShaderPreset}|{presentation}" : $"{game!.Window}|{settings.ShaderPreset}|{presentation}";
         var target = global ? null : game;
         if (key == _runningFor && key is not null && _process is { HasExited: false })
@@ -263,12 +276,12 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             "ProfileVersion \"1.1\"",
             $"PixelSize \"{pixel.ToString("0.###", CultureInfo.InvariantCulture)}\"",
             $"Bilinear \"{(bilinear ? 1 : 0)}\"",
-            $"ShaderCategory \"{preset.Category}\"",
-            $"ShaderName \"{preset.Name}\"",
             capture,
             "Transparent \"1\"",
             $"FrameSkip \"{settings.ShaderFps}\"",
         };
+        if (preset.Category == ShaderImports.Category) lines.Insert(3, $"ShaderPath \"{preset.Name.Replace("\\", "\\\\")}\"");
+        else lines.InsertRange(3, [$"ShaderCategory \"{preset.Category}\"", $"ShaderName \"{preset.Name}\""]);
         WritePresentation(settings);
         var known = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
         foreach (var (name, value) in settings.ShaderParams)

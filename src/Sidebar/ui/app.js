@@ -61,6 +61,8 @@ let eqQuery = "";            // AutoEq search text
 let eqResults = [];          // [{ name, source, path }]
 let eqStatus = "";           // what the search or download says
 let shaderList = [];
+let shaderImports = [];          // the user's own shaders ("Imported/" + full path), the newest first
+let shaderImport = { busy: false, error: "" };
 let browsePath = null; // folder segments shown on the shader page
 let components = [];
 let switchingUntil = 0;  // right after switching surround Sidebar changes the Windows output itself: no warning meanwhile
@@ -559,7 +561,41 @@ function setupRows() {
 function presetLabel(id) {
   if (!id) return "";
   const i = id.lastIndexOf("/");
-  return id.slice(0, i).split("/").join(" \u203a ") + " \u203a " + id.slice(i + 1);
+  return id.slice(0, i).split("/").join(" \u203a ") + " \u203a " + presetName(id);
+}
+
+/// A preset's name without its folders; an imported one is a file on this PC.
+function presetName(id) { return id.slice(id.lastIndexOf("/") + 1).split("\\").pop(); }
+
+function importRow() {
+  return { kind: "action", id: "importShader", label: shaderImport.busy ? "Importing\u2026" : "Import a shader\u2026", disabled: shaderImport.busy,
+    sub: shaderImport.busy ? "WinGlass compiles it; a large preset takes a moment" : "Your own .slangp or .slang file, as in WinGlass",
+    run: () => { shaderImport = { busy: false, error: "" }; send({ type: "shaderImport" }); } };
+}
+
+/// The folder "Imported" in the browser.
+function importedRows() {
+  const s = state.settings;
+  const rows = [
+    { heading: "All \u203a Imported" },
+    { kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } },
+    importRow(),
+  ];
+  if (shaderImport.error) rows.push({ kind: "note", text: shaderImport.error });
+  for (const id of shaderImports)
+    rows.push({ kind: "action", id: "p-" + id, label: (id === s.shaderPreset ? "\u2713 " : "") + presetName(id), sub: id.slice(id.indexOf("/") + 1),
+      run: () => {
+        state.settings.shaderPreset = id;
+        send({ type: "set", key: "shaderPreset", value: id });
+        openPage("shader");
+      } });
+  if (!shaderImports.length) rows.push({ kind: "note", text: "Nothing imported yet." });
+  else {
+    rows.push({ heading: "Take off the list" });
+    for (const id of shaderImports)
+      rows.push({ kind: "action", id: "rm-" + id, label: "Remove \u201c" + presetName(id) + "\u201d", sub: "The file itself stays", run: () => send({ type: "shaderImportRemove", id }) });
+  }
+  return rows;
 }
 
 function openShaderBrowser() {
@@ -573,7 +609,7 @@ function openShaderBrowser() {
 /// click; deleted with the delete row (asks for a second press).
 function shaderStatesRows() {
   const s = state.settings;
-  const short = (s.shaderPreset || "").slice((s.shaderPreset || "").lastIndexOf("/") + 1);
+  const short = presetName(s.shaderPreset || "").replace(/\.slangp?$/i, "");
   const saveState = (v) => { const name = (v || "").trim() || `${short}-${s.shaderPixelSize || 1}x`; send({ type: "shaderStateSave", name }); stateName = ""; };
   const rows = [
     { heading: "Save the current settings" },
@@ -588,7 +624,7 @@ function shaderStatesRows() {
   for (const st of shaderStates) {
     const loaded = s.shaderState && s.shaderState.toLowerCase() === st.name.toLowerCase();
     rows.push({ kind: "action", id: "state-" + st.name, label: (loaded ? "\u2713 " : "") + st.name,
-      sub: `${st.preset.slice(st.preset.lastIndexOf("/") + 1)} \u00b7 pixel size ${st.pixelSize}`,
+      sub: `${presetName(st.preset)} \u00b7 pixel size ${st.pixelSize}`,
       run: () => { send({ type: "shaderStateLoad", name: st.name }); openPage("shader"); } });
   }
   if (shaderStates.length) {
@@ -609,6 +645,7 @@ function shaderStatesRows() {
 
 function shaderBrowseRows() {
   if (browsePath === null) browsePath = [];
+  if (browsePath[0] === "Imported") return importedRows();
   const s = state.settings;
   const here = browsePath.join("/");
   const rows = [
@@ -616,6 +653,9 @@ function shaderBrowseRows() {
   ];
   if (browsePath.length) rows.push({ kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } });
 
+  if (!browsePath.length)
+    rows.push({ kind: "action", id: "f-Imported", label: "Imported  \u203a", sub: shaderImports.length ? shaderImports.length + (shaderImports.length === 1 ? " shader" : " shaders") : "Your own .slangp and .slang files",
+      run: () => { browsePath.push("Imported"); focusIndex = 0; render(); } });
   const folders = new Map();
   const presets = [];
   for (const id of shaderList) {
@@ -808,6 +848,8 @@ function shaderRows() {
       sub: (s.shaderScope || "global") === "global" ? "The whole screen, Windows too \u00b7 never Sidebar" : "Only the game window",
       options: [["global", "Global"], ["game", "Game"]] },
     { kind: "action", id: "browseShaders", label: "Preset \u203a", sub: presetLabel(s.shaderPreset), run: () => openShaderBrowser() },
+    importRow(),
+    ...(shaderImport.error ? [{ kind: "note", text: shaderImport.error }] : []),
     { kind: "action", id: "openStates", label: "Save states \u203a", sub: s.shaderState ? "Loaded: " + s.shaderState : "Save or load preset, pixel size and parameters",
       run: () => { send({ type: "shaderStates" }); stateName = ""; deleteArmed = ""; openPage("shaderStates"); } },
     { heading: "Picture" },
@@ -830,6 +872,7 @@ function shaderRows() {
     { heading: params.length ? `Parameters (${params.length})` : "Parameters" },
   ];
   if (shaderParams.preset !== s.shaderPreset) rows.push({ kind: "note", text: "Loading parameters\u2026" });
+  else if (shaderParams.error) rows.push({ kind: "note", text: "This shader cannot be used. " + shaderParams.error });
   else if (!params.length) rows.push({ kind: "note", text: "This preset has no parameters." });
   for (const p of params) {
     const d = decimals(p.step);
@@ -1473,10 +1516,14 @@ if (host) {
       watchPad(!!msg.on);
     } else if (msg.type === "shaders") {
       shaderList = Array.isArray(msg.items) ? msg.items : [];
+      shaderImports = Array.isArray(msg.imports) ? msg.imports : [];
       if (page === "shaderBrowse") render();
     } else if (msg.type === "shaderParams") {
-      shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [] };
+      shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [], error: msg.error || "" };
       if (page === "shader") render();
+    } else if (msg.type === "shaderImport") {
+      shaderImport = { busy: !!msg.busy, error: msg.error || "" };
+      if (page === "shader" || page === "shaderBrowse") render();
     } else if (msg.type === "shaderStates") {
       shaderStates = Array.isArray(msg.items) ? msg.items : [];
       statesFolder = msg.folder || "";

@@ -154,6 +154,13 @@ jobs:
         working-directory: winglass
         run: msbuild /m /p:Configuration=Release /p:Platform=x64 ShaderGlass.sln
 
+      # A shader file imported as Sidebar does it: its parameters, on the screen, and changed live.
+      - name: Test the import of a shader file
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        timeout-minutes: 8
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File engines/shader/test-import.ps1 "$PWD\winglass\x64\Release\WinGlass.exe"
+
       - name: Stage
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash

@@ -13,7 +13,7 @@
     <AssemblyName>Sidebar</AssemblyName>
     <RootNamespace>Sidebar</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.4.1</Version>
+    <Version>2.4.2</Version>
     <ApplicationIcon>assets\Sidebar.ico</ApplicationIcon>
   </PropertyGroup>
 

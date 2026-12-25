@@ -277,7 +277,7 @@ public sealed class PanelSettings
 
     /// <summary>"category/name" of a WinGlass preset; the engine checks that it exists.</summary>
     private static bool IsPresetId(string? v) =>
-        v is { Length: > 2 and < 300 } && v.Contains('/') && !v.Any(c => c is '"' or '\\' or '\r' or '\n' or '\0');
+        ShaderImports.IsId(v) || v is { Length: > 2 and < 300 } && v.Contains('/') && !v.Any(c => c is '"' or '\\' or '\r' or '\n' or '\0');
 
     private static bool IsRoomId(string? v)
     {
