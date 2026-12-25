@@ -84,7 +84,7 @@ function Crash() {
     ForEach-Object { Write-Host "crash -> $($_.Message)" }
 }
 # Moves the pixel size up and down while the shader runs.
-function Move($name) {
+function Set-PixelSizes($name) {
   for ($i = 1; $i -le 20; $i++) {
     $px = if ($i % 2) { 2.5 } else { 1 }
     [T]::Send($run.Id, "pixelsize $($px.ToString([Globalization.CultureInfo]::InvariantCulture))`nbilinear $($i % 2)"); Start-Sleep -Milliseconds 300
@@ -101,13 +101,13 @@ $library = (Get-Content -Raw (Profile "a" "1" "")) -replace 'ShaderPath "[^"]*"'
 [IO.File]::WriteAllText("$data\l.sgp", $library)
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$data\l.sgp`"" -PassThru; $null = $run.Handle
 Start-Sleep 12
-Move "library"
+Set-PixelSizes "library"
 $run.Kill(); Start-Sleep 2
 $a = Profile "a" "1" 'Param-0-RED "1"'
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$a`"" -PassThru; $null = $run.Handle
 Start-Sleep 12
 Check "RED 1 from the profile, GREEN 1 from the preset" 255 255 0
-Move "imported"
+Set-PixelSizes "imported"
 Start-Sleep 1; Check "the same after it" 255 255 0
 [T]::Send($run.Id, "pixelsize 2.5`nbilinear 1"); Start-Sleep 2
 Check "pixel size 2.5" 255 255 255
