@@ -438,9 +438,38 @@ public sealed class PanelWindow : Window
         _outsideWatch.Start();
     }
 
+    /// <summary>
+    /// A picture Sidebar's own engines lay over the screen (WinGlass, Lossless Scaling) that has come in front of the
+    /// open panel: the panel goes back above it. Without this it is open but not to be seen, and the shortcut seems to do
+    /// nothing, as it closes it. Whatever made the engine do so: a start, a restart, a changed setting.
+    /// </summary>
+    public bool RaiseIfCovered()
+    {
+        if (!_open || _hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var own)) return false;
+        var above = _hwnd;
+        for (var i = 0; i < 300 && (above = GetWindow(above, 3 /* GW_HWNDPREV */)) != IntPtr.Zero; i++)
+        {
+            if (!IsWindowVisible(above) || Native.IsIconic(above) || !Native.GetWindowRect(above, out var r)) continue;
+            var (x, y) = ((own.Left + own.Right) / 2, (own.Top + own.Bottom) / 2);
+            if (x < r.Left || x >= r.Right || y < r.Top || y >= r.Bottom) continue;
+            Native.GetWindowThreadProcessId(above, out var pid);
+            string name;
+            try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); name = p.ProcessName; }
+            catch { continue; }
+            if (!name.Equals("WinGlass", StringComparison.OrdinalIgnoreCase) && !name.Equals("LosslessScaling", StringComparison.OrdinalIgnoreCase)) continue;
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            Log.Once("panel-covered-" + name, $"[panel] {name} had come in front of the panel: put back above it");
+            return true;
+        }
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
     private void CheckOutside()
     {
         if (!_open) { _outsideWatch?.Stop(); return; }
+        RaiseIfCovered();
         var front = Native.GetForegroundWindow();
         if (front == _lastFront) return;
         _lastFront = front;

@@ -113,5 +113,27 @@ Start-Sleep 1; Check "the same after it" 255 255 0
 Check "pixel size 2.5" 255 255 255
 [T]::Send($run.Id, "param GREEN 0"); Start-Sleep 2
 Check "GREEN 0 live" 255 0 255
+# Sidebar's panel lies over WinGlass: a changed pixel size or filter must not bring WinGlass in front of it.
+$over = "$env:TEMP\panel.ps1"
+@'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form
+$f.FormBorderStyle = "None"; $f.StartPosition = "Manual"; $f.Location = "0,0"; $f.Size = "200,200"; $f.TopMost = $true; $f.BackColor = [Drawing.Color]::FromArgb(10, 200, 60)
+[Windows.Forms.Application]::Run($f)
+'@ | Set-Content -Encoding ascii $over
+$panel = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',"`"$over`"" -PassThru
+Start-Sleep 8
+function Corner($step) {
+  $bmp = New-Object Drawing.Bitmap 1, 1
+  [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(100, 100, 0, 0, $bmp.Size)
+  $c = $bmp.GetPixel(0, 0); Write-Host "$step -> $($c.R),$($c.G),$($c.B)"
+  if ([math]::Abs($c.G - 200) -gt 15 -or $c.R -gt 40) { throw "the panel is not in front: $step" }
+}
+Corner "panel over the shader"
+[T]::Send($run.Id, "pixelsize 2.5`nbilinear 0"); Start-Sleep 2
+Corner "panel after bilinear off"
+[T]::Send($run.Id, "pixelsize 4`nbilinear 1"); Start-Sleep 2
+Corner "panel after pixel size 4"
+$panel.Kill()
 $run.Kill(); $window.Kill()
 Write-Host "imported shaders work"
