@@ -816,7 +816,7 @@ public sealed class App : Application
             perGame = _profiles.UsesPerGame(game?.Exe),
             settings = _profiles.Effective(game?.Exe),
             status = _engines.Status(),
-            tdp = _engines.TdpSupport is { } tdp ? new { ok = tdp.Ok, min = tdp.Min, max = tdp.Max, reason = tdp.Reason } : null,
+            tdp = _engines.TdpSupport is { } tdp ? new { ok = tdp.Ok, min = tdp.Min, max = tdp.Max, own = tdp.Own, reason = tdp.Reason } : null,
             rooms = SurroundEngine.Rooms().Select(r => new { id = r.Id, name = r.Name }).ToArray(),
             asioDrivers = SurroundEngine.AsioDrivers(),
             asioStopped = _engines.AsioStopped,

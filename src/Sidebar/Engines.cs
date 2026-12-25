@@ -130,7 +130,7 @@ public sealed class EngineHost : IDisposable
     public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
-    public void PanelChanged(bool open) { _panelOpen = open; _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); }
+    public void PanelChanged(bool open) { _panelOpen = open; _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); if (open) _tdp.Look(); }
     /// <summary>ASIO drivers that are not running (interface not connected, or used by another program).</summary>
     public string[] AsioStopped => _surround.Asio.Stopped;
 

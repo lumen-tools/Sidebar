@@ -22,7 +22,7 @@ public sealed class PanelSettings
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
     public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
     public bool TdpOn { get; set; }                     // the TDP plugin's switch (off: the device's own software decides)
-    public string TdpWatts { get; set; } = "15";        // power limit in watts
+    public string TdpWatts { get; set; } = "0";         // power limit in watts (0: what the device itself is set to)
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
     public string FgModel { get; set; } = "3.1";        // LSFG version: 3.1, 4.0 (Lossless Scaling 3.3 or newer)

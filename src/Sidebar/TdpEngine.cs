@@ -15,8 +15,8 @@ internal sealed class TdpEngine : IEngine, IDisposable
 {
     public string Name => "tdp";
 
-    /// <summary>What the panel shows: null while the device is still being asked.</summary>
-    public sealed record Support(bool Ok, int Min, int Max, string Reason);
+    /// <summary>What the panel shows: null while the device is still being asked. Own: the limit set on the device itself (Legion Space).</summary>
+    public sealed record Support(bool Ok, int Min, int Max, int Own, string Reason);
     public Support? Supported { get; private set; }
     /// <summary>A note for the panel, "" if there is nothing to say.</summary>
     public string Status { get; private set; } = "";
@@ -46,7 +46,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var watts = int.TryParse(settings.TdpWatts, out var n) ? n : 15;
+        var watts = int.TryParse(settings.TdpWatts, out var n) ? n : 0;
         lock (_gate)
         {
             if (_on == settings.TdpOn && _watts == watts) return;
@@ -54,6 +54,9 @@ internal sealed class TdpEngine : IEngine, IDisposable
         }
         _wake.Set();
     }
+
+    /// <summary>The panel opened: the device's own limit is looked at again.</summary>
+    public void Look() => _wake.Set();
 
     private void OnPower(object? sender, PowerModeChangedEventArgs e)
     {
@@ -75,15 +78,17 @@ internal sealed class TdpEngine : IEngine, IDisposable
         {
             bool on, changed, stop; int watts;
             lock (_gate) { (on, watts, changed, stop) = (_on, _watts, _changed, _stop); _changed = false; }
-            var status = Status;
+            var (status, own) = (Status, Supported.Own);
             try
             {
+                // Its own limit can be changed in Legion Space at any time.
+                if ((_before?.Sustained ?? Get(Sustained)) is { } now) Supported = Supported with { Own = Math.Clamp(now, Supported.Min, Supported.Max) };
                 if (stop || !on) { if (_before is not null) Restore(); _left = false; Status = _refused ? Refused : ""; }
-                else if (!_refused) Hold(Math.Clamp(watts, Supported.Min, Supported.Max), changed);
+                else if (!_refused) Hold(Math.Clamp(watts > 0 ? watts : Supported.Own, Supported.Min, Supported.Max), changed);
             }
             catch (Exception ex) { Log.Once("tdp", "[tdp] " + ex.Message); }
             if (stop) return;
-            if (Status != status) StatusChanged?.Invoke();
+            if (Status != status || Supported.Own != own) StatusChanged?.Invoke();
             // Legion Space can set its own limits again at any time (its slider, its start, after sleep), so it is looked at.
             _wake.WaitOne(on && !_refused ? 5000 : Timeout.Infinite);
         }
@@ -170,7 +175,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private const int Slow = 0x0101FF00, Sustained = 0x0102FF00, Fast = 0x0103FF00;
     private readonly Dictionary<int, (int Min, int Max)> _ranges = new();
 
-    private static Support No(string reason) => new(false, 0, 0, reason);
+    private static Support No(string reason) => new(false, 0, 0, 0, reason);
 
     private Support Find()
     {
@@ -201,7 +206,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
         catch (Exception ex) { Log.Info($"[tdp] {named}: {ex.Message}"); return No(nothing); }
         var (min, max) = _ranges[Sustained];
         if (min < 1 || max <= min || max > 100) { Log.Info($"[tdp] implausible limits: {min} to {max} W"); return No(nothing); }
-        return new Support(true, min, max, "");
+        return new Support(true, min, max, Math.Clamp(Get(Sustained) ?? min, min, max), "");
     }
 
     private static bool HandheldCase()
