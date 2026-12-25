@@ -1,8 +1,14 @@
+using System.Runtime.InteropServices;
 using System.Windows.Interop;
 
 namespace Sidebar;
 
-/// <summary>Sidebar's system-wide keyboard shortcuts, through a hidden message window: Ctrl+Alt+P, and one for "Reset 1% low" if the user sets it.</summary>
+/// <summary>
+/// Sidebar's system-wide keyboard shortcuts, through a hidden message window: Ctrl+Alt+P, and one for "Reset 1% low" if the user sets it.
+/// A game can switch off the shortcuts of all other programs while it is in front (raw input with RIDEV_NOHOTKEYS). So
+/// Sidebar also reads the keys itself, through raw input that reaches it in the background; a press that arrives both
+/// ways counts once.
+/// </summary>
 public sealed class HotkeyService : IDisposable
 {
     private const int HotkeyId = 0x5150, ResetId = 0x5151;
@@ -17,9 +23,71 @@ public sealed class HotkeyService : IDisposable
     {
         _source = new HwndSource(new HwndSourceParameters("Sidebar.Hotkey") { ParentWindow = new IntPtr(-3) }); // HWND_MESSAGE
         _source.AddHook(WndProc);
-        if (!Native.RegisterHotKey(_source.Handle, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, VK_P))
-            Log.Error($"Shortcut {Description} could not be registered, another program may use it");
+        _registered = Native.RegisterHotKey(_source.Handle, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, VK_P);
+        if (!_registered) Log.Error($"Shortcut {Description} could not be registered, another program may use it");
+        var keyboard = new[] { new RAWINPUTDEVICE { UsagePage = 1, Usage = 6, Flags = 0x100 /* RIDEV_INPUTSINK */, Target = _source.Handle } };
+        if (!RegisterRawInputDevices(keyboard, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
+            Log.Info($"[hotkey] keys cannot be read directly ({Marshal.GetLastWin32Error()}): a game that blocks shortcuts blocks Sidebar's too");
     }
+
+    private readonly bool _registered;
+    private readonly Dictionary<uint, long> _down = new(); // key held -> when its last "down" came
+    private readonly Dictionary<int, int> _lastPress = new();
+
+    /// <summary>One press can arrive as a shortcut and as keys, both with (nearly) the same time: the second one is dropped.</summary>
+    private void Press(int id, bool direct)
+    {
+        var time = GetMessageTime();
+        if (_lastPress.TryGetValue(id, out var last) && Math.Abs((long)unchecked(time - last)) < 200) return;
+        _lastPress[id] = time;
+        if (id == HotkeyId) Pressed?.Invoke(); else ResetPressed?.Invoke();
+        if (direct) Log.Once("hotkey-direct", "[hotkey] keys read directly");
+    }
+
+    private void Key(IntPtr handle)
+    {
+        const uint header = 24; // 64 bit: type, size, device, wParam
+        uint size = 0;
+        GetRawInputData(handle, 0x10000003 /* RID_INPUT */, null, ref size, header);
+        if (size < header + 16) return;
+        var data = new byte[size];
+        if (GetRawInputData(handle, 0x10000003, data, ref size, header) == uint.MaxValue || BitConverter.ToInt32(data, 0) != 1 /* keyboard */) return;
+        var up = (BitConverter.ToUInt16(data, 26) & 1) != 0;
+        var key = BitConverter.ToUInt16(data, 30) switch
+        {
+            0xA0 or 0xA1 => 0x10u, 0xA2 or 0xA3 => 0x11u, 0xA4 or 0xA5 => 0x12u, 0x5C => 0x5Bu, // left and right alike
+            var other => (uint)other,
+        };
+        if (key is 0 or 0xFF) return;
+        if (up) { _down.Remove(key); return; }
+        var now = Environment.TickCount64;
+        var held = _down.TryGetValue(key, out var since) && now - since < 1000; // Windows repeats a held key
+        _down[key] = now;
+        if (held || key is 0x10 or 0x11 or 0x12 or 0x5B) return;
+
+        uint modifiers = 0;
+        if (Holds(0x11, now)) modifiers |= Native.MOD_CONTROL;
+        if (Holds(0x12, now)) modifiers |= Native.MOD_ALT;
+        if (Holds(0x10, now)) modifiers |= Native.MOD_SHIFT;
+        if (Holds(0x5B, now)) modifiers |= Native.MOD_WIN;
+        if (_registered && key == VK_P && modifiers == (Native.MOD_CONTROL | Native.MOD_ALT)) Press(HotkeyId, direct: true);
+        else if (_reset.Key != 0 && key == _reset.Key && modifiers == _reset.Modifiers) Press(ResetId, direct: true);
+    }
+
+    /// <summary>Whether a modifier is held. Its "up" can be lost (Ctrl+Alt+Del, lock screen), so an older "down" is checked with Windows.</summary>
+    private bool Holds(uint key, long now)
+    {
+        if (!_down.TryGetValue(key, out var since)) return false;
+        if (now - since < 1500 || GetAsyncKeyState((int)key) < 0 || (key == 0x5B && GetAsyncKeyState(0x5C) < 0)) return true;
+        _down.Remove(key);
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICE { public ushort UsagePage, Usage; public uint Flags; public IntPtr Target; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
+    [DllImport("user32.dll")] private static extern uint GetRawInputData(IntPtr input, uint command, [Out] byte[]? data, ref uint size, uint headerSize);
+    [DllImport("user32.dll")] private static extern int GetMessageTime();
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
     private (uint Modifiers, uint Key) _reset;
 
@@ -63,19 +131,20 @@ public sealed class HotkeyService : IDisposable
         return character > 32 ? char.ToUpperInvariant((char)character).ToString() : $"Key {key}";
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint type);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKeyW(uint code, uint type);
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        if (msg == 0x00FF /* WM_INPUT */) Key(lParam); // not "handled": Windows frees the data then
+        else if (msg == Native.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
         {
             handled = true;
-            Pressed?.Invoke();
+            Press(HotkeyId, direct: false);
         }
         else if (msg == Native.WM_HOTKEY && wParam.ToInt32() == ResetId)
         {
             handled = true;
-            ResetPressed?.Invoke();
+            Press(ResetId, direct: false);
         }
         return IntPtr.Zero;
     }
