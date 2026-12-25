@@ -177,7 +177,7 @@ internal sealed class ControllerBridge : IDisposable
                 for (var slot = 0; slot < 4; slot++)
                 {
                     if (IsVirtual(slot)) continue;
-                    if (Native.XInputGetState((uint)slot, out var state) != 0)
+                    if (Native.XInputGetStateWithGuide((uint)slot, out var state) != 0)
                     {
                         if (_virtual[slot] is { } gone) Remove(slot, gone);
                         _knownReal.Remove(slot);

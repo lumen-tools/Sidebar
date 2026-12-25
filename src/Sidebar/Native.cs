@@ -197,6 +197,29 @@ internal static class Native
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     public static extern uint XInputGetState(uint userIndex, out XINPUT_STATE state);
 
+    // XInputGetState leaves the Xbox button out; ordinal 100 has it (as Handheld Companion reads it).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XINPUT_STATE_EX { public XINPUT_STATE State; public uint Reserved; }
+    [DllImport("xinput1_4.dll", EntryPoint = "#100")]
+    private static extern uint XInputGetStateEx(uint userIndex, out XINPUT_STATE_EX state);
+    private static bool _noStateEx;
+
+    /// <summary>The controller's state with the Xbox button (0x0400).</summary>
+    public static uint XInputGetStateWithGuide(uint userIndex, out XINPUT_STATE state)
+    {
+        if (!_noStateEx)
+        {
+            try
+            {
+                var result = XInputGetStateEx(userIndex, out var ex);
+                state = ex.State;
+                return result;
+            }
+            catch (EntryPointNotFoundException) { _noStateEx = true; }
+        }
+        return XInputGetState(userIndex, out state);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct XINPUT_VIBRATION
     {
