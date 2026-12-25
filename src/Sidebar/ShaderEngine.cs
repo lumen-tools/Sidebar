@@ -13,7 +13,7 @@ public sealed record ShaderParam(string Name, string Description, double Min, do
 /// RetroArch shaders over the game: Sidebar's own instance of WinGlass, started with -embedded. In that mode it
 /// has its own registry key and default profile and no taskbar button; only the shaded picture is visible.
 /// For each game and preset Sidebar writes a profile (preset, pixel size, bilinear filter, parameters) that captures
-/// the game window and starts WinGlass with it. Parameters change live; pixel size and filter reload the profile,
+/// the game window and starts WinGlass with it. Parameters, pixel size and filter change live,
 /// as in Decky Glass.
 /// Scope "global" captures the whole primary screen instead (Windows included, with or without a game), as WinGlass
 /// does on the desktop. Sidebar's panel never goes through the shader: while the screen is shaded it is excluded from
@@ -213,21 +213,21 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
-    /// <summary>Same game and preset: parameters go to WinGlass live, pixel size and filter reload the profile.</summary>
+    /// <summary>Same game and preset: parameters, pixel size and filter go to WinGlass live.</summary>
     private void Update(GameInfo? game, PanelSettings settings)
     {
         var profile = WriteProfile(game, settings, out var look);
         if (profile is null) return;
+        var lines = new List<string>();
         if (look != _loadedLook)
         {
-            Send("profile " + profile);
+            // Changed live, as in WinGlass's own menu. (Loading the whole profile again could end WinGlass.)
+            var (pixel, bilinear) = Look(settings, game);
+            lines.Add($"pixelsize {pixel.ToString("0.###", CultureInfo.InvariantCulture)}");
+            lines.Add($"bilinear {(bilinear ? 1 : 0)}");
             _loadedLook = look;
-            _sentParams = new Dictionary<string, double>(settings.ShaderParams);
             Log.Info($"[shader] {Describe(game)}: {look}");
-            return;
         }
-
-        var lines = new List<string>();
         var parameters = Parameters(settings.ShaderPreset).ToDictionary(p => p.Name);
         foreach (var (name, value) in settings.ShaderParams)
             if (!_sentParams.TryGetValue(name, out var old) || old != value) lines.Add($"param {name} {value.ToString(CultureInfo.InvariantCulture)}");
@@ -236,6 +236,13 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         if (lines.Count == 0) return;
         Send(string.Join("\n", lines));
         _sentParams = new Dictionary<string, double>(settings.ShaderParams);
+    }
+
+    /// <summary>Pixel size and filter. Bilinear (on by default, as in Decky Glass) only matters when the picture is scaled down.</summary>
+    private static (double Pixel, bool Bilinear) Look(PanelSettings settings, GameInfo? game)
+    {
+        var pixel = PixelSize(settings, game?.Window ?? IntPtr.Zero);
+        return (pixel, settings.ShaderBilinear && pixel > 1.01);
     }
 
     /// <summary>Writes the profile: the game window (game given) or the whole primary screen (game null).</summary>
@@ -266,9 +273,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         Directory.CreateDirectory(_dataDir);
         var profile = Path.Combine(_dataDir, "sidebar.sgp");
         var preset = Resolve(settings.ShaderPreset);
-        var pixel = PixelSize(settings, game?.Window ?? IntPtr.Zero);
-        // Bilinear (on by default, as in Decky Glass) only matters when the picture is scaled down.
-        var bilinear = settings.ShaderBilinear && pixel > 1.01;
+        var (pixel, bilinear) = Look(settings, game);
         look = $"pixel size {pixel.ToString("0.###", CultureInfo.InvariantCulture)}, bilinear {(bilinear ? "on" : "off")}";
 
         var lines = new List<string>

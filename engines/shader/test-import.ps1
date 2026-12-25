@@ -35,7 +35,7 @@ void main() { gl_Position = global.MVP * Position; vTexCoord = TexCoord; }
 layout(location = 0) in vec2 vTexCoord;
 layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
-void main() { FragColor = vec4(params.RED, params.GREEN, texture(Source, vTexCoord).b * 0.0001, 1.0); }
+void main() { FragColor = vec4(params.RED, params.GREEN, (params.SourceSize.x < params.OutputSize.x * 0.75 ? 1.0 : 0.0) + texture(Source, vTexCoord).b * 0.0001, 1.0); }
 '@
 [IO.File]::WriteAllText("$dir\own.slang", $slang)
 [IO.File]::WriteAllText("$dir\own.slangp", "shaders = 1`nshader0 = own.slang`nfilter_linear0 = false`nGREEN = 1.0`n")
@@ -83,33 +83,35 @@ function Crash() {
   Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "Application Error"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
     ForEach-Object { Write-Host "crash -> $($_.Message)" }
 }
-# Loads the profiles in turn, as moving the pixel size does, while the shader runs.
-function Reload($name, $first, $second) {
-  for ($i = 1; $i -le 10; $i++) {
-    [T]::Send($run.Id, "profile $(if ($i % 2) { $second } else { $first })"); Start-Sleep -Milliseconds 1200
-    if ($run.HasExited) { Crash; throw "WinGlass ended ($name, reload $i, code $($run.ExitCode))" }
+# Moves the pixel size up and down while the shader runs.
+function Move($name) {
+  for ($i = 1; $i -le 20; $i++) {
+    $px = if ($i % 2) { 2.5 } else { 1 }
+    [T]::Send($run.Id, "pixelsize $($px.ToString([Globalization.CultureInfo]::InvariantCulture))`nbilinear $($i % 2)"); Start-Sleep -Milliseconds 300
+    if ($run.HasExited) { Crash; throw "WinGlass ended ($name, change $i, code $($run.ExitCode))" }
   }
-  Write-Host "10 reloads -> $name"
+  Write-Host "20 changes of the pixel size -> $name"
+}
+function Check($step, $r, $g, $b) {
+  $c = Pixel $step
+  if ($run.HasExited -or [math]::Abs($c.R - $r) -gt 15 -or [math]::Abs($c.G - $g) -gt 15 -or [math]::Abs($c.B - $b) -gt 15) { Crash; throw "wrong picture: $step, expected $r,$g,$b" }
 }
 # A shader of the library first.
 $library = (Get-Content -Raw (Profile "a" "1" "")) -replace 'ShaderPath "[^"]*"', "ShaderCategory `"crt-vibe`"`r`nShaderName `"notexture-any-game`""
-[IO.File]::WriteAllText("$data\l1.sgp", $library); [IO.File]::WriteAllText("$data\l2.sgp", $library.Replace('PixelSize "1"', 'PixelSize "2"'))
-$run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$data\l1.sgp`"" -PassThru; $null = $run.Handle
+[IO.File]::WriteAllText("$data\l.sgp", $library)
+$run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$data\l.sgp`"" -PassThru; $null = $run.Handle
 Start-Sleep 12
-Reload "library" "$data\l1.sgp" "$data\l2.sgp"
+Move "library"
 $run.Kill(); Start-Sleep 2
 $a = Profile "a" "1" 'Param-0-RED "1"'
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$a`"" -PassThru; $null = $run.Handle
 Start-Sleep 12
-$c = Pixel "RED 1, GREEN 1 from the preset"
-if ($run.HasExited -or $c.R -lt 240 -or $c.G -lt 240 -or $c.B -gt 15) { Crash; throw "the imported shader is not on the screen" }
-$b = Profile "b" "2" 'Param-0-GREEN "0"'
-Reload "imported" $a $b
-[T]::Send($run.Id, "profile $b"); Start-Sleep 3
-$c = Pixel "loaded again: RED 0, GREEN 0, pixel size 2"
-if ($run.HasExited -or $c.R -gt 15 -or $c.G -gt 15 -or $c.B -gt 15) { Crash; throw "the profile was not loaded again" }
-[T]::Send($run.Id, "param RED 1"); Start-Sleep 2
-$c = Pixel "RED 1 live"
-if ($run.HasExited -or $c.R -lt 240 -or $c.G -gt 15) { Crash; throw "the parameter did not change live" }
+Check "RED 1 from the profile, GREEN 1 from the preset" 255 255 0
+Move "imported"
+Start-Sleep 1; Check "the same after it" 255 255 0
+[T]::Send($run.Id, "pixelsize 2.5`nbilinear 1"); Start-Sleep 2
+Check "pixel size 2.5" 255 255 255
+[T]::Send($run.Id, "param GREEN 0"); Start-Sleep 2
+Check "GREEN 0 live" 255 0 255
 $run.Kill(); $window.Kill()
 Write-Host "imported shaders work"
