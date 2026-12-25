@@ -214,7 +214,7 @@ public sealed class App : Application
 
     private void SetCursor(bool on)
     {
-        if (_cursor is null || _cursor.On == on) return;
+        if (_cursor is null || _cursor.On == on || (on && _cursor.WindowsCursor)) return;
         _cursor.On = on;
         UpdateCursor();
     }
@@ -222,7 +222,7 @@ public sealed class App : Application
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
-        var mouse = _cursor is { On: true, WindowsCursor: false };
+        var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
     }

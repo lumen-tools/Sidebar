@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 
 namespace Sidebar;
 
@@ -7,18 +6,19 @@ namespace Sidebar;
 /// The controller as a mouse, made by Sidebar itself: right stick moves, left stick is the wheel, right
 /// trigger is the left button, left trigger the right one. Windows' own gamepad cursor (Game Bar) does not get along with
 /// a hidden controller and a virtual one beside it; this one reads the real controller, which Sidebar always sees.
-/// It waits while the panel is out and while Windows' cursor is on. It works everywhere, also in games and in Xbox mode,
-/// and goes on and off only by its switch.
+/// It waits while the panel is out and works everywhere, also in games and in Xbox mode. Never beside the Game Bar's own
+/// cursor: as soon as that one runs, this one goes off, and it cannot be switched on until the other is off.
 /// </summary>
 internal sealed class GamepadCursor : IDisposable
 {
     private readonly Thread _thread;
     private readonly AutoResetEvent _wake = new(false);
     private volatile bool _on, _running = true, _windowsCursor;
+    private readonly LeftStickCursor _watch = new();
     private bool _left, _right; // mouse buttons held down by the triggers
 
     public volatile bool PanelOpen;
-    /// <summary>Whether the Game Bar's own cursor is on (then this one waits).</summary>
+    /// <summary>Whether the Game Bar's own cursor is on (then this one is off).</summary>
     public bool WindowsCursor => _windowsCursor;
     public event Action? Changed;
 
@@ -40,32 +40,57 @@ internal sealed class GamepadCursor : IDisposable
     private void Loop()
     {
         double restX = 0, restY = 0, wheel = 0;
-        long last = 0, asked = 0;
+        long last = 0, moved = 0, sampled = 0;
         while (_running)
         {
-            if (!_on) { Let(); SetWindowsCursor(false); _wake.WaitOne(); last = 0; continue; }
             try
             {
-                var now = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (Environment.TickCount64 - asked > 500) { asked = Environment.TickCount64; SetWindowsCursor(WindowsHasIt()); }
-                if (PanelOpen || _windowsCursor) { Let(); last = 0; Thread.Sleep(50); continue; }
-
-                var seconds = last == 0 ? 0 : Math.Min(0.05, System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds);
-                last = now;
-                double x = 0, y = 0, scroll = 0;
+                var tick = Environment.TickCount64;
+                double x = 0, y = 0, scroll = 0, leftX = 0, leftY = 0;
                 byte rightTrigger = 0, leftTrigger = 0;
+                var connected = false;
                 for (uint slot = 0; slot < 4; slot++)
                 {
                     if (ControllerBridge.IsVirtual((int)slot) || RealPad.Read(slot, out var state) != 0) continue;
+                    connected = true;
                     var pad = state.Gamepad;
                     var (px, py) = Stick(pad.sThumbRX, pad.sThumbRY);
                     if (Math.Abs(px) + Math.Abs(py) > Math.Abs(x) + Math.Abs(y)) (x, y) = (px, py);
                     var (_, w) = Stick(0, pad.sThumbLY);
                     if (Math.Abs(w) > Math.Abs(scroll)) scroll = w;
+                    double lx = pad.sThumbLX / 32767.0, ly = pad.sThumbLY / 32767.0;
+                    if (Math.Abs(lx) + Math.Abs(ly) > Math.Abs(leftX) + Math.Abs(leftY)) (leftX, leftY) = (lx, ly);
                     rightTrigger = Math.Max(rightTrigger, pad.bRightTrigger);
                     leftTrigger = Math.Max(leftTrigger, pad.bLeftTrigger);
                 }
 
+                // The Game Bar's cursor: looked for all the time, also while this one is off.
+                if (x != 0 || y != 0) moved = tick;
+                if (tick - moved < 200) _watch.Pause();
+                else if (tick - sampled >= 15)
+                {
+                    sampled = tick;
+                    if (Watch(tick, leftX, leftY))
+                    {
+                        _windowsCursor = _watch.On;
+                        Log.Info("[cursor] the Game Bar's gamepad cursor is " + (_watch.On ? "on" : "off") + (_watch.On && _on ? ": Desktop Mode goes off" : ""));
+                        if (_watch.On) _on = false;
+                        Changed?.Invoke();
+                    }
+                }
+
+                if (!_on || PanelOpen)
+                {
+                    Let();
+                    last = 0;
+                    // Nothing to do: seldom. The left stick is pushed: often enough to see what the pointer does.
+                    _wake.WaitOne(!connected ? 500 : Math.Abs(leftX) + Math.Abs(leftY) > 0.3 ? 16 : 40);
+                    continue;
+                }
+
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                var seconds = last == 0 ? 0 : Math.Min(0.05, System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds);
+                last = now;
                 if (x != 0 || y != 0)
                 {
                     var speed = GetSystemMetrics(1 /* CYSCREEN */) * 1.3; // pixels a second with the stick pushed all the way
@@ -87,6 +112,17 @@ internal sealed class GamepadCursor : IDisposable
             catch (Exception ex) { Log.Once("cursor", "[cursor] " + ex.Message); Thread.Sleep(500); }
         }
         Let();
+    }
+
+    private bool Watch(long now, double stickX, double stickY)
+    {
+        var info = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        if (!GetCursorInfo(ref info)) { _watch.Pause(); return false; }
+        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), right = left + GetSystemMetrics(78), bottom = top + GetSystemMetrics(79);
+        var (x, y) = (info.at.X, info.at.Y);
+        // Far enough from the edge the stick points to, on both axes that are pushed.
+        var room = (stickX > 0.3 ? x < right - 8 : stickX > -0.3 || x > left + 8) && (stickY > 0.3 ? y > top + 8 : stickY > -0.3 || y < bottom - 8);
+        return _watch.Feed(now, stickX, stickY, x, y, (info.flags & 1) != 0, room);
     }
 
     /// <summary>-1 to 1, 0 inside the dead zone; small movements are finer.</summary>
@@ -129,20 +165,6 @@ internal sealed class GamepadCursor : IDisposable
         SendInput(1, input, Marshal.SizeOf<INPUT>());
     }
 
-    private void SetWindowsCursor(bool on)
-    {
-        if (_windowsCursor == on) return;
-        _windowsCursor = on;
-        if (on) Log.Info("[cursor] the Game Bar's gamepad cursor is on: Sidebar's waits");
-        Changed?.Invoke();
-    }
-
-    private static bool WindowsHasIt()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(@"Volatile Environment\GameInput");
-        return key?.GetValue("MouseModeActive") switch { int n => n != 0, string s => s is not ("" or "0"), _ => false };
-    }
-
     public void Dispose()
     {
         _on = false;
@@ -154,6 +176,8 @@ internal sealed class GamepadCursor : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; private readonly uint _align; public int dx, dy, mouseData; public uint dwFlags, time; public IntPtr dwExtraInfo; }
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [StructLayout(LayoutKind.Sequential)] private struct CURSORINFO { public int cbSize, flags; public IntPtr cursor; public POINT at; }
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO info);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
 }

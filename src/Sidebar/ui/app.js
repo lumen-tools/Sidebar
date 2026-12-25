@@ -129,7 +129,8 @@ function locked(p) {
   if (p === "tdp") return !state.tdp ? "Asking the device \u2026" : !state.tdp.ok ? state.tdp.reason : "";
   if (p === "lossless") return missing("lossless") && !s.lsEnabled ? NEEDS.lossless : "";
   if (p === "shader") return missing("shader") && !s.shader ? "WinGlass is missing \u00b7 run Sidebar's setup again" : "";
-  return ""; // Sound (choosing the output works without any other program) and Desktop Mode
+  if (p === "desktop") return (state.cursor || {}).windows ? "Turn off the Game Bar's gamepad cursor, then push the left stick" : "";
+  return ""; // Sound: choosing the output works without any other program
 }
 
 function plugin(p, label, sub) {
@@ -158,7 +159,7 @@ function homeRows() {
     plugin("sound", "Sound", missing("hificable") ? "Stereo only \u00b7 " + NEEDS.hificable : switchingNow() ? "Switching\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
         : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s)),
-    plugin("desktop", "Desktop Mode", desktopWarning() ? "\u26a0 " + desktopWarning() : (state.cursor || {}).on ? "The controller is the mouse" : "Off"),
+    plugin("desktop", "Desktop Mode", (state.cursor || {}).on ? "The controller is the mouse" : "Off"),
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
     { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",
@@ -485,18 +486,12 @@ function tdpRows() {
   ];
 }
 
-function desktopWarning() {
-  const c = state.cursor || {};
-  return c.on && c.windows ? "Turn off the Game Bar's gamepad cursor first" : "";
-}
-
 // Desktop Mode: the controller as a mouse (made by Sidebar, not the Game Bar's cursor).
 function desktopRows() {
   const c = state.cursor || {};
   return [
-    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, sub: c.on ? "" : "Off",
+    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, disabled: !!locked("desktop"), sub: locked("desktop") || (c.on ? "" : "Off"),
       set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } },
-    ...(desktopWarning() ? [{ kind: "note", tone: "warn", text: desktopWarning() }] : []),
     { kind: "info", label: "Right stick", sub: "Mouse" },
     { kind: "info", label: "Left stick", sub: "Mouse wheel" },
     { kind: "info", label: "Right trigger", sub: "Left click" },
