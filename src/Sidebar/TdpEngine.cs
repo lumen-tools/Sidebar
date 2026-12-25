@@ -40,18 +40,30 @@ internal sealed class TdpEngine : IEngine, IDisposable
     public TdpEngine()
     {
         _thread = new Thread(Work) { IsBackground = true, Name = "Sidebar.Tdp" };
+    }
+
+    /// <summary>
+    /// Not in the constructor: a second start of Sidebar (Start menu) gets that far too before it hands over to the
+    /// running one, and it took the running one's limit for one left behind by a crash.
+    /// </summary>
+    private void Start()
+    {
+        if (_started) return;
+        _started = true;
         _thread.Start();
         SystemEvents.PowerModeChanged += OnPower;
     }
+    private bool _started;
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var watts = int.TryParse(settings.TdpWatts, out var n) ? n : 0;
         lock (_gate)
         {
-            if (_on == settings.TdpOn && _watts == watts) return;
-            (_on, _watts, _changed) = (settings.TdpOn, watts, true);
+            if (_on != settings.TdpOn || _watts != watts) (_on, _watts, _changed) = (settings.TdpOn, watts, true);
+            else if (_started) return;
         }
+        Start();
         _wake.Set();
     }
 
@@ -254,6 +266,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     public void Dispose()
     {
+        if (!_started) return;
         SystemEvents.PowerModeChanged -= OnPower;
         lock (_gate) _stop = true;
         _wake.Set();
