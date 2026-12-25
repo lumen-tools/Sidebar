@@ -47,7 +47,7 @@ public sealed class ControllerService : IDisposable
         {
             if (ControllerBridge.IsVirtual((int)i)) { _previous[i] = 0; continue; } // Sidebar's own virtual controller
             Native.XINPUT_STATE state;
-            var result = Native.XInputGetState(i, out state);
+            var result = RealPad.Read(i, out state);
             if (result != 0) { _previous[i] = 0; continue; } // not connected
 
             var buttons = WithStick(state.Gamepad);

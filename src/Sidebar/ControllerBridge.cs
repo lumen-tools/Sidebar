@@ -111,6 +111,7 @@ internal sealed class ControllerBridge : IDisposable
             _wasActive = _hidHide.IsActive;
             HideRealControllers();
             _hidHide.IsActive = true;
+            RealPad.Paths = RealPaths;
             _client = new ViGEmClient();
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
@@ -212,7 +213,7 @@ internal sealed class ControllerBridge : IDisposable
                 for (var slot = 0; slot < 4; slot++)
                 {
                     if (IsVirtual(slot)) continue;
-                    if (Native.XInputGetStateWithGuide((uint)slot, out var state) != 0)
+                    if (RealPad.Read((uint)slot, out var state) != 0)
                     {
                         if (_virtual[slot] is { } gone) Remove(slot, gone);
                         _knownReal.Remove(slot);
@@ -318,7 +319,9 @@ internal sealed class ControllerBridge : IDisposable
             // would land behind it, where games that read only the first slot never look: the real controller is
             // switched off while the virtual one is plugged in, and switched on again right after.
             var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
-            if (firstFree > realSlot) switchedOff = SwitchRealOff(realSlot);
+            // Never on a handheld: its built-in controller gives no input after that until the maker's software sets it up
+            // again (Legion Go S).
+            if (firstFree > realSlot && !Handheld.Is) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -405,6 +408,7 @@ internal sealed class ControllerBridge : IDisposable
     private List<PnPDevice> SwitchRealOff(int realSlot)
     {
         var off = new List<PnPDevice>();
+        RealPad.Release(TimeSpan.FromSeconds(8));
         try
         {
             foreach (var device in RealDevices())
@@ -420,6 +424,16 @@ internal sealed class ControllerBridge : IDisposable
         }
         catch (Exception ex) { Log.Error("[controller] real controllers could not be switched off", ex); }
         return off;
+    }
+
+    private static (List<string> Xusb, List<string> Hid) RealPaths()
+    {
+        List<string> xusb = [], hid = [];
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out var path, out var id, i); i++)
+            if (!PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) xusb.Add(path);
+        for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out var path, out var id, i); i++)
+            if (id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && !PnPDevice.GetDeviceByInstanceId(id).IsVirtual()) hid.Add(path);
+        return (xusb, hid);
     }
 
     private static List<PnPDevice> RealDevices()
@@ -584,6 +598,7 @@ internal sealed class ControllerBridge : IDisposable
     {
         _running = false;
         _thread?.Join(500);
+        RealPad.Release(TimeSpan.FromMinutes(1));
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }
