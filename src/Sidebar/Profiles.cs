@@ -21,6 +21,8 @@ public sealed class PanelSettings
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
     public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
+    public bool TdpOn { get; set; }                     // the TDP plugin's switch (off: the device's own software decides)
+    public string TdpWatts { get; set; } = "0";         // power limit in watts (0: the device's default)
     // Lossless Scaling engine (Frame Gen and scaling)
     public string FrameGen { get; set; } = "off";       // off, x2 … x20 (fixed), fractional, adaptive
     public string FgModel { get; set; } = "3.1";        // LSFG version: 3.1, 4.0 (Lossless Scaling 3.3 or newer)
@@ -117,6 +119,10 @@ public sealed class PanelSettings
                 Overlay = value.GetString()!; return true;
             case "fpsLimitOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 FpsLimitOn = value.GetBoolean(); return true;
+            case "tdpOn" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                TdpOn = value.GetBoolean(); return true;
+            case "tdpWatts" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 1, 100):
+                TdpWatts = value.GetString()!; return true;
             case "overlayEngine" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "ltmh", "rtss"):
                 OverlayEngine = value.GetString()!; return true;
             case "overlayMode" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "games", "always"):
@@ -508,6 +514,7 @@ public sealed class ProfileStore
         {
             "overlay" => n => n.StartsWith("Overlay"),
             "fps" => n => n.StartsWith("FpsLimit"),
+            "tdp" => n => n.StartsWith("Tdp"),
             "lossless" => LosslessSetting,
             "shader" => n => n.StartsWith("Shader"),
             "sound" => n => n.StartsWith("Surround") || n is "SwapSideRear" or "SpeakerOrder",

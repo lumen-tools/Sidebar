@@ -124,5 +124,6 @@ button { font: inherit; color: inherit; }
 .picker-list { overflow-y: auto; padding: 0 8px 8px; }
 .picker-item { display: block; width: 100%; text-align: left; padding: 12px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
 .picker-item.focus { background: var(--accent); color: #fff; }
-/* A plugin whose program is not installed: greyed out, with a note (still opens) */
-.row.plugin.muted .row-label, .row.plugin.muted .row-sub { opacity: 0.5; }
+/* A plugin that cannot do anything on this PC: greyed out with the reason, does not open */
+.row.plugin.disabled { cursor: default; }
+.row.plugin.disabled .row-label { opacity: 0.6; }

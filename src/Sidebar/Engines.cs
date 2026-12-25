@@ -29,6 +29,7 @@ public sealed class EngineHost : IDisposable
 {
     private readonly OverlayEngine _overlay = new();
     private readonly RtssEngine _fps = new();
+    private readonly TdpEngine _tdp = new();
     private readonly ShaderEngine _shader = new();
     private readonly SurroundEngine _surround = new();
     private readonly FrameGenEngine _frameGen = new();
@@ -52,6 +53,7 @@ public sealed class EngineHost : IDisposable
             _overlay,
             _liveMeter,
             _fps,
+            _tdp,
             _frameGen,
             _shader,
             _hwinfo,
@@ -59,6 +61,7 @@ public sealed class EngineHost : IDisposable
         _fps.Meter = new RtssMeter(_surround.TakeOverlayMeter, _surround.LiveMeterLabels, System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         _closer = new System.Threading.Timer(_ => GuardDesktopVersions(), null, 0, 2000);
         _fps.StatusChanged += () => StatusChanged?.Invoke(); // a note found after the limit was set
+        _tdp.StatusChanged += () => StatusChanged?.Invoke();
         _frameGen.StatusChanged += () => StatusChanged?.Invoke();
         _surround.DevicesChanged += () => { StatusChanged?.Invoke(); DevicesChanged?.Invoke(); }; // the device list came or changed
         _surround.WindowsOutputChanged += (id, cable, name) => WindowsOutputChanged?.Invoke(id, cable, name);
@@ -131,9 +134,13 @@ public sealed class EngineHost : IDisposable
     /// <summary>ASIO drivers that are not running (interface not connected, or used by another program).</summary>
     public string[] AsioStopped => _surround.Asio.Stopped;
 
+    /// <summary>Whether this device's TDP can be set, and from where to where (null: still being asked).</summary>
+    internal TdpEngine.Support? TdpSupport => _tdp.Supported;
+
     public Dictionary<string, string> Status() => new()
     {
         ["fpsLimit"] = _fps.Status,
+        ["tdp"] = _tdp.Status,
         ["frameGen"] = _frameGen.Status,
         ["scalingFailed"] = _frameGen.Failed,
         ["surround"] = _surround.Status,
@@ -254,6 +261,7 @@ public sealed class EngineHost : IDisposable
         _liveMeter.Dispose();
         _overlay.Dispose();
         _fps.Dispose();
+        _tdp.Dispose();
         _shader.Dispose();
         _surround.Dispose();
         _frameGen.Dispose();

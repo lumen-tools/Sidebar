@@ -34,7 +34,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -50,8 +50,8 @@ let resetArmed = false; // "Reset all settings" asks for a second press
 let focusIndex = 0; // the selected row; BACK_ARROW: the arrow at the top left
 const BACK_ARROW = -1;
 
-// The five plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
-const PLUGINS = ["overlay", "fps", "lossless", "shader", "sound"];
+// The six plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
+const PLUGINS = ["overlay", "fps", "tdp", "lossless", "shader", "sound"];
 const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels", "settings", "setup"];
 let shaderStates = [];        // save states (Documents\Sidebar\Save States)
 let statesFolder = "";
@@ -72,6 +72,7 @@ let componentsTimer = null;
 
 // Each row: kind "seg" (choose one), "switch" (on/off) or "action" (a button).
 function openPage(p) {
+  if (locked(p)) p = "home";
   endPctCapture();
   closePicker();
   if (p === "shader") send({ type: "shaderParams" });
@@ -119,6 +120,28 @@ function overlaySub(s) {
     (level === "0" ? "Live Meter" : `Level ${level} \u00b7 ${OVERLAY_LEVEL_NOTES[level] || ""}${s.overlayLiveMeter ? " \u00b7 Live Meter" : ""}`);
 }
 
+// Why a plugin cannot do anything on this PC ("" if it can): then it is greyed out, says so and does not open. One that is
+// still switched on opens, to switch it off.
+function locked(p) {
+  const s = state.settings;
+  if (p === "overlay") return missing("rtss") && missing("overlay") ? NEEDS.rtss : "";
+  if (p === "fps") return missing("rtss") && !s.fpsLimitOn ? NEEDS.rtss : "";
+  if (p === "tdp") return !state.tdp ? "Asking the device \u2026" : !state.tdp.ok ? state.tdp.reason : "";
+  if (p === "lossless") return missing("lossless") && !s.lsEnabled ? NEEDS.lossless : "";
+  if (p === "shader") return missing("shader") && !s.shader ? "WinGlass is missing \u00b7 run Sidebar's setup again" : "";
+  return ""; // Sound: choosing the output works without any other program
+}
+
+function plugin(p, label, sub) {
+  const reason = locked(p);
+  return { kind: "plugin", page: p, label, sub: reason || sub, disabled: !!reason };
+}
+
+function tdpWatts(s) {
+  const t = state.tdp || {};
+  return Math.min(t.max || 30, Math.max(t.min || 5, parseInt(s.tdpWatts, 10) || t.normal || 15));
+}
+
 function homeRows() {
   const s = state.settings;
   const ls = lsSwitchRow(s);
@@ -127,16 +150,14 @@ function homeRows() {
       sub: state.game ? "Settings for this game only; the sound output stays the same everywhere" : "Open the panel over a game to use this",
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
-    { kind: "plugin", page: "overlay", label: "Overlay", muted: s.overlayEngine === "rtss" && missing("rtss"),
-      sub: s.overlayEngine === "rtss" && missing("rtss") ? NEEDS.rtss : overlaySub(s) },
-    { kind: "plugin", page: "fps", label: "FPS limit", muted: missing("rtss"),
-      sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off") },
-    { kind: "plugin", page: "lossless", label: "Lossless Scaling", sub: missing("lossless") && !s.lsEnabled ? NEEDS.lossless : s.lsEnabled ? ls.sub : "Off" },
-    { kind: "plugin", page: "shader", label: "Shader", sub: s.shader ? shaderSub(s) : "Off" },
-    { kind: "plugin", page: "sound", label: "Sound", muted: missing("hificable"),
-      sub: missing("hificable") ? NEEDS.hificable : switchingNow() ? "Switching\u2026"
+    plugin("overlay", "Overlay", s.overlayEngine === "rtss" && missing("rtss") ? "RTSS is not installed \u00b7 choose the LT MangoHud engine" : overlaySub(s)),
+    plugin("fps", "FPS limit", missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off")),
+    plugin("tdp", "TDP", (state.status || {}).tdp ? "\u26a0 " + state.status.tdp : s.tdpOn ? `${tdpWatts(s)} W` : "Off"),
+    plugin("lossless", "Lossless Scaling", s.lsEnabled ? ls.sub : "Off"),
+    plugin("shader", "Shader", s.shader ? shaderSub(s) : "Off"),
+    plugin("sound", "Sound", missing("hificable") ? "Stereo only \u00b7 " + NEEDS.hificable : switchingNow() ? "Switching\u2026"
         : output.problem ? "\u26a0 " + (s.surround ? "Wrong Windows output" : "No sound: Windows plays to Hi-Fi Cable")
-        : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s) },
+        : s.surround && (state.status || {}).surround ? "\u26a0 " + state.status.surround : surroundSub(s)),
     { heading: "Sidebar" },
     { kind: "action", id: "openSettings", label: "Settings \u203a", run: () => openPage("settings") },
     { kind: "action", id: "openSetupHome", label: "Check installed programs \u203a",
@@ -451,6 +472,18 @@ function fpsRows() {
   ];
 }
 
+function tdpRows() {
+  const s = state.settings;
+  const t = state.tdp || {};
+  const note = (state.status || {}).tdp;
+  return [
+    { kind: "switch", id: "tdpOn", label: "TDP limit", value: !!s.tdpOn, sub: s.tdpOn ? "" : "Off \u00b7 the device's own setting" },
+    { kind: "slider", id: "tdpWatts", label: "Limit", min: t.min || 5, max: t.max || 30, step: 1, value: tdpWatts(s), toValue: String, format: (n) => `${n} W` },
+    ...(note ? [{ kind: "note", tone: "warn", text: note }] : []),
+    { kind: "note", text: "The most the chip may draw; the screen and the rest of the device come on top. Switched off, and when Sidebar ends, the device's own setting is back." },
+  ];
+}
+
 function settingsRows() {
   return [
     { heading: "General" },
@@ -622,6 +655,7 @@ function rowsFor(p) {
     case "home": return homeRows();
     case "overlay": return [...overlayRows(), ...resetRows("overlay", "Overlay")];
     case "fps": return [...fpsRows(), ...resetRows("fps", "FPS limit")];
+    case "tdp": return [...tdpRows(), ...resetRows("tdp", "TDP")];
     case "lossless": return [...losslessRows(), ...resetRows("lossless", "Lossless Scaling")];
     case "shader": return [...shaderRows(), ...resetRows("shader", "Shader")];
     case "shaderBrowse": return shaderBrowseRows();
@@ -864,9 +898,9 @@ function missing(id) {
   return !!c && !c.found;
 }
 const NEEDS = {
-  rtss: "Needs RTSS \u00b7 install it from Check installed programs (below Settings)",
-  hificable: "Needs VB-Audio HiFi-Cable \u00b7 install it from Check installed programs (below Settings)",
-  lossless: "Frame Gen and LS1 need Lossless Scaling (Steam) \u00b7 Check installed programs (below Settings)",
+  rtss: "RTSS is not installed \u00b7 see Check installed programs",
+  hificable: "VB-Audio HiFi-Cable is not installed \u00b7 see Check installed programs",
+  lossless: "Lossless Scaling is not installed \u00b7 see Check installed programs",
 };
 
 function lsSwitchRow(s) {
@@ -912,7 +946,7 @@ function losslessRows() {
       sub: s.fgModel === "4.0" ? "Cleaner picture, lower latency; \u00d72 needs more GPU. Lossless Scaling 3.3 or newer" : "Lighter on the GPU at \u00d72",
       options: [["3.1", "LSFG 3.1"], ["4.0", "LSFG 4.0"]] },
     { kind: "seg", id: "fgMode", label: "Mode", value: fgMode, disabled: missing("lossless") && fgMode === "off",
-      sub: missing("lossless") ? "Needs Lossless Scaling (Steam) \u00b7 Check installed programs (below Settings)" : frameGenSub(s),
+      sub: missing("lossless") ? NEEDS.lossless : frameGenSub(s),
       options: [["off", "Off"], ["fixed", "Fixed"], ["fractional", "Fractional"], ["adaptive", "Adaptive"]],
       set: (v) => setSetting("frameGen", v === "off" ? "off" : v === "fixed" ? `x${fixedN}` : v) },
     ...(fgMode === "fixed"
@@ -1139,9 +1173,8 @@ function render() {
     } else if (row.kind === "plugin") {
       // A plugin, as in Decky: the row opens its page; it is switched on and off there.
       r.classList.add("plugin");
-      if (row.muted) r.classList.add("muted");
-      r.append(el("span", "chevron", "\u203a"));
-      r.addEventListener("click", () => openPage(row.page));
+      if (!row.disabled) r.append(el("span", "chevron", "\u203a"));
+      r.addEventListener("click", () => activate(row));
     } else if (row.kind === "remove") {
       // An entry with a red X on the right that removes it.
       const x = el("button", "remove-x", "\u2715");
@@ -1367,7 +1400,9 @@ function step(row, dir) {
 function switchPage(dir) {
   const i = PLUGINS.indexOf(page);
   if (i < 0) return; // LB / RB go through the plugins' pages
-  openPage(PLUGINS[(i + dir + PLUGINS.length) % PLUGINS.length]);
+  let next = i;
+  do next = (next + dir + PLUGINS.length) % PLUGINS.length; while (next !== i && locked(PLUGINS[next]));
+  if (next !== i) openPage(PLUGINS[next]);
 }
 
 function nav(key) {
