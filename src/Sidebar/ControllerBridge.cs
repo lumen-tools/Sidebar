@@ -2,7 +2,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Nefarius.Drivers.HidHide;
-using Nefarius.Utilities.DeviceManagement.Extensions;
 using Nefarius.Utilities.DeviceManagement.PnP;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -283,9 +282,7 @@ internal sealed class ControllerBridge : IDisposable
             // would land behind it, where games that read only the first slot never look: the real controller is
             // switched off while the virtual one is plugged in, and switched on again right after.
             var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
-            // It also takes the controller away from a program that has had it open since before Sidebar started (Steam):
-            // hiding only stops it from being opened anew.
-            if (firstFree > realSlot || _realPads == 1) switchedOff = SwitchRealOff(realSlot);
+            if (firstFree > realSlot) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -375,23 +372,11 @@ internal sealed class ControllerBridge : IDisposable
         {
             foreach (var device in RealDevices())
             {
-                try { device.Disable(); off.Add(device); continue; }
-                catch (Exception ex) { Log.Info($"[controller] {device.InstanceId} is in use ({ex.Message}): it is plugged in anew"); }
-                // A program has it open and Windows asks that program first (error 23, Steam on a Legion Go S). The USB port
-                // is switched off and on, as Handheld Companion does: nobody is asked, and it comes back hidden, so no
-                // program can open it. Then it can be switched off. (Not the virtual one plugged in while the real one is
-                // away for that moment: whichever came first took slot 1, and Sidebar mixed the two up.)
-                if (!Replug(device)) continue;
-                for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
-                PnPDevice? again = null;
-                for (var i = 0; i < 160 && again is null; i++)
-                {
-                    Thread.Sleep(50);
-                    if (ConnectedSlots() != 0) again = RealDevices().FirstOrDefault(d => d.InstanceId.Equals(device.InstanceId, StringComparison.OrdinalIgnoreCase));
-                }
-                if (again is null) { Log.Info("[controller] it has not come back yet"); continue; }
-                try { again.Disable(); off.Add(again); }
-                catch (Exception ex) { Log.Info($"[controller] still in use ({ex.Message}): the virtual controller comes after it"); }
+                // A program can have it open and refuse (error 23): then it stays on, and the virtual controller comes after
+                // it. It must not be plugged in anew through its USB port: the controller built into the Legion Go S gives
+                // no input after that until Legion Space sets it up again (Handheld Companion sends it those commands).
+                try { device.Disable(); off.Add(device); }
+                catch (Exception ex) { Log.Info($"[controller] {device.InstanceId} is in use and stays on ({ex.Message})"); }
             }
             if (off.Count > 0)
                 for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
@@ -430,25 +415,6 @@ internal sealed class ControllerBridge : IDisposable
         catch (Exception ex) { Log.Error("[controller] the virtual controller takes no input", ex); }
         try { Neutral(pad); pad.SubmitReport(); } catch { }
         return found;
-    }
-
-    /// <summary>Plugs a USB controller out and in again (its port is switched off for a moment). False if it is no USB device.</summary>
-    private static bool Replug(PnPDevice device)
-    {
-        try
-        {
-            // Up from the controller's part (MI_xx, IG_xx) to the USB device itself.
-            var id = device.InstanceId;
-            for (var i = 0; i < 4 && (id.Contains("&MI_", StringComparison.OrdinalIgnoreCase) || id.Contains("IG_", StringComparison.OrdinalIgnoreCase)); i++)
-            {
-                if (PnPDevice.GetDeviceByInstanceId(id).GetProperty<string>(DevicePropertyKey.Device_Parent) is not { Length: > 0 } parent) return false;
-                id = parent;
-            }
-            if (!id.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase)) return false;
-            PnPDevice.GetDeviceByInstanceId(id).ToUsbPnPDevice().CyclePort();
-            return true;
-        }
-        catch (Exception ex) { Log.Error($"[controller] {device.InstanceId} could not be plugged in anew", ex); return false; }
     }
 
     /// <summary>Switches the real controllers on again; returns the real controller's new slot (null if unknown).</summary>
@@ -584,21 +550,8 @@ internal sealed class ControllerBridge : IDisposable
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }
-        var wasHidden = _hidden.Count > 0;
         ShowAgain();
-        if (wasHidden) ReplugAll();
         if (_hidHide is not null) Log.Info("[controller] real controllers shown again");
-    }
-
-    /// <summary>Programs that were refused the controller look for it again only when it is plugged in.</summary>
-    private static void ReplugAll()
-    {
-        try
-        {
-            for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
-                if (!device.IsVirtual()) { Replug(device); return; }
-        }
-        catch (Exception ex) { Log.Error("[controller] controllers could not be plugged in anew", ex); }
     }
 
     private static void Try(Action a) { try { a(); } catch (Exception ex) { Log.Error("[controller] HidHide entry", ex); } }
