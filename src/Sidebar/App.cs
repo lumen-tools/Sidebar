@@ -87,6 +87,7 @@ public sealed class App : Application
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
         _bridge = new ControllerBridge();
+        XboxCursor.Start();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
@@ -884,6 +885,7 @@ public sealed class App : Application
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _controller?.Dispose();
+        XboxCursor.Stop();
         _steamInput?.Dispose();
         _bridge?.Dispose();
         _engines.Dispose();

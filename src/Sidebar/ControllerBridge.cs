@@ -70,7 +70,7 @@ internal sealed class ControllerBridge : IDisposable
     private volatile bool _suspended;
 
     /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
-    public static void Restore() => ShowAgainAfterCrash();
+    public static void Restore() { ShowAgainAfterCrash(); XboxCursor.Restore(); }
 
     // Installed = in Windows' app list (a driver's service key stays after an uninstall until the next restart).
     public static bool HidHideInstalled() => AppListed("HidHide");
