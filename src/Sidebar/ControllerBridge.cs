@@ -132,10 +132,10 @@ internal sealed class ControllerBridge : IDisposable
     private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC
 
     /// <summary>
-    /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode nothing is hidden.
+    /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode and without HidHide nothing is hidden.
     /// </summary>
     public bool VisibleToProgramFrom(DateTime startedUtc) =>
-        _xboxMode || (_hidHide is not null && startedUtc.Ticks < Interlocked.Read(ref _hiddenSince));
+        RealPad.InXboxMode || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
 
     /// <summary>
     /// In Xbox mode Windows gives a controller's input only to the program in front. A virtual controller fed by Sidebar
