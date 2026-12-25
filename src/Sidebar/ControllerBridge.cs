@@ -197,9 +197,7 @@ internal sealed class ControllerBridge : IDisposable
         var pads = 0;
         for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) if (!device.IsVirtual()) pads++;
         if (pads == 0) return;
-        using var me = System.Diagnostics.Process.GetCurrentProcess();
-        foreach (var p in System.Diagnostics.Process.GetProcessesByName("steam"))
-            if (_steam is null && p.SessionId == me.SessionId) _steam = p; else p.Dispose();
+        _steam = SteamInput.Steam();
     }
 
     private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC

@@ -79,12 +79,29 @@ internal sealed class SteamInput : IDisposable
         if (_wanted) _signal.Set(); // opened again meanwhile
     }
 
-    private static Process? Steam()
+    /// <summary>
+    /// The running Steam: the oldest one. Every steam:// link starts a second steam.exe that only passes it on and ends;
+    /// taken for Steam itself, its end looked like Steam's.
+    /// </summary>
+    internal static Process? Steam()
     {
-        var session = Process.GetCurrentProcess().SessionId;
+        using var me = Process.GetCurrentProcess();
         Process? found = null;
+        var since = DateTime.MaxValue;
         foreach (var p in Process.GetProcessesByName("steam"))
-            if (found is null && p.SessionId == session) found = p; else p.Dispose();
+        {
+            try
+            {
+                if (p.SessionId == me.SessionId && !p.HasExited && p.StartTime is var started && started < since)
+                {
+                    found?.Dispose();
+                    (found, since) = (p, started);
+                    continue;
+                }
+            }
+            catch { } // ended just now
+            p.Dispose();
+        }
         return found;
     }
 
