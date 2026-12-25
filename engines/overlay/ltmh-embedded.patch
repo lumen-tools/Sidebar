@@ -1697,7 +1697,7 @@ index 0000000..49da361
 +    }
 +};
 diff --git a/fork/src/battery_win32.cpp b/fork/src/battery_win32.cpp
-index 14dd2db..8e7ef96 100644
+index 14dd2db..2d0d3e0 100644
 --- a/fork/src/battery_win32.cpp
 +++ b/fork/src/battery_win32.cpp
 @@ -3,11 +3,31 @@
@@ -1749,8 +1749,8 @@ index 14dd2db..8e7ef96 100644
 -        if (sps.BatteryLifeTime != (DWORD)-1)
 +        // Not Windows' own estimate (BatteryLifeTime): it follows a change of the load slowly. It is only used
 +        // when the battery does not report its capacity or its power draw.
-+        // Right after unplugging, the battery can still report the charging power for a moment: not counted.
-+        float draw = average_draw(discharging ? watts : 0.f);
++        // Right after unplugging, the battery can still report the charging power or next to nothing (99:59) for a moment: not counted.
++        float draw = average_draw(discharging && watts >= 1.f ? watts : 0.f);
 +        if (cap_mwh > 0 && draw > 0.f)
 +            remaining_time = std::min((float)cap_mwh / 1000.f / draw, 5999.f / 60.f); // at most 99:59
 +        else if (sps.BatteryLifeTime != (DWORD)-1)
@@ -1769,7 +1769,7 @@ index 14dd2db..8e7ef96 100644
  }
  
 diff --git a/fork/src/hud_elements.cpp b/fork/src/hud_elements.cpp
-index b30bce5..f34fdf0 100644
+index b30bce5..55b01db 100644
 --- a/fork/src/hud_elements.cpp
 +++ b/fork/src/hud_elements.cpp
 @@ -1062,8 +1062,13 @@ void HudElements::frame_timing(){
@@ -1788,6 +1788,14 @@ index b30bce5..f34fdf0 100644
                      NULL, min_time, max_time,
                      ImVec2(width, height));
                  } else {
+@@ -1263,6 +1268,7 @@ void HudElements::battery(){
+                     minutes *= 60;
+                     char time_buffer[32];
+                     snprintf(time_buffer, sizeof(time_buffer), "%02d:%02d", static_cast<int>(hours), static_cast<int>(minutes));
++                    if (Battery_Stats.remaining_time <= 0.f) time_buffer[0] = 0; // not known yet: empty, not 00:00
+ 
+                     if (!HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_horizontal] && !HUDElements.params->enabled[OVERLAY_PARAM_ENABLED_hud_compact]){
+                         ImGui::TableNextRow();
 diff --git a/fork/src/overlay.cpp b/fork/src/overlay.cpp
 index aa68b47..aa17284 100644
 --- a/fork/src/overlay.cpp

@@ -60,11 +60,17 @@ internal static class RtssOverlays
             {
                 if (lines[i].StartsWith('[')) name = "";
                 else if (lines[i].StartsWith("Name=", StringComparison.Ordinal)) name = lines[i][5..];
-                else if (lines[i].StartsWith("Formula=", StringComparison.Ordinal) && name is ("BatDraining" or "PluggedIn"))
+                else if (lines[i].StartsWith("Formula=", StringComparison.Ordinal) && name is ("BatDraining" or "HasBatTime" or "PluggedIn"))
                 {
-                    lines[i] = "Formula=" + (name == "PluggedIn"
-                        ? plugged ? "HasBatLevel ? 1 : 0" : "HasBatLevel ? 0 : 0"
-                        : plugged ? "HasBatLevel ? 0 : 0" : "BatDraw > 0");
+                    // On battery: right after unplugging the battery still reports next to nothing for some seconds (that
+                    // made 99:59), so only 1 W or more counts, and the time stays through a single empty reading.
+                    lines[i] = "Formula=" + (name, plugged) switch
+                    {
+                        ("PluggedIn", true) => "HasBatLevel ? 1 : 0",
+                        ("BatDraining", false) => "BatDraw >= 1",
+                        ("HasBatTime", false) => "(swavg(BatDraining,25) > 0) ? (validate(BatCapacity) ? (BatCapacity > 0) : 0) : 0",
+                        _ => "HasBatLevel ? 0 : 0",
+                    };
                     changed = true;
                 }
             }
