@@ -132,14 +132,15 @@ mode, and stays on until it is switched off. On the desktop, games and Steam get
 in Xbox mode the program in front gets it too. Windows' prompt for administrator rights (the dark screen) takes no input
 from any program.
 
-It is Sidebar's own. The Game Bar's cursor cannot be switched on while HidHide is installed (Windows' device for it does
-not start then), so the two do not meet.
+It is Sidebar's own, not the Game Bar's gamepad cursor. While Sidebar hides the controller on the desktop, the Game Bar's
+cannot be switched on. In Xbox mode the controller is not hidden, so there it can: leave it off. While it is on, Desktop
+Mode waits and says so, so the pointer is never moved by both.
 
 ### If the controller or the cursor does not respond (handhelds)
 
 - **The built-in controller does nothing after a restart (Lenovo Legion Go):** open Lenovo's quick menu once and close it
   again. This is a known problem of Lenovo's software and happens without Sidebar too.
-- **The Game Bar's gamepad cursor cannot be switched on:** that is so with HidHide. Use Sidebar's Desktop Mode (above).
+- **The Game Bar's gamepad cursor cannot be switched on (desktop):** that is so while the controller is hidden. Use Sidebar's Desktop Mode (above).
 - **The controller moves the mouse pointer instead of Steam:** Desktop Mode is on. Switch it off in Sidebar.
 
 ## Install
