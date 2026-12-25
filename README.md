@@ -134,6 +134,15 @@ from any program.
 
 Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
 
+### Low frame rates with Windows on a SteamOS handheld
+
+A handheld sold with SteamOS can have very little memory reserved for graphics (512 MB on a Legion Go S). SteamOS shares
+memory out by itself and does well with that, many Windows games do not. To check: Task Manager › Performance › GPU ›
+*Dedicated GPU memory*. To change it, set *UMA Frame Buffer Size* in the BIOS (Legion Go S: device off, hold Volume Up and
+press Power, then BIOS Setup › More Settings › Configuration › Display Settings), for example to 8 GB with 32 GB of RAM or
+4 GB with 16 GB. Before going back to SteamOS, set it back to 512 MB. This has nothing to do with Sidebar, but it can make a
+large difference.
+
 ### If the controller or the cursor does not respond (handhelds)
 
 - **The built-in controller does nothing after a restart (Lenovo Legion Go):** open Lenovo's quick menu once and close it
