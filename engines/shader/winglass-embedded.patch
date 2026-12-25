@@ -70,6 +70,18 @@ index f86ef21..695cabf 100644
          m_session->Stop();
          delete m_session.release();
  
+diff --git a/ShaderGlass/CaptureManager.h b/ShaderGlass/CaptureManager.h
+index 7294e0b..a6ed5e1 100644
+--- a/ShaderGlass/CaptureManager.h
++++ b/ShaderGlass/CaptureManager.h
+@@ -102,6 +102,7 @@ public:
+ 
+ private:
+     volatile bool                                     m_active {false};
++    HANDLE                                            m_frameThread {NULL};
+     winrt::com_ptr<ID3D11Device>                      m_d3dDevice {nullptr};
+     winrt::com_ptr<ID3D11DeviceContext>               m_context {nullptr};
+     winrt::com_ptr<ID3D11Debug>                       m_debug {nullptr};
 diff --git a/ShaderGlass/Embedded.h b/ShaderGlass/Embedded.h
 new file mode 100644
 index 0000000..b1e943a
