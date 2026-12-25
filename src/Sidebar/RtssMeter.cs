@@ -215,7 +215,7 @@ internal sealed class RtssMeter : IDisposable
     /// fixed place (P) with a fixed size (E), a filled area is a bar over the whole layer (B=0,0 and a backspace), and
     /// the moving bars are the embedded objects (OBJ) that follow one another in the slot's buffer.
     /// </summary>
-    /// <param name="scale">Live Meter's size: 1 at 100 % scaling in Windows.</param>
+    /// <param name="scale">Live Meter's size: 1 at 1080p (PanelScale.ForMeter).</param>
     internal static string Text(Style style, Labels labels, int screenWidth, double scale)
     {
         int Px(double v) => Math.Max(1, (int)Math.Round(v * scale, MidpointRounding.AwayFromZero));
@@ -396,19 +396,21 @@ internal sealed class RtssMeter : IDisposable
     }
 
     /// <summary>
-    /// Windows' scaling on the game's screen, as Live Meter's window has it. A game that draws fewer pixels than the
+    /// The size for the game's screen (PanelScale), as Live Meter's window has it. A game that draws fewer pixels than the
     /// screen has is enlarged with everything in it, so the meter is made smaller by as much.
     /// </summary>
     private static double Scale(IntPtr window, int pictureWidth)
     {
         var monitor = Native.MonitorOf(window);
         var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
-        if (Native.GetDpiForMonitor(monitor, 0, out var dpi, out _) != 0 || dpi == 0) dpi = 96;
-        var screen = Native.GetMonitorInfo(monitor, ref info) ? info.rcMonitor.Right - info.rcMonitor.Left : 0;
+        var density = Native.GetDpiForMonitor(monitor, 2 /* MDT_RAW_DPI */, out var x, out var y) == 0 ? Math.Sqrt((double)x * y) : 0;
+        var known = Native.GetMonitorInfo(monitor, ref info);
+        var screen = known ? info.rcMonitor.Right - info.rcMonitor.Left : 0;
+        var size = known ? PanelScale.ForMeter(screen, info.rcMonitor.Bottom - info.rcMonitor.Top, density) : 1;
         // Only full screen pictures are enlarged; in a window the picture is as large as the window.
         Native.GetClientRect(window, out var client);
         var full = screen > 0 && client.Right - client.Left >= screen - 2;
-        return Math.Clamp(dpi / 96.0 * (full ? (double)pictureWidth / screen : 1), 0.5, 4);
+        return Math.Clamp(size * (full ? (double)pictureWidth / screen : 1), 0.5, 4);
     }
 
     private static void Clear()

@@ -18,10 +18,19 @@ internal static class PanelScale
     public static double For(int screenWidth, int screenHeight, double windows, double density)
     {
         // Some televisions and projectors report nonsense.
-        var readable = density is > 60 and < 500 ? Math.Min(density / ReadableDensity, 2) : 0;
+        var readable = Readable(density);
         var size = Math.Max(Math.Max(windows, screenHeight / DesignHeight), readable);
         // At most half the screen's width, and always room for a few rows.
         var most = Math.Min(screenWidth * 0.5 / DesignWidth, screenHeight / 480.0);
         return Math.Max(Math.Min(size, most), 0.5);
     }
+
+    private static double Readable(double density) => density is > 60 and < 500 ? Math.Min(density / ReadableDensity, 2) : 0;
+
+    /// <summary>
+    /// How large Live Meter is drawn: 1 at 1080p and the same share of every larger screen, more on a small, dense one.
+    /// Windows' scaling does not count (everyone sets it as they like). The same rule as in Live Meter itself (screenScale).
+    /// </summary>
+    public static double ForMeter(int screenWidth, int screenHeight, double density) =>
+        Math.Clamp(Math.Max(Math.Min(screenWidth, screenHeight) / DesignHeight, Readable(density)), 1, 4);
 }
