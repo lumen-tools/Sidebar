@@ -128,19 +128,17 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 A plugin that makes the controller a mouse (off by default): **right stick** mouse, **left stick** wheel,
 **right trigger** left click, **left trigger** right click. It can be switched on at any time, also in a game and in Xbox
-mode, and stays on until it is switched off or the Game Bar's cursor runs. On the desktop, games and Steam get nothing from the controller meanwhile;
+mode, and stays on until it is switched off. On the desktop, games and Steam get nothing from the controller meanwhile;
 in Xbox mode the program in front gets it too. Windows' prompt for administrator rights (the dark screen) takes no input
 from any program.
 
-It is Sidebar's own, not the Game Bar's gamepad cursor, and the two never run together: once the Game Bar's cursor moves,
-Desktop Mode goes off, and it stays greyed out until the other one is off. Sidebar recognises it by another program moving the pointer, or the pointer following
-the left stick: after turning it off, push the left stick once.
+Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
 
 ### If the controller or the cursor does not respond (handhelds)
 
 - **The built-in controller does nothing after a restart (Lenovo Legion Go):** open Lenovo's quick menu once and close it
   again. This is a known problem of Lenovo's software and happens without Sidebar too.
-- **The Game Bar's gamepad cursor cannot be switched on (desktop):** that is so while the controller is hidden. Use Sidebar's Desktop Mode (above).
+- **The Game Bar's gamepad cursor cannot be switched on:** use Sidebar's Desktop Mode (above).
 - **The controller moves the mouse pointer instead of Steam:** Desktop Mode is on. Switch it off in Sidebar.
 
 ## Install

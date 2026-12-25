@@ -129,8 +129,7 @@ function locked(p) {
   if (p === "tdp") return !state.tdp ? "Asking the device \u2026" : !state.tdp.ok ? state.tdp.reason : "";
   if (p === "lossless") return missing("lossless") && !s.lsEnabled ? NEEDS.lossless : "";
   if (p === "shader") return missing("shader") && !s.shader ? "WinGlass is missing \u00b7 run Sidebar's setup again" : "";
-  if (p === "desktop") return (state.cursor || {}).windows ? "Turn off the Game Bar's gamepad cursor, then push the left stick" : "";
-  return ""; // Sound: choosing the output works without any other program
+  return ""; // Sound (choosing the output works without any other program) and Desktop Mode
 }
 
 function plugin(p, label, sub) {
@@ -486,11 +485,11 @@ function tdpRows() {
   ];
 }
 
-// Desktop Mode: the controller as a mouse (made by Sidebar, not the Game Bar's cursor).
+// Desktop Mode: the controller as a mouse.
 function desktopRows() {
   const c = state.cursor || {};
   return [
-    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, disabled: !!locked("desktop"), sub: locked("desktop") || (c.on ? "" : "Off"),
+    { kind: "switch", id: "desktopMode", label: "Desktop Mode", value: !!c.on, sub: c.on ? "" : "Off",
       set: (v) => { state.cursor = { ...c, on: v }; send({ type: "cursor", value: v }); render(); } },
     { kind: "info", label: "Right stick", sub: "Mouse" },
     { kind: "info", label: "Left stick", sub: "Mouse wheel" },

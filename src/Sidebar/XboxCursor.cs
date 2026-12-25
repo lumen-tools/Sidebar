@@ -5,10 +5,8 @@ using Microsoft.Win32;
 namespace Sidebar;
 
 /// <summary>
-/// The Game Bar's gamepad cursor needs a virtual device of Windows ("XBOX Synthetic Gamepad Bus") that does not start while
-/// HidHide is installed (HidHide's issue 223). Sidebar 2.3.4 to 2.3.6 made it start with two values at this one device.
-/// The cursor still failed whenever the controller was hidden, and Sidebar has its own now (GamepadCursor): the values are
-/// taken out again, so the Game Bar's cannot be switched on beside it. That is how Windows with HidHide is without Sidebar.
+/// Sidebar 2.3.4 to 2.3.6 set two values at one virtual device of Windows ("XBOX Synthetic Gamepad Bus"). Nothing sets them
+/// any more; the uninstall takes out what those versions left behind.
 /// </summary>
 internal static class XboxCursor
 {
@@ -32,7 +30,7 @@ internal static class XboxCursor
                 }
             File.Delete(Marker);
             foreach (var name in names) Restart(@"SWD\SyntheticGamepadEnum\" + name);
-            Log.Info("[xbox cursor] the Game Bar's gamepad cursor is as HidHide leaves it (off); Sidebar has its own");
+            Log.Info("[xbox cursor] values of an earlier Sidebar taken out");
         }
         catch (Exception ex) { Log.Error("[xbox cursor] values could not be taken out", ex); }
     }

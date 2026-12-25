@@ -95,10 +95,8 @@ public sealed class App : Application
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
         _bridge = new ControllerBridge();
-        ThreadPool.QueueUserWorkItem(_ => XboxCursor.Restore());
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
-        _cursor.Changed += () => Dispatcher.BeginInvoke(() => { UpdateCursor(); PushState(); });
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -214,7 +212,7 @@ public sealed class App : Application
 
     private void SetCursor(bool on)
     {
-        if (_cursor is null || _cursor.On == on || (on && _cursor.WindowsCursor)) return;
+        if (_cursor is null || _cursor.On == on) return;
         _cursor.On = on;
         UpdateCursor();
     }
@@ -853,7 +851,7 @@ public sealed class App : Application
                                     eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
-            cursor = new { on = _cursor?.On == true, windows = _cursor?.WindowsCursor == true },
+            cursor = new { on = _cursor?.On == true },
             autostart = _autostartOn,
             hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
             version = VersionText,
