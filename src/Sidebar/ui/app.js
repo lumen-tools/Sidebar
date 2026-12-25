@@ -584,12 +584,12 @@ function importedRows() {
   if (shaderImport.error) rows.push({ kind: "note", text: shaderImport.error });
   for (const id of shaderImports)
     rows.push({ kind: "action", id: "p-" + id, label: (id === s.shaderPreset ? "\u2713 " : "") + presetName(id), sub: id.slice(id.indexOf("/") + 1),
+      // Imported again, as WinGlass's "Recent imports": one whose file is gone is reported and leaves the list.
       run: () => {
-        state.settings.shaderPreset = id;
-        send({ type: "set", key: "shaderPreset", value: id });
+        shaderImport = { busy: true, error: "" };
+        send({ type: "shaderImport", id });
         openPage("shader");
-      },
-      remove: () => send({ type: "shaderImportRemove", id }) });
+      } });
   if (!shaderImports.length) rows.push({ kind: "note", text: "Nothing imported yet." });
   return rows;
 }
@@ -1242,15 +1242,6 @@ function render() {
       b.addEventListener("click", () => activate(row));
       if (row.sub) { const wrap = el("div"); wrap.append(b, el("div", "row-sub", row.sub)); r.replaceChildren(wrap); }
       else r.replaceChildren(b);
-      if (row.remove) {
-        // A red X on the right that removes the entry. Controller: right goes to it, A removes.
-        const x = el("button", "remove-x own", "\u2715");
-        x.type = "button";
-        x.tabIndex = -1;
-        x.setAttribute("aria-label", "Remove " + row.label);
-        x.addEventListener("click", (e) => { e.stopPropagation(); row.remove(); });
-        r.append(x);
-      }
     }
 
     if (row.kind !== "info") {
@@ -1298,14 +1289,8 @@ function reopen() {
 let current = [];
 let setupShownOnce = false;
 
-let onRemove = null; // the id of the row whose red X is selected (controller)
-
 function paintFocus() {
-  if (onRemove !== null && current[focusIndex]?.id !== onRemove) onRemove = null;
-  current.forEach((row, i) => {
-    row.element.classList.toggle("focus", i === focusIndex);
-    row.element.classList.toggle("on-remove", onRemove !== null && i === focusIndex);
-  });
+  current.forEach((row, i) => row.element.classList.toggle("focus", i === focusIndex));
   document.getElementById("backArrow")?.classList.toggle("focus", focusIndex === BACK_ARROW);
   if (focusIndex === BACK_ARROW) { document.getElementById("page-" + page).scrollTo({ top: 0 }); return; }
   const f = current[focusIndex];
@@ -1450,7 +1435,6 @@ function step(row, dir) {
     return;
   }
   if (row && row.kind === "cycle") { cycle(row, dir); return; }
-  if (row && row.remove) { onRemove = dir > 0 ? row.id : null; paintFocus(); return; }
   if (!row || row.kind !== "seg" || row.disabled) return;
   const i = row.options.findIndex(([v]) => v === row.value);
   const next = row.options[Math.min(row.options.length - 1, Math.max(0, i + dir))];
@@ -1474,7 +1458,7 @@ function nav(key) {
     case "down": focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
-    case "a": if (focusIndex === BACK_ARROW) nav("b"); else if (row && row.remove && onRemove === row.id) row.remove(); else activate(row); break;
+    case "a": if (focusIndex === BACK_ARROW) nav("b"); else activate(row); break;
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
       else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");

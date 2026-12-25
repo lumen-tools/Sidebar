@@ -56,6 +56,7 @@ public sealed class App : Application
     private string? _lastOutputProblem = "?";
     private string? _lastChainProblem = "?";
     private bool _deviceChecking;
+    private readonly System.Windows.Threading.DispatcherTimer _importTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly System.Windows.Threading.DispatcherTimer _meterTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private bool _autostartOn;
 
@@ -157,6 +158,7 @@ public sealed class App : Application
             if (open) ControllerBridge.LogRumble();
             _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
+            if (open) { CheckImports(); _importTimer.Start(); } else _importTimer.Stop();
             // Channel meter: only measured for the panel while it is open (20 times a second).
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
             if (!open) { _meterTimer.Stop(); _loopback.Stop(); }
@@ -166,6 +168,8 @@ public sealed class App : Application
             if (_meterTimer.IsEnabled) return;
             _lastOutputProblem = "?"; _lastChainProblem = "?"; _meterTicks = 0; _meterTimer.Start();
         };
+        _importTimer.Tick += (_, _) => CheckImports();
+        CheckImports();
         _meterTimer.Tick += (_, _) =>
         {
             // Surround on: the cable's channels as they arrive. Off: what Windows plays to its output (as Live Meter).
@@ -533,18 +537,17 @@ public sealed class App : Application
             case "shaderImport":
             {
                 // As WinGlass's "Import custom...": the file stays where it is, WinGlass compiles it.
+                // Chosen from the list ("Recent imports"), it is imported again, as there.
+                if (msg.TryGetProperty("id", out var sir) && sir.GetString() is { } recent && ShaderImports.IsId(recent))
+                {
+                    ShaderImport(exe, [ShaderImports.PathOf(recent)]);
+                    break;
+                }
                 var picked = _panel?.PickFiles("Import a shader", "Slang presets or shaders (*.slangp;*.slang)|*.slangp;*.slang");
                 if (picked is not { Length: > 0 }) break;
                 ShaderImport(exe, picked);
                 break;
             }
-            case "shaderImportRemove" when msg.TryGetProperty("id", out var sir) && sir.GetString() is { } gone && ShaderImports.Is(gone):
-                ShaderImports.Remove(ShaderImports.PathOf(gone));
-                if (_profiles.Effective(exe).ShaderPreset == gone
-                    && _profiles.TrySet(exe, "shaderPreset", JsonSerializer.SerializeToElement(new PanelSettings().ShaderPreset))) ApplyCurrent();
-                PushShaders();
-                PushState();
-                break;
             case "components":
                 PushComponents();
                 break;
@@ -907,6 +910,20 @@ public sealed class App : Application
             }
             catch (Exception ex) { Log.Error("component check failed", ex); }
             finally { Volatile.Write(ref _componentsRunning, 0); }
+        });
+    }
+
+    private int _checkingImports;
+
+    /// <summary>An imported shader whose file was deleted leaves the list by itself: checked at the start and while the panel is open.</summary>
+    private void CheckImports()
+    {
+        if (Interlocked.Exchange(ref _checkingImports, 1) == 1) return;
+        Task.Run(() =>
+        {
+            try { if (ShaderImports.DropMissing()) Dispatcher.BeginInvoke(PushShaders); }
+            catch (Exception ex) { Log.Error("[shader] the imported shaders could not be checked", ex); }
+            finally { Volatile.Write(ref _checkingImports, 0); }
         });
     }
 

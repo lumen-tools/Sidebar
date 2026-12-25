@@ -13,6 +13,7 @@ namespace Sidebar;
 internal static class ShaderImports
 {
     public const string Category = "Imported";
+    private const int MaxRecent = 20;                   // as WinGlass's MAX_RECENT_IMPORTS
     private const string Prefix = Category + "/";
 
     public static bool Is(string? id) => id?.StartsWith(Prefix, StringComparison.Ordinal) == true;
@@ -29,7 +30,7 @@ internal static class ShaderImports
     {
         public string Path { get; set; } = "";
         public long Compiled { get; set; }              // when WinGlass read it; a new import starts the shader anew
-        public bool Listed { get; set; } = true;        // taken off the list: still known while a setting uses it
+        public bool Listed { get; set; } = true;        // no longer among the recent ones: still known while a setting uses it
         public List<ShaderParam> Params { get; set; } = [];
     }
 
@@ -73,6 +74,22 @@ internal static class ShaderImports
     /// <summary>The imported shaders, the newest first.</summary>
     public static List<string> Ids() { lock (Gate) return Entries().Where(e => e.Listed).Select(e => Prefix + e.Path).ToList(); }
 
+    /// <summary>Shaders whose file is no longer where it was go off the list. True if there was one.</summary>
+    public static bool DropMissing()
+    {
+        string[] paths;
+        lock (Gate) paths = Entries().Select(e => e.Path).ToArray();
+        var missing = paths.Where(p => !File.Exists(p)).ToHashSet(StringComparer.OrdinalIgnoreCase); // may take a moment on a network drive
+        if (missing.Count == 0) return false;
+        lock (Gate)
+        {
+            if (Entries().RemoveAll(e => missing.Contains(e.Path)) == 0) return false;
+            Save();
+        }
+        Log.Info($"[shader] no longer on this PC, off the list: {string.Join(", ", missing.Select(Path.GetFileName))}");
+        return true;
+    }
+
     /// <summary>Its parameters as they were when it was compiled (empty while it is not yet).</summary>
     public static List<ShaderParam> Params(string path) { lock (Gate) return Find(path)?.Params ?? []; }
 
@@ -91,7 +108,10 @@ internal static class ShaderImports
         return Import(path, list: false);
     }
 
-    /// <summary>Compiles the file and puts it at the top of the list. Returns what is wrong, or null.</summary>
+    /// <summary>
+    /// Compiles the file and puts it at the top of the list, also when it is chosen from the list, as WinGlass does; one
+    /// that does not work any more (deleted, moved) goes off the list. Returns what is wrong, or null.
+    /// </summary>
     public static string? Import(string path, bool list = true)
     {
         lock (Compiling)
@@ -101,7 +121,7 @@ internal static class ShaderImports
             try
             {
                 if (!IsId(Prefix + path)) return "Only .slangp and .slang files on a drive of this PC can be imported, with a path of less than 260 characters.";
-                error = Describe(path, items);
+                error = File.Exists(path) ? Describe(path, items) : $"The file is not there any more: {path}";
             }
             catch (Exception ex)
             {
@@ -114,27 +134,18 @@ internal static class ShaderImports
                 {
                     try { Failed[path] = (File.GetLastWriteTimeUtc(path).Ticks, error); } catch { }
                     Log.Info($"[shader] import of {Path.GetFileName(path)} failed: {error}");
+                    if (list && Entries().RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) > 0) Save();
                     return error;
                 }
                 Failed.Remove(path);
                 var listed = list || Find(path)?.Listed == true;
                 Entries().RemoveAll(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
                 Entries().Insert(0, new Entry { Path = path, Compiled = DateTime.UtcNow.Ticks, Params = items, Listed = listed });
+                foreach (var old in Entries().Where(e => e.Listed).Skip(MaxRecent).ToList()) old.Listed = false;
                 Save();
             }
             Log.Info($"[shader] imported {Path.GetFileName(path)}: {items.Count} parameters");
             return null;
-        }
-    }
-
-    /// <summary>Takes a shader off the list; the file stays.</summary>
-    public static void Remove(string path)
-    {
-        lock (Gate)
-        {
-            if (Find(path) is not { } e) return;
-            e.Listed = false;
-            Save();
         }
     }
 
