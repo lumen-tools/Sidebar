@@ -35,7 +35,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private Before? _before;
     private bool _left;    // another power mode was chosen on the device meanwhile: left alone
     private bool _refused; // the device did not take a limit: not tried again until Sidebar starts anew
-    private int _corrected;
+    private int _corrected, _looks;
     private (int Sustained, int Slow, int Fast)? _taken; // what the device reported right after it took Sidebar's limit
     private long _handled = long.MinValue / 2;           // the change of the power supply that is written to the log
     private byte _line = 255;                            // plugged in (1) or not (0), as last seen
@@ -130,7 +130,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
             if (stop) return;
             if (Status != status || Supported.Own != own) StatusChanged?.Invoke();
             // Legion Space can set its own limits again at any time (its slider, its start, after sleep), so it is looked at.
-            _wake.WaitOne(!on || _refused ? Timeout.Infinite : PowerChanged ? 1500 : 5000);
+            _wake.WaitOne(!on || _refused ? Timeout.Infinite : 1000); // each second: a limit put back by Lenovo is felt in the game
             if (on && LineChanged()) Interlocked.Exchange(ref _powerEvent, Environment.TickCount64); // Windows' message can be late
         }
     }
@@ -153,7 +153,8 @@ internal sealed class TdpEngine : IEngine, IDisposable
         Status = "";
         var forced = PowerChanged;
         var nudge = false;
-        if (mode == Custom && _before is not null && !changed && !forced && _taken is { } taken && taken.Sustained == watts && Now() == taken) return;
+        if (mode == Custom && _before is not null && !changed && !forced && _taken is { } taken && taken.Sustained == watts
+            && Get(Sustained) == watts && (++_looks % 5 != 0 || Now() == taken)) return; // the two short limits every fifth time
         if (_before is null)
         {
             if (Get(Sustained) is not { } a || Get(Slow) is not { } b || Get(Fast) is not { } c) { Refuse("its limits cannot be read"); return; }
@@ -168,7 +169,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
             nudge = _handled != since;
             _handled = since;
         }
-        else if (!changed && _corrected++ < 20) Log.Info($"[tdp] limits were {Text(Now())} W (mode {mode}): {watts} W set again");
+        else if (!changed && _corrected++ < 50) Log.Info($"[tdp] limits were {Text(Now())} W (mode {mode}): {watts} W set again");
 
         if (mode != Custom)
         {
