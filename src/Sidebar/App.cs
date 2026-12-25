@@ -40,6 +40,7 @@ public sealed class App : Application
     private HotkeyService? _hotkey;
     private ControllerService? _controller;
     private ControllerBridge? _bridge;
+    private SteamInput? _steamInput;
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
@@ -86,6 +87,7 @@ public sealed class App : Application
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
         _bridge = new ControllerBridge();
+        _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -141,6 +143,7 @@ public sealed class App : Application
             if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
+            _steamInput?.PanelChanged(open);
             if (open) ControllerBridge.LogRumble();
             _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
@@ -881,6 +884,7 @@ public sealed class App : Application
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _controller?.Dispose();
+        _steamInput?.Dispose();
         _bridge?.Dispose();
         _engines.Dispose();
         _hotkey?.Dispose();

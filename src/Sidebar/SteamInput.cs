@@ -1,0 +1,157 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
+
+namespace Sidebar;
+
+/// <summary>
+/// Steam reads the controller past Windows and follows it even when another program is in front. While the panel is out,
+/// Steam is told (steam://forceinputappid, made by Valve) to use the controller layout of an app that has none, as
+/// Special K does for its own menu: its interface and a game played with Steam Input get nothing. Closed, it goes back.
+/// </summary>
+internal sealed class SteamInput : IDisposable
+{
+    private const uint Nothing = 1157970;       // Special K's own entry in Steam, with an empty layout
+    private const uint SteamInterface = 769;    // the layout of Steam's own interface
+
+    private static string Marker => Path.Combine(AppPaths.DataDir, "steam-input-held");
+    private readonly AutoResetEvent _signal = new(false);
+    private readonly Thread _thread;
+    private volatile bool _running = true, _wanted;
+    private bool _held;
+
+    /// <summary>True if a Steam started at this time can see the real controller. Set by App from ControllerBridge.</summary>
+    public Func<DateTime, bool> SeesController = _ => false;
+
+    public SteamInput()
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.SteamInput" };
+        _thread.Start();
+    }
+
+    public void PanelChanged(bool open) { _wanted = open; _signal.Set(); }
+
+    private void Loop()
+    {
+        try { if (File.Exists(Marker)) { _held = true; GiveBack(); } } // Sidebar ended without giving it back
+        catch (Exception ex) { Log.Error("[steam] controller could not be given back", ex); }
+        while (_running)
+        {
+            _signal.WaitOne();
+            try
+            {
+                if (!_running) break;
+                if (_wanted && !_held) Hold();
+                else if (!_wanted && _held)
+                {
+                    // The focus is back at the game or Steam first, and the button that closed the panel is let go.
+                    Thread.Sleep(200);
+                    if (!_wanted) GiveBack();
+                }
+            }
+            catch (Exception ex) { Log.Error("[steam] controller layout could not be changed", ex); }
+        }
+    }
+
+    private void Hold()
+    {
+        using var steam = Steam();
+        if (steam is null || !SeesController(steam.StartTime.ToUniversalTime())) return;
+        File.WriteAllText(Marker, "");
+        _held = true;
+        if (Tell(steam, Nothing)) Log.Once("steam-held", "[steam] panel open: Steam does not follow the controller");
+    }
+
+    private void GiveBack()
+    {
+        using var steam = Steam();
+        if (steam is not null)
+        {
+            // Steam does not always choose anew on 0 ("whatever is in front"), so it is told once what is in front.
+            var app = SteamInFront() ? SteamInterface : RunningApp();
+            if (app != 0) { Tell(steam, app); _signal.WaitOne(500); if (_wanted && _running) { Tell(steam, Nothing); return; } }
+            Tell(steam, 0);
+        }
+        _held = false;
+        File.Delete(Marker);
+        if (_wanted) _signal.Set(); // opened again meanwhile
+    }
+
+    private static Process? Steam()
+    {
+        var session = Process.GetCurrentProcess().SessionId;
+        Process? found = null;
+        foreach (var p in Process.GetProcessesByName("steam"))
+            if (found is null && p.SessionId == session) found = p; else p.Dispose();
+        return found;
+    }
+
+    private static bool SteamInFront()
+    {
+        try
+        {
+            using var p = Process.GetProcessById((int)Native.PidOf(Native.GetForegroundWindow()));
+            return p.ProcessName.ToLowerInvariant() is "steam" or "steamwebhelper";
+        }
+        catch { return false; }
+    }
+
+    private static uint RunningApp()
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+        return k?.GetValue("RunningAppID") is int id ? unchecked((uint)id) : 0;
+    }
+
+    /// <summary>
+    /// Hands the running Steam a command, the way its own links do: a second steam.exe passes it on and ends. Started with
+    /// Steam's own rights, not with Sidebar's administrator rights.
+    /// </summary>
+    private static bool Tell(Process steam, uint app)
+    {
+        var exe = steam.MainModule?.FileName;
+        if (exe is null) return false;
+        if (!OpenProcessToken(steam.Handle, 0x000B /* DUPLICATE | ASSIGN_PRIMARY | QUERY */, out var token)) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            if (!DuplicateTokenEx(token, 0x02000000 /* MAXIMUM_ALLOWED */, IntPtr.Zero, 2 /* impersonation */, 1 /* primary */, out var own)) throw new System.ComponentModel.Win32Exception();
+            try
+            {
+                var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* USESHOWWINDOW */ }; // hidden
+                if (!CreateProcessWithTokenW(own, 0, exe, new StringBuilder($"\"{exe}\" -- steam://forceinputappid/{app}"), 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
+                    throw new System.ComponentModel.Win32Exception();
+                Native.CloseHandle(process.hThread);
+                Native.CloseHandle(process.hProcess);
+                return true;
+            }
+            finally { Native.CloseHandle(own); }
+        }
+        finally { Native.CloseHandle(token); }
+    }
+
+    public void Dispose()
+    {
+        _wanted = false;
+        _running = false;
+        _signal.Set();
+        if (!_thread.Join(1500)) return; // the next start gives it back (Marker)
+        try { if (_held) GiveBack(); } catch (Exception ex) { Log.Error("[steam] controller could not be given back", ex); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STARTUPINFO
+    {
+        public int cb;
+        public IntPtr lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr attributes, int level, int type, out IntPtr copy);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessWithTokenW(IntPtr token, uint logon, string application, StringBuilder commandLine, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
+}

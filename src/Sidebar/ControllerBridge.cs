@@ -112,6 +112,7 @@ internal sealed class ControllerBridge : IDisposable
             _xboxMode = RealPad.InXboxMode;
             HideRealControllers();
             _hidHide.IsActive = true;
+            Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
             RealPad.Paths = RealPaths;
             _client = new ViGEmClient();
             SystemEvents.PowerModeChanged += OnPower;
@@ -129,6 +130,13 @@ internal sealed class ControllerBridge : IDisposable
 
     private const string XboxModeText = "[controller] Xbox mode: games and Steam have the real controller, Sidebar only reads along";
     private volatile bool _xboxMode;
+    private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC
+
+    /// <summary>
+    /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode nothing is hidden.
+    /// </summary>
+    public bool VisibleToProgramFrom(DateTime startedUtc) =>
+        _xboxMode || (_hidHide is not null && startedUtc.Ticks < Interlocked.Read(ref _hiddenSince));
 
     /// <summary>
     /// In Xbox mode Windows gives a controller's input only to the program in front. A virtual controller fed by Sidebar
@@ -146,6 +154,7 @@ internal sealed class ControllerBridge : IDisposable
         foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
         _hidden.Clear();
         HideRealControllers();
+        Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
         Log.Info(xbox ? XboxModeText : $"[controller] desktop: real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
     }
 
