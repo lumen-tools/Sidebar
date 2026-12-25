@@ -808,8 +808,6 @@ public sealed class App : Application
         {
             type = "state",
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
-            // The game the overlay can be hidden in.
-            overlayApp = game?.Exe,
             overlayHidden = _profiles.OverlayHidden,
             resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,
             resetPctTaken = _resetPctTaken,
