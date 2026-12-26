@@ -25,7 +25,7 @@ jobs:
           Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.GameInput -OutFile gi.zip; Expand-Archive gi.zip gi; $m=Get-ChildItem gi -Recurse -Filter *.msi | Select-Object -First 1; "T     PF GameInput $($m.Name)"; if($m){$q=Start-Process msiexec -ArgumentList "/i `"$($m.FullName)`" /qn" -Wait -PassThru; "T     PF GameInput setup $($q.ExitCode)"}; Start-Service GameInputRedistService -ErrorAction SilentlyContinue; Get-Service *GameInput* | ForEach-Object { "T     PF service $($_.Name) $($_.Status)" }; [Environment]::OSVersion.Version | ForEach-Object { "T     PF Windows $_" }
           Copy-Item out\PanelTest.exe out\LosslessScaling.exe; Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\GameB.exe
           $k='HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'; New-Item $k -Force | Out-Null; Set-ItemProperty $k "$PWD\out\GameB.exe" '~ DISABLEDXMAXIMIZEDWINDOWEDMODE'
-          foreach ($c in 'GameA F') { $g,$env:PADR=$c.Split(' '); "T ===== $c"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
+          foreach ($c in 'GameA F','GameA 2','GameB 2') { $g,$env:PADR=$c.Split(' '); "T ===== $c"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
             $p = Start-Process out\PanelTest.exe -ArgumentList 'excl',"$PWD\out\$g.exe" -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
             if (!$p.WaitForExit(170000)) { "T TIMEOUT" }
             Get-Process PanelTest,GameA,GameB,LosslessScaling -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2

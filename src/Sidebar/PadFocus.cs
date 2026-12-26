@@ -68,8 +68,9 @@ internal sealed class PadFocus : IDisposable
     private void Release()
     {
         if (_child == IntPtr.Zero) return;
-        if (Native.IsWindow(_game) && GetFocus() == _child) SetFocus(_game);
+        var had = GetFocus() == _child;
         if (Native.IsWindow(_child)) DestroyWindow(_child);
+        if (had && Native.IsWindow(_game) && !IsHungAppWindow(_game)) SetFocus(_game); // after it: a window that goes takes the focus along
         if (_attached != 0) Native.AttachThreadInput(Native.GetCurrentThreadId(), _attached, false);
         (_game, _child, _attached) = (IntPtr.Zero, IntPtr.Zero, 0);
         Log.Info("[controller] the game has the controller again");

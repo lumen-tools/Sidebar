@@ -50,6 +50,7 @@ public sealed class App : Application
     private ControllerBridge? _bridge;
     private SteamInput? _steamInput;
     private GamepadCursor? _cursor;
+    private PadFocus? _padFocus;
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
@@ -101,6 +102,7 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
+        _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -256,6 +258,7 @@ public sealed class App : Application
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
+        if (_padFocus is not null) _padFocus.Wanted = mouse || _panel?.IsOpen == true;
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
     }
 
@@ -1106,6 +1109,7 @@ public sealed class App : Application
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _cursor?.Dispose();
+        _padFocus?.Dispose();
         _controller?.Dispose();
         _steamInput?.Dispose();
         _bridge?.Dispose();
