@@ -35,6 +35,73 @@ internal sealed class PadFocus : IDisposable
     public void PanelChanged() { Interlocked.Exchange(ref _renewAt, Environment.TickCount64 + 150); _wake = true; }
     private volatile bool _wake;
 
+    /// <summary>
+    /// Desktop Mode was switched on over a game: the game is left for a moment and comes back, exactly as when the user goes to
+    /// another window and returns. Only that makes Windows, Steam and the game itself settle anew who has the controller and
+    /// the mouse; a mere change of the keyboard focus often does not. A borderless game stays in view all the while; one in
+    /// exclusive full screen minimizes itself and is brought back.
+    /// </summary>
+    public void LeaveAndComeBack() { Interlocked.Exchange(ref _leaveAt, Environment.TickCount64 + 150); }
+    private long _leaveAt = long.MaxValue;
+    private static volatile bool _onTheWay;
+    /// <summary>The game is being left and brought back: nobody else pulls at it.</summary>
+    public static bool OnTheWay => _onTheWay;
+
+    private void LeaveAndComeBackNow(IntPtr game)
+    {
+        var pid = Native.PidOf(game);
+        var since = Environment.TickCount64;
+        var exclusive = FullScreen.SeemsExclusive();
+        var wentDown = false;
+        _onTheWay = true;
+        Release(quiet: true); // no longer tied to the game's input
+        // Nothing to be seen and nothing to be hit, but a window that can be in front.
+        var other = CreateWindowExW(0x080000A0 /* LAYERED, TOOLWINDOW, TRANSPARENT */, "STATIC", "", 0x90000000 /* POPUP, VISIBLE */, -32000, -32000, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            void Wait(int ms)
+            {
+                for (var until = Environment.TickCount64 + ms; Environment.TickCount64 < until;)
+                {
+                    MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 5, 0x04FF);
+                    while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1)) DispatchMessageW(ref msg);
+                }
+            }
+            SetForegroundWindow(other);
+            for (var i = 0; i < 40 && Native.GetForegroundWindow() != other; i++) { if (i % 10 == 9) SetForegroundWindow(other); Wait(5); }
+            var left = Native.GetForegroundWindow() == other;
+            Wait(250);
+            for (long i = 0, asked = 0; i < 400 && _running && Native.IsWindow(game); i++)
+            {
+                var now = Environment.TickCount64;
+                var down = Native.IsIconic(game);
+                wentDown |= down;
+                var front = Native.GetForegroundWindow();
+                if (!down && front != IntPtr.Zero && Native.PidOf(front) == pid) break;
+                if (now - asked >= (down ? 400 : 60))
+                {
+                    asked = now;
+                    if (down) Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
+                    Native.SetForegroundWindow(game);
+                }
+                Wait(5);
+            }
+            // At once, before the game has settled with the controller.
+            var at = Native.GetForegroundWindow();
+            if (Wanted && at != IntPtr.Zero && Native.PidOf(at) == pid && !Native.IsIconic(at) && !IsHungAppWindow(at)) Take(at, quiet: true);
+            Log.Info($"[controller] Desktop Mode: the game was left for a moment and is {(_child != IntPtr.Zero ? "back" : "not back")} after {Environment.TickCount64 - since} ms (left {left}, exclusive {exclusive}, minimized itself {wentDown})");
+        }
+        finally
+        {
+            if (other != IntPtr.Zero) DestroyWindow(other);
+            RawPad.AskAgain();
+            Interlocked.Exchange(ref _renewAt, long.MaxValue); // done with this
+            _renewedAt = Environment.TickCount64;
+            _missingSince = 0;
+            _onTheWay = false;
+        }
+    }
+
     private readonly Thread _thread;
     private volatile bool _running = true;
     private IntPtr _game, _child;
@@ -75,7 +142,15 @@ internal sealed class PadFocus : IDisposable
         if (_child == IntPtr.Zero) return;
         // A click can give the focus back to the game's own window.
         if (GetFocus() != _child) SetFocus(_child);
-        if (Wanted) SeeThatItArrives();
+        if (!Wanted) return;
+        if (Environment.TickCount64 >= Interlocked.Read(ref _leaveAt))
+        {
+            if (Pressed().Buttons) return; // A is still down
+            Interlocked.Exchange(ref _leaveAt, long.MaxValue);
+            LeaveAndComeBackNow(_game);
+            return;
+        }
+        SeeThatItArrives();
     }
 
     private long _pressedAt, _heldSince; // the last time a button was held, and since when
@@ -162,6 +237,7 @@ internal sealed class PadFocus : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; public uint priv; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
