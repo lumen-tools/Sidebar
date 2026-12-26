@@ -189,6 +189,8 @@ public sealed class App : Application
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
             if (!open) { _meterTimer.Stop(); _loopback.Stop(); }
         };
+        _panel.Scaling = () => _engines.FrameGenActive;
+        _panel.CloseScaling = () => _engines.CloseScalingForPanel();
         _panel.SlideInFinished += () =>
         {
             if (_meterTimer.IsEnabled) return;

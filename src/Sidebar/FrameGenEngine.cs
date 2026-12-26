@@ -23,6 +23,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     private const int AutoScaleDelay = 5;
 
     public void PanelChanged(bool open) => _ls.PanelChanged(open);
+    public Task CloseForPanel() => _ls.CloseForPanel();
     public bool ManualScaling => _ls.Manual;
     public bool Scales => _ls.Scales;
     public DateTime? ScalingSince => _ls.ScalingSince;

@@ -380,8 +380,11 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 - **Fullscreen games:** the panel opens over them without taking the focus, so they do not minimise. Mouse and keyboard go to
   the panel alone; a click beside it closes it. That includes most games that call it exclusive: Windows runs them borderless
   (its fullscreen optimizations). A game that really owns the screen would hide the panel: Sidebar asks it to minimise, opens
-  when it has (after 4 seconds in any case) and brings it back once when the panel closes with the shortcut, B or its button.
-  A click elsewhere leaves it minimised.
+  when it has (after 4 seconds in any case) and brings it back when the panel closes. If you have gone to another program
+  meanwhile, it stays minimised.
+- **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
+- **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. Sidebar tries once; if that
+  fails, it tries again when the game has left exclusive fullscreen (or its settings change).
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).
 - HidHide's setup puts a shortcut to its configuration app on the desktop; delete it if you do not need it.
 - Lossless Scaling is off while the panel is out and needs a few seconds to scale again after it closes.
