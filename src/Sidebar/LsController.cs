@@ -74,6 +74,7 @@ internal sealed class LsController : IDisposable
         var pid = Native.PidOf(gameWindow);
         lock (_gate)
         {
+            if (_profile is null && profile is not null) _doneFor = 0; // switched on (again): a new try
             _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile; _manual = manual;
             if (pid != 0 || gameWindow == IntPtr.Zero) _gamePid = pid;
         }
