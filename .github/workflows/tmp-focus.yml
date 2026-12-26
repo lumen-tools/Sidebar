@@ -1,0 +1,8 @@
+name: tmp focus test
+on: { push: { branches: [tmp-focus-test] } }
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet run --project focustest -c Release
