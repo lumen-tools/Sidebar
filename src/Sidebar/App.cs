@@ -103,6 +103,7 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
+        _cursor.Starts += () => _padFocus?.MouseStarts();
         _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
@@ -191,9 +192,6 @@ public sealed class App : Application
             if (_cursor is not null) _cursor.PanelOpen = open;
             Linger(open);
             UpdateCursor();
-            // Always when it is switched on. Later only where nobody sees it: an exclusive game would go down with every closing.
-            if (!open && _cursor?.On == true && (_cursorFresh || !FullScreen.SeemsExclusive())) _padFocus?.LeaveAndComeBack();
-            if (!open) _cursorFresh = false;
             if (open) ControllerBridge.LogRumble();
             _engines.PanelChanged(open);
             if (open) _scaling?.Interrupted();
@@ -257,12 +255,10 @@ public sealed class App : Application
 
     // ---------- the controller as a mouse ----------
 
-    private bool _cursorFresh; // switched on just now, in the panel that is about to close
     private void SetCursor(bool on)
     {
         if (_cursor is null || _cursor.On == on) return;
         _cursor.On = on;
-        _cursorFresh = on;
         UpdateCursor();
     }
 
@@ -296,7 +292,7 @@ public sealed class App : Application
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
-        if (_padFocus is not null) _padFocus.Wanted = mouse || _panel?.IsOpen == true;
+        if (_padFocus is not null) (_padFocus.Wanted, _padFocus.Mouse) = (mouse || _panel?.IsOpen == true, mouse && _panel?.IsOpen != true);
         // Desktop Mode, too: the page often still gets the controller when Sidebar itself does not.
         var read = ReadsPage;
         _panel?.KeepPageAwake(read && !_panel.IsOpen);

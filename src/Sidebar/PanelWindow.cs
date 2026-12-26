@@ -242,7 +242,7 @@ public sealed class PanelWindow : Window
     {
         for (var i = 0; i < 12 && !_open; i++)
         {
-            if (Leaving() || PadFocus.OnTheWay || !Native.IsWindow(game)) return;
+            if (Leaving() || !Native.IsWindow(game)) return;
             if (Native.IsIconic(game)) { RestoreMinimized(game, unlessElsewhere: true); return; }
             if (Native.GetForegroundWindow() == IntPtr.Zero) { Log.Once("panel-nobody", "[panel] no window was in front: the game gets the focus"); Native.SetForegroundWindow(game); }
             await Task.Delay(50);
