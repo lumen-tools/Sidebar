@@ -200,10 +200,10 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 ## Shader settings
 
-The Shader page has WinGlass's settings under WinGlass's names, per game like everything else:
+The Shader page is divided into submenus like WinGlass's menu, with the same names; the settings are per game like everything else:
 
-- **Input:** Desktop (any screen), the game, another window or a capture device; Crop, Lock Current Area, Capture Cursor.
-- **Processing:** Pixel Size, Adjust for DPI Scale, Bilinear Filter, FPS, Use Flip Mode, Allow Tearing, Max Capture Rate, Use HDR, Keep PC Awake, Global Hotkeys.
+- **Input:** Desktop (any screen), the game, another window or a capture device; Pixel Size, Adjust for DPI Scale, Crop, Lock Current Area, Capture Cursor.
+- **Processing:** Bilinear Filter, FPS, Use Flip Mode, Allow Tearing, Max Capture Rate, Use HDR, Keep PC Awake, Global Hotkeys.
 - **Output:** Mode (Glass, Clone), Flip, Scale with Retain, Aspect Ratio Correction, Orientation, Take Snapshot (into `Pictures\Sidebar`).
 - **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import, all parameters.
 
@@ -211,7 +211,7 @@ Not there, because they belong to WinGlass's own window or have no use over a ga
 
 ## Shader profiles
 
-**Shader › Load or save profile** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
+**Shader › Profiles** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
 
 **Backup:** profiles saved by name are in `Documents\Sidebar\Profiles`. Copy the folder somewhere safe; WinGlass profiles put into it appear on the page. The save states of earlier versions become profiles by themselves; the old files stay in `Documents\Sidebar\Save States`. A profile with an imported shader needs that shader file in the same place.
 
