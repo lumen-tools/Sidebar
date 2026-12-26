@@ -381,6 +381,15 @@ public sealed class ProfileStore
         // Shortcut for "Reset 1% low", the same for every game: modifiers (MOD_...) and virtual key; key 0: none.
         public uint ResetPctModifiers { get; set; }
         public uint ResetPctKey { get; set; }
+        public string Look { get; set; } = "vapor"; // the panel's colours, the same for every game
+    }
+
+    /// <summary>The panel's colours: vapor (blue), crate (green), tower (violet).</summary>
+    public static readonly string[] Looks = ["vapor", "crate", "tower"];
+    public string Look
+    {
+        get => Looks.Contains(_model.Look) ? _model.Look : Looks[0];
+        set { if (!Looks.Contains(value)) return; _model.Look = value; Save(); }
     }
 
     public (uint Modifiers, uint Key) ResetPctShortcut

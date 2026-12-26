@@ -406,6 +406,10 @@ public sealed class App : Application
                 ClosePanel();
                 _engines.ResetOnePercentLow(fromPanel: true);
                 break;
+            case "look" when msg.TryGetProperty("value", out var look) && look.ValueKind == System.Text.Json.JsonValueKind.String:
+                _profiles.Look = look.GetString()!;
+                PushState();
+                break;
             // The panel asks for a new shortcut: the present one rests meanwhile, so it can be pressed again.
             case "resetPctCapture":
                 _hotkey?.SetReset(0, 0);
@@ -830,9 +834,11 @@ public sealed class App : Application
     private void PushState()
     {
         var game = _games?.Current;
+        _panel?.SetLook(_profiles.Look);
         _panel?.Send(new
         {
             type = "state",
+            look = _profiles.Look,
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
             overlayHidden = _profiles.OverlayHidden,
             resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,

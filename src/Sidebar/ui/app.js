@@ -37,6 +37,7 @@ let state = {
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLiveMeterSize: "2", overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "0", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
+  look: "vapor",
   status: {},
   autostart: false,
   version: "",
@@ -519,6 +520,9 @@ function settingsRows() {
     { heading: "General" },
     { kind: "switch", id: "autostart", label: "Start with Windows", sub: "Runs in the background, no tray icon",
       value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
+    { kind: "seg", id: "look", label: "Look", value: state.look, options: [["vapor", "Vapor"], ["crate", "Crate"], ["tower", "Tower"]],
+      sub: { crate: "Green", tower: "Violet" }[state.look] || "Blue",
+      set: (v) => { state.look = v; send({ type: "look", value: v }); render(); } },
     { heading: "Open the panel" },
     { kind: "info", label: "Keyboard", sub: state.hotkey },
     { kind: "info", label: "Controller", sub: "View + Y" },
@@ -1315,6 +1319,7 @@ window.addEventListener("pointercancel", endSliderDrag, true);
 window.addEventListener("blur", endSliderDrag);
 
 function render() {
+  document.documentElement.dataset.look = state.look;
   if (sliderDrag) { renderPending = true; return; }
   paintHints();
   document.getElementById("gameName").textContent = state.game ? state.game.name : "Desktop";
@@ -1366,6 +1371,7 @@ function render() {
       const input = el("input");
       input.type = "range";
       input.min = row.min; input.max = row.max; input.step = row.step; input.value = row.value;
+      fillSlider(input);
       input.disabled = !!row.disabled;
       input.tabIndex = -1;
       input.addEventListener("pointerdown", () => { if (!input.disabled) sliderDrag = true; });
@@ -1616,11 +1622,13 @@ function cycle(row, dir) {
 
 // Sliders change at once on screen and tell the app when the value rests (no engine restart per step).
 const slideTimers = {};
+// The part of the track up to the handle has the look's colour.
+function fillSlider(input) { input.style.setProperty("--p", ((input.value - input.min) / (input.max - input.min || 1)) * 100 + "%"); }
 function slide(row, n, input, label) {
   if (row.disabled) return;
   n = Math.min(row.max, Math.max(row.min, n));
   row.value = n;
-  if (input) input.value = n;
+  if (input) { input.value = n; fillSlider(input); }
   if (label) { if (label.tagName === "INPUT") label.value = !row.zeroIsValue && n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
   if (row.live) row.live(n); // heard while it moves, saved once it rests
   clearTimeout(slideTimers[row.id]);

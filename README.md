@@ -257,7 +257,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 | Back / close | B | Esc |
 | Previous / next plugin | LB / RB | Page Up / Page Down |
 
-The panel opens on an overview of its seven plugins, as in Decky: Overlay, FPS limit, TDP, Lossless Scaling, Shader, Sound and Desktop Mode. A plugin that cannot do anything on this PC is greyed out and says why. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all except Desktop Mode.
+The panel has three looks, chosen under *Settings*: **Vapor** (blue), **Crate** (green) and **Tower** (violet). They change colours only. The panel opens on an overview of its seven plugins, as in Decky: Overlay, FPS limit, TDP, Lossless Scaling, Shader, Sound and Desktop Mode. A plugin that cannot do anything on this PC is greyed out and says why. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all except Desktop Mode.
 
 The panel can also be opened from the Start menu: **Open Sidebar** (it can be pinned to Start or the taskbar).
 

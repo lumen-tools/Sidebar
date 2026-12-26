@@ -56,13 +56,13 @@ public sealed class PanelWindow : Window
         ShowInTaskbar = false;
         Topmost = true;
         ShowActivated = true;
-        Background = new SolidColorBrush(Color.FromRgb(0x0e, 0x14, 0x1b));
+        Background = new SolidColorBrush(Color.FromRgb(0x10, 0x17, 0x1f));
         Width = PanelWidthDip;
         Height = 800;
         Left = -32000; // created off screen; only ever shown through Open()
         Top = -32000;
         Content = _web;
-        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x0e, 0x14, 0x1b);
+        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x10, 0x17, 0x1f);
 
         SourceInitialized += (_, _) =>
         {
@@ -142,6 +142,17 @@ public sealed class PanelWindow : Window
             if (_open) { TakeFocus(); _web.Focus(); }
         }
     }
+
+    /// <summary>The colour behind the page, seen for a moment before it is painted: the lower end of the look's background (style.css).</summary>
+    public void SetLook(string look)
+    {
+        if (look == _look) return;
+        _look = look;
+        var (r, g, b) = look switch { "crate" => ((byte)0x0c, (byte)0x0f, (byte)0x0c), "tower" => ((byte)0x12, (byte)0x0f, (byte)0x26), _ => ((byte)0x10, (byte)0x17, (byte)0x1f) };
+        Background = new SolidColorBrush(Color.FromRgb(r, g, b));
+        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(r, g, b);
+    }
+    private string _look = "vapor";
 
     /// <summary>
     /// While the shader shades the whole screen, the panel is left out of screen capture, so it never goes through the

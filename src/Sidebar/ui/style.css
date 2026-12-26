@@ -1,17 +1,70 @@
+/* The looks: only colours. Shapes, sizes and distances are the same in all of them. */
 :root {
-  --bg: #0e141b;
-  --line: #1c2631;
   --text: #e6edf3;
-  --muted: #9fb0c2;
-  --quiet: #8193a6;
-  --seg: #1c2733;
-  --seg-text: #b6c4d2;
+  --page: linear-gradient(180deg,#22344a 0,#17212e 34%,#10171f 100%);
+  --art: linear-gradient(140deg,#66b8f0,#1f5688);
+  --sheet: #1a2634;
+  --card: rgba(140,190,235,.075);
+  --line: rgba(160,200,240,.08);
+  --hover: rgba(140,190,235,.13);
+  --focus: rgba(26,159,255,.18);
+  --ring: #2ba6ff;
+  --glow: rgba(26,159,255,.22);
   --accent: #1a9fff;
-  --off: #3a4756;
+  --on: linear-gradient(180deg,#2fa9ff,#0f83e2);
+  --seg: rgba(160,200,240,.14);
+  --track: rgba(6,12,19,.42);
+  --off: #435468;
+  --head: #86b4db;
+  --muted: #a9bdd0;
+  --quiet: #8fa5ba;
+  --seg-text: #c3d2e0;
+}
+:root[data-look="crate"] {
+  --page: linear-gradient(180deg,#16301a 0,#121912 32%,#0c0f0c 100%);
+  --art: linear-gradient(140deg,#6fd36a,#0c6312);
+  --sheet: #172017;
+  --card: rgba(200,235,200,.065);
+  --line: rgba(200,235,200,.07);
+  --hover: rgba(200,235,200,.12);
+  --focus: rgba(60,190,65,.17);
+  --ring: #5fd05b;
+  --glow: rgba(50,180,55,.2);
+  --accent: #2fae35;
+  --on: linear-gradient(180deg,#239a2a,#107c10);
+  --seg: rgba(210,235,210,.13);
+  --track: rgba(0,0,0,.42);
+  --off: #465046;
+  --head: #86d183;
+  --text: #f1f5f1;
+  --muted: #b0bdb0;
+  --quiet: #95a395;
+  --seg-text: #ccd8cc;
+}
+:root[data-look="tower"] {
+  --page: linear-gradient(180deg,#37276b 0,#1e1840 34%,#120f26 100%);
+  --art: linear-gradient(140deg,#c3a4ff,#5a37b8);
+  --sheet: #221b45;
+  --card: rgba(195,175,255,.08);
+  --line: rgba(195,175,255,.08);
+  --hover: rgba(195,175,255,.14);
+  --focus: rgba(150,110,255,.2);
+  --ring: #ae8dff;
+  --glow: rgba(150,110,255,.25);
+  --accent: #9068f5;
+  --on: linear-gradient(180deg,#8f69f2,#6c42d6);
+  --seg: rgba(200,180,255,.14);
+  --track: rgba(8,5,22,.42);
+  --off: #4d4570;
+  --head: #c0a8ff;
+  --text: #f2efff;
+  --muted: #bfb6de;
+  --quiet: #a298c6;
+  --seg-text: #d8cff3;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 15px; overflow: hidden; user-select: none; }
+html, body { margin: 0; height: 100%; background: var(--page); color: var(--text); font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 15px; overflow: hidden; user-select: none; }
 button { font: inherit; color: inherit; }
 
 .panel { display: flex; height: 100%; }
@@ -127,3 +180,32 @@ button { font: inherit; color: inherit; }
 /* A plugin that cannot do anything on this PC: greyed out with the reason, does not open */
 .row.plugin.disabled { cursor: default; }
 .row.plugin.disabled .row-label { opacity: 0.6; }
+
+/* ---------- Modern surfaces: rows that belong together lie on one card ---------- */
+.game { border-bottom-color: transparent }
+.game-art { background: var(--art); border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.25),0 6px 16px rgba(0,0,0,.35) }
+.row { background: var(--card); border-radius: 0; border-bottom-color: var(--line) }
+.row:not(.row + .row) { border-top-left-radius: 12px; border-top-right-radius: 12px }
+.row:not(:has(+ .row)) { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; border-bottom-color: transparent }
+.row.focus { background: var(--focus); box-shadow: inset 0 0 0 2px var(--ring),0 4px 20px var(--glow); border-radius: 12px; border-bottom-color: transparent; position: relative; z-index: 1 }
+.row.plugin:hover:not(.focus) { background: var(--hover) }
+.heading { color: var(--head) }
+.row.focus .chevron { color: var(--ring) }
+.seg { border-radius: 9px; background: var(--track); box-shadow: 0 0 0 3px var(--track) }
+.seg button { background: transparent; border-radius: 7px }
+.seg button.on { background: var(--on); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18),0 2px 6px rgba(0,0,0,.35) }
+.cycle,.cycle-arrow,.action { background: var(--seg); border-radius: 9px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.25) }
+.switch { background: var(--off); box-shadow: inset 0 1px 3px rgba(0,0,0,.4) }
+.switch.on { background: var(--on); box-shadow: none }
+.switch::after { box-shadow: 0 1px 4px rgba(0,0,0,.45) }
+.slider input[type=range] { background: linear-gradient(90deg,var(--accent) var(--p,0%),var(--track) var(--p,0%)) }
+.slider input[type=range]::-webkit-slider-thumb { background: #fff; border: 0; box-shadow: 0 1px 5px rgba(0,0,0,.55) }
+.slider-number { border-radius: 8px; background: var(--track); border-color: transparent }
+.hint { color: var(--muted) }
+.back.focus { background: var(--focus); box-shadow: inset 0 0 0 2px var(--ring); }
+.cycle-arrow:hover, .cycle:hover, .action:hover { background: var(--hover); }
+.meter { border-bottom-color: var(--line); }
+.meter-bar { background-color: var(--track); }
+.note.info { background: var(--card); color: var(--head); }
+.picker { background: var(--sheet); border-radius: 14px; }
+.picker-item.focus { background: var(--on); }
