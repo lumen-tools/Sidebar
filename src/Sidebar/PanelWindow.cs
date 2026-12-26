@@ -557,7 +557,7 @@ public sealed class PanelWindow : Window
         if (quiet)
         {
             SetNoActivate(true);
-            _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
+            if (!Dbg.NoInput) _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
                 () => { if (_open && _input is not null) GameWentAway(); },
                 () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } });
             Log.Info("[panel] opened without taking the focus: the game stays as it is");

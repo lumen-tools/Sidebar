@@ -12,6 +12,7 @@ namespace Sidebar;
 /// - The keyboard comes through a keyboard hook. Alt and the Windows key stay Windows' own (Alt + Tab works).
 /// Nothing is put into the game. On a thread of its own, so neither a busy panel nor a hanging game holds up the other.
 /// </summary>
+public static class Dbg { public static bool NoAttach, NoCapture, NoRaw, NoHooks, NoInput; }
 internal sealed class InputGuard : IDisposable
 {
     public readonly record struct KeyPress(uint Key, uint Scan, bool Down, bool Extended, bool Shift, bool Ctrl, bool CapsLock);
@@ -67,9 +68,9 @@ internal sealed class InputGuard : IDisposable
             _hwnd = CreateWindowExW(0x08000080 /* NOACTIVATE, TOOLWINDOW */, name, "", 0x80000000 /* POPUP */, -32000, -32000, 1, 1, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) { Log.Error($"[panel] no window for the mouse (Windows error {Marshal.GetLastWin32Error()})"); return; }
             _speed = Speed();
-            keys = SetWindowsHookExW(13, _keyProc, wc.hInstance, 0);
+            if (!Dbg.NoHooks) keys = SetWindowsHookExW(13, _keyProc, wc.hInstance, 0);
             SetTimer(_hwnd, 1, 15, IntPtr.Zero);
-            mouse = SetWindowsHookExW(14, _mouseProc, wc.hInstance, 0);
+            if (!Dbg.NoHooks) mouse = SetWindowsHookExW(14, _mouseProc, wc.hInstance, 0);
             while (!_stop && GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0) DispatchMessageW(ref msg);
             // Closed while a button is held: the game would only see it let go, or go on as pressed.
             var until = Environment.TickCount64 + 2000;
@@ -92,16 +93,16 @@ internal sealed class InputGuard : IDisposable
         {
             foreach (var b in new[] { 1, 2, 4 }) if ((GetAsyncKeyState(b) & 0x8000) != 0) return;
             var raw = new RAWINPUTDEVICE { page = 1, usage = 2, flags = 0x100 /* INPUTSINK */, target = _hwnd };
-            if (!RegisterRawInputDevices(ref raw, 1, Marshal.SizeOf<RAWINPUTDEVICE>())) Log.Error("[panel] the mouse could not be read");
+            if (!Dbg.NoRaw && !RegisterRawInputDevices(ref raw, 1, Marshal.SizeOf<RAWINPUTDEVICE>())) Log.Error("[panel] the mouse could not be read");
             _captured = true;
         }
         var thread = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out _);
-        if (thread != 0 && thread != _attachedTo)
+        if (!Dbg.NoAttach && thread != 0 && thread != _attachedTo)
         {
             if (_attachedTo != 0) Native.AttachThreadInput(_threadId, _attachedTo, false);
             _attachedTo = Native.AttachThreadInput(_threadId, thread, true) ? thread : 0;
         }
-        if (GetCapture() != _hwnd) SetCapture(_hwnd);
+        if (!Dbg.NoCapture && GetCapture() != _hwnd) SetCapture(_hwnd);
     }
 
     private void Release()
