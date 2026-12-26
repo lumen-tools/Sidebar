@@ -106,10 +106,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             k.SetValue("Use HDR", s.ShaderHdr ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
             k.DeleteValue("Remember FPS", false); // the profile's FrameSkip decides
             k.SetValue("Keep Awake", s.ShaderKeepAwake ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
-            k.SetValue("Global Hotkeys", s.ShaderHotkeys ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
-            // Full screen and WinGlass's menu are Sidebar's: these two keys would take the picture off the game.
-            foreach (var (name, key) in new[] { ("Screenshot Key", s.ShaderKeyScreenshot), ("Active Key", s.ShaderKeyActive), ("Cursor Key", s.ShaderKeyCursor),
-                                                ("Pause Key", s.ShaderKeyPause), ("Fullscreen Key", 0), ("Menu Key", 0) })
+            // The other keys belong to WinGlass's window: they would take the picture off the game or open a dialog over it.
+            k.SetValue("Global Hotkeys", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            foreach (var (name, key) in new[] { ("Active Key", s.ShaderKeyActive), ("Screenshot Key", 0), ("Cursor Key", 0), ("Pause Key", 0), ("Fullscreen Key", 0), ("Menu Key", 0) })
                 k.SetValue(name, key, Microsoft.Win32.RegistryValueKind.DWord);
         }
         catch (Exception ex) { Log.Error("[shader] presentation options could not be written", ex); }
@@ -137,12 +136,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
     public void Apply(GameInfo? game, PanelSettings settings)
     {
         var global = settings.ShaderScope == "global";
-        // The input, as in WinGlass: the desktop, the game's window, another window or a capture device.
-        var window = settings.ShaderScope switch { "game" => game?.Window ?? IntPtr.Zero, "window" => settings.Shader ? ChosenWindow(settings.ShaderWindowTitle) : IntPtr.Zero, _ => IntPtr.Zero };
-        var device = settings.ShaderScope == "device";
-        var want = settings.Shader && (global || (device ? settings.ShaderDevice.Length > 0 && settings.ShaderDeviceFormat.Length > 0 : window != IntPtr.Zero && Native.IsWindow(window)));
+        var want = settings.Shader && (global || (game is not null && Native.IsWindow(game.Window)));
         // WinGlass reads its presentation options only when it starts: a change restarts it.
-        var presentation = $"{settings.ShaderFlipMode}|{settings.ShaderTearing}|{settings.ShaderMaxCaptureRate}|{settings.ShaderHdr}|{settings.ShaderKeepAwake}|{settings.ShaderHotkeys}|{settings.ShaderKeyScreenshot}|{settings.ShaderKeyActive}|{settings.ShaderKeyCursor}|{settings.ShaderKeyPause}|{ShaderProfile.Clone(settings)}|{settings.ShaderOutput}";
+        var presentation = $"{settings.ShaderFlipMode}|{settings.ShaderTearing}|{settings.ShaderMaxCaptureRate}|{settings.ShaderHdr}|{settings.ShaderKeepAwake}|{settings.ShaderKeyActive}|{ShaderProfile.Clone(settings)}";
         if (want && ShaderImports.Is(settings.ShaderPreset))
         {
             // A shader of the user's own: compiled again when it was imported again; not started when it does not work.
@@ -154,9 +150,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             }
             else { Log.Clear("shader-import"); presentation += "|" + ShaderImports.Compiled(file); }
         }
-        var input = global ? "desktop|" + DisplayFor(settings) : device ? $"device|{settings.ShaderDevice}|{settings.ShaderDeviceFormat}" : window.ToString();
+        var input = global ? "desktop|" + DisplayFor(settings) : $"{game?.Window}";
         var key = !want ? null : $"{input}|{settings.ShaderPreset}|{presentation}";
-        var target = global || device ? null : game is not null && game.Window == window ? game : new GameInfo("window", settings.ShaderWindowTitle, "", window);
+        var target = global ? null : game;
         if (key == _runningFor && key is not null && _process is { HasExited: false })
         {
             Update(target, settings);
@@ -248,8 +244,9 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         var s = settings.Clone();
         s.ShaderPixelSize = PixelSize(settings).ToString("0.###", CultureInfo.InvariantCulture);
         s.ShaderBilinear = settings.ShaderBilinear && PixelSize(settings) * (settings.ShaderDpi ? ShaderInput.DpiScale : 1) > 1.01;
-        // Clone of a screen on itself would show the picture in the picture without end: then it is Glass.
-        if (s.ShaderScope == "global" && ShaderProfile.Clone(s) && OutputFor(settings, DisplayFor(settings)) == DisplayFor(settings)) s.ShaderMode = "glass";
+        // Clone of a screen on itself would show the picture in the picture without end, a locked area would move it away from the pointer.
+        if (s.ShaderScope == "global") s.ShaderMode = "glass";
+        s.ShaderArea = "0 0 0 0";
         return s;
     }
 
@@ -263,23 +260,17 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             "dpi " + Bit(s.ShaderDpi), "pixelsize " + s.ShaderPixelSize, "bilinear " + Bit(s.ShaderBilinear), "fps " + s.ShaderFps,
             "vertical " + Bit(s.ShaderVertical), "aspect " + s.ShaderAspect, "scale " + ShaderProfile.Scale(s),
             "fliph " + Bit(s.ShaderFlipH), "flipv " + Bit(s.ShaderFlipV), "cursor " + Bit(s.ShaderCursor),
-            "crop " + (s.ShaderScope == "global" ? "0 0 0 0" : s.ShaderCrop), "area " + s.ShaderArea,
+            "crop " + (s.ShaderScope == "global" ? "0 0 0 0" : s.ShaderCrop),
         ];
     }
 
-    /// <summary>The screen the picture is shown on: the chosen one, otherwise the input's. Glass on the desktop lies over its own screen.</summary>
-    private static string OutputFor(PanelSettings s, string input) =>
-        s.ShaderOutput.Length > 0 && !(s.ShaderScope == "global" && !ShaderProfile.Clone(s)) && FrameGen.Presenter.Displays().Any(d => d.Device == s.ShaderOutput) ? s.ShaderOutput : input;
-
     /// <summary>
-    /// The input as WinGlass's profiles name it, for "Save profile as..." too; null if there is none now. window: the game's
-    /// or the chosen one.
+    /// The input as WinGlass's profiles name it, for "Save profile as..." too; null if there is none now. window: the game's.
     /// </summary>
     public static List<(string Key, string Value)>? Source(PanelSettings s, IntPtr window)
     {
-        if (s.ShaderScope == "device") return s.ShaderDevice.Length == 0 ? null : [("CaptureDevice", s.ShaderDevice), ("CaptureFormat", s.ShaderDeviceFormat)];
         if (s.ShaderScope == "global") return DisplayFor(s) is { Length: > 0 } display ? [("CaptureDesktop", display)] : null;
-        var title = window != IntPtr.Zero ? ShaderInput.Title(window) : s.ShaderScope == "window" ? s.ShaderWindowTitle : "";
+        var title = window != IntPtr.Zero ? ShaderInput.Title(window) : "";
         return title.Length == 0 ? null : [("CaptureWindow", title)];
     }
 
@@ -290,10 +281,10 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         var source = Source(settings, game?.Window ?? IntPtr.Zero);
         if (source is null)
         {
-            Log.Error($"[shader] {Describe(game)}: nothing to capture (no window title, screen or device)");
+            Log.Error($"[shader] {Describe(game)}: nothing to capture (no window title or screen)");
             return null;
         }
-        screen = OutputFor(settings, game is not null ? ShaderInput.DisplayOf(game.Window) : DisplayFor(settings));
+        screen = game is not null ? ShaderInput.DisplayOf(game.Window) : DisplayFor(settings);
         Directory.CreateDirectory(_dataDir);
         var profile = Path.Combine(_dataDir, "sidebar.sgp");
         var s = ForEngine(settings);
@@ -349,16 +340,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         DesktopShadingChanged?.Invoke(on);
     }
 
-    private static string Describe(GameInfo? game) => game?.Exe ?? "screen or device";
-
-    private (string Title, IntPtr Window) _chosen;
-
-    /// <summary>The window chosen as input; it stays the input when its title changes meanwhile.</summary>
-    private IntPtr ChosenWindow(string title)
-    {
-        if (_chosen.Title != title || !Native.IsWindow(_chosen.Window)) _chosen = (title, ShaderInput.Find(title));
-        return _chosen.Window;
-    }
+    private static string Describe(GameInfo? game) => game?.Exe ?? "whole screen";
 
     /// <summary>"Take Snapshot...": the shaded picture as a PNG, without the panel. False if the shader is off.</summary>
     public bool Snapshot(string file)

@@ -202,12 +202,12 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 The Shader page is divided into submenus like WinGlass's menu, with the same names; the settings are per game like everything else:
 
-- **Input:** Desktop (any screen), the game, another window or a capture device; Pixel Size, Adjust for DPI Scale, Crop, Lock Current Area, Capture Cursor.
-- **Processing:** Bilinear Filter, FPS, Use Flip Mode, Allow Tearing, Max Capture Rate, Use HDR, Keep PC Awake, Global Hotkeys.
-- **Output:** Mode (Glass, Clone), Flip, Scale with Retain, Aspect Ratio Correction, Orientation, Take Snapshot (into `Pictures\Sidebar`).
+- **Input:** Desktop (any screen) or the game; Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
+- **Processing:** Bilinear Filter, FPS, Keep PC Awake, the global hotkey *Shader Active*; under *Advanced* Use Flip Mode, Allow Tearing, Max Capture Rate and Use HDR.
+- **Output:** Mode (Glass, Clone), Flip, Scale, Aspect Ratio Correction, Orientation, Take Snapshot (into `Pictures\Sidebar`).
 - **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import, all parameters.
 
-Not there, because they belong to WinGlass's own window or have no use over a game: Fullscreen (always on), Toggle Menu, Remember Position, Remember FPS and the default profile (Sidebar remembers every setting anyway), the window mode Solid (the game would get no clicks; it is kept in profiles) and a picture file as input.
+Not there, because they belong to a desktop program or do not work over a game: other windows, capture devices and picture files as input, Lock Current Area, Retain, Solid, the other hotkeys, Fullscreen (always on), Toggle Menu, Remember Position, Remember FPS and the default profile (Sidebar remembers every setting anyway). What a profile says about Lock Current Area, Retain and Solid stays in it when it is loaded and saved again.
 
 ## Shader profiles
 

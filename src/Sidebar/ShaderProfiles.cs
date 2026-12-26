@@ -57,7 +57,7 @@ internal static class ShaderProfile
 
     public static bool Clone(PanelSettings s) => s.ShaderMode == "" ? s.ShaderScope != "global" : s.ShaderMode == "clone";
 
-    /// <param name="source">The input's lines: (CaptureDesktop, name), (CaptureWindow, title) or (CaptureDevice, name), (CaptureFormat, id).</param>
+    /// <param name="source">The input's lines: (CaptureDesktop, name) or (CaptureWindow, title).</param>
     /// <param name="engine">For Sidebar's running WinGlass: the picture always lets the mouse through to the game.</param>
     public static string Write(PanelSettings s, IReadOnlyList<(string Key, string Value)> source, IReadOnlyList<ShaderParam> known, bool engine)
     {
@@ -107,7 +107,7 @@ internal static class ShaderProfile
         if (!entries.Any(e => e.Key == "ProfileVersion")) return "This is not a WinGlass profile.";
         if (entries.Any(e => e.Key == "ProfileVersion" && !e.Value.StartsWith("1."))) return "This profile is from a newer WinGlass.";
 
-        string? category = null, name = null, path = null, window = null, desktop = null, device = null, format = null, scale = null;
+        string? category = null, name = null, path = null, window = null, desktop = null, scale = null;
         bool? bilinear = null;
         double? pixel = null;
         var values = new List<(int Pass, string Name, double Value)>();
@@ -155,8 +155,6 @@ internal static class ShaderProfile
                 case "CroppedArea" when Rect(value) is { } crop: s.ShaderCrop = string.Join(' ', crop); break;
                 case "CaptureWindow": window = value; break;
                 case "CaptureDesktop": desktop = value; break;
-                case "CaptureDevice": device = value; break;
-                case "CaptureFormat": format = value; break;
                 default:
                     // Param-<pass>-<name>
                     if (key.StartsWith("Param-") && key.IndexOf('-', 6) is > 6 and var cut && cut < key.Length - 1
@@ -169,24 +167,15 @@ internal static class ShaderProfile
         if (bilinear is not null) s.ShaderBilinear = bilinear.Value;
         if (preset is not null) s.ShaderPreset = preset;
 
-        // The input, in WinGlass's order: device, window, desktop.
-        var windowed = true;
-        if (!string.IsNullOrEmpty(device) && !string.IsNullOrEmpty(format)) { s.ShaderScope = "device"; s.ShaderDevice = device; s.ShaderDeviceFormat = format; }
-        else if (!string.IsNullOrEmpty(window))
-        {
-            // The window of the game in front, or one that is not open: the game. Another open window: that one.
-            var other = !inputs.IsGame(window) && inputs.IsOpen(window);
-            s.ShaderScope = other ? "window" : "game";
-            if (other) s.ShaderWindowTitle = window;
-        }
+        // The input: a window is the game in front here, whichever it was in WinGlass. One from a capture device leaves it as it is.
+        if (!string.IsNullOrEmpty(window)) s.ShaderScope = "game";
         else if (!string.IsNullOrEmpty(desktop))
         {
             s.ShaderScope = "global";
             s.ShaderDisplay = inputs.IsDisplay(desktop) ? desktop : "";
-            windowed = false;
         }
-        else windowed = s.ShaderScope != "global";
-        if (scale is not null) s.ShaderScale = windowed && s.ShaderScope != "device" && !s.ShaderRetain ? "" : scale;
+        // As in WinGlass: without "Retain" a window starts with Free.
+        if (scale is not null) s.ShaderScale = s.ShaderScope == "game" && !s.ShaderRetain ? "" : scale;
 
         s.ShaderParams = Group(values, s.ShaderPreset, parameters);
         return null;
@@ -217,7 +206,7 @@ internal static class ShaderProfile
 }
 
 /// <summary>What a profile's input is compared with on this PC.</summary>
-internal sealed record ShaderInputs(Func<string, bool> IsGame, Func<string, bool> IsOpen, Func<string, bool> IsDisplay, double DpiScale);
+internal sealed record ShaderInputs(Func<string, bool> IsDisplay, double DpiScale);
 
 /// <summary>
 /// The profiles in Documents\Sidebar\Profiles (the folder can be copied as a backup) and the recent ones: Sidebar's, and

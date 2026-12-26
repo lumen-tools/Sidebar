@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -6,43 +5,14 @@ using System.Text.Json;
 
 namespace Sidebar;
 
-/// <summary>What WinGlass's Input menu offers: the open windows and the capture devices.</summary>
+/// <summary>What the shader needs to know about windows and screens.</summary>
 internal static class ShaderInput
 {
-    public sealed record Device(string Name, List<string[]> Formats);
-
-    /// <summary>The windows WinGlass lists (visible, in Alt+Tab, with a title), without Sidebar's own.</summary>
-    public static List<(IntPtr Window, string Title)> Windows()
-    {
-        var list = new List<(IntPtr, string)>();
-        EnumWindows((hwnd, _) =>
-        {
-            if (!IsWindowVisible(hwnd) || GetWindow(hwnd, 4 /* GW_OWNER */) != IntPtr.Zero || ((long)Native.GetWindowLongPtr(hwnd, -20) & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return true;
-            if (DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) return true;
-            GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid == Environment.ProcessId) return true;
-            var title = Title(hwnd);
-            if (title.Length > 0) list.Add((hwnd, title));
-            return true;
-        }, IntPtr.Zero);
-        return list;
-    }
-
     public static string Title(IntPtr hwnd)
     {
         var sb = new StringBuilder(512);
         GetWindowText(hwnd, sb, sb.Capacity);
         return sb.ToString();
-    }
-
-    /// <summary>The window with this title, or one whose title begins with it, as WinGlass looks for it.</summary>
-    public static IntPtr Find(string title)
-    {
-        if (string.IsNullOrEmpty(title)) return IntPtr.Zero;
-        var all = Windows();
-        var at = all.FindIndex(w => w.Title == title);
-        if (at < 0) at = all.FindIndex(w => w.Title.StartsWith(title, StringComparison.Ordinal));
-        return at < 0 ? IntPtr.Zero : all[at].Window;
     }
 
     /// <summary>The name of the screen a window is on (\\.\DISPLAYn).</summary>
@@ -54,34 +24,8 @@ internal static class ShaderInput
 
     public static double DpiScale => GetDpiForSystem() / 96.0;
 
-    public static ShaderInputs For(GameInfo? game)
-    {
-        var title = game is null ? "" : Title(game.Window);
-        return new ShaderInputs(t => title.Length > 0 && (title == t || title.StartsWith(t, StringComparison.Ordinal)), t => Find(t) != IntPtr.Zero,
-            d => FrameGen.Presenter.Displays().Any(x => x.Device == d), DpiScale);
-    }
+    public static ShaderInputs Inputs() => new(d => FrameGen.Presenter.Displays().Any(x => x.Device == d), DpiScale);
 
-    /// <summary>The capture devices with their formats, asked from Sidebar's WinGlass (takes a moment).</summary>
-    public static List<Device> Devices()
-    {
-        try
-        {
-            var exe = Path.Combine(AppContext.BaseDirectory, "engines", "shader", "WinGlass.exe");
-            var dir = Path.Combine(AppPaths.DataDir, "shader");
-            if (!File.Exists(exe)) return [];
-            Directory.CreateDirectory(dir);
-            var result = Path.Combine(dir, "devices.json");
-            if (File.Exists(result)) File.Delete(result);
-            using var process = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "-embedded", dir, "-devices", result } });
-            ChildProcesses.Add(process, "WinGlass");
-            if (process is null) return [];
-            if (!process.WaitForExit(20_000)) { process.Kill(); return []; }
-            return !File.Exists(result) ? [] : JsonSerializer.Deserialize<List<Device>>(File.ReadAllText(result), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
-        }
-        catch (Exception ex) { Log.Error("[shader] the capture devices could not be read", ex); return []; }
-    }
-
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MONITORINFOEX
@@ -91,15 +35,10 @@ internal static class ShaderInput
         public uint dwFlags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
     }
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFOEX info);
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 }
 
 /// <summary>

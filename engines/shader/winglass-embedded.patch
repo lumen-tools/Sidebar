@@ -78,7 +78,7 @@ index 0000000..8e78739
 +}
 +} // namespace Embedded
 diff --git a/ShaderGlass/ShaderWindow.cpp b/ShaderGlass/ShaderWindow.cpp
-index 1eb4e45..1a38d93 100644
+index 1eb4e45..5c38503 100644
 --- a/ShaderGlass/ShaderWindow.cpp
 +++ b/ShaderGlass/ShaderWindow.cpp
 @@ -9,6 +9,8 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
@@ -146,7 +146,7 @@ index 1eb4e45..1a38d93 100644
          SetWindowPos(m_mainWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
      else
          SetWindowPos(m_mainWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1524,6 +1548,171 @@ LRESULT CALLBACK ShaderWindow::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
+@@ -1524,6 +1548,163 @@ LRESULT CALLBACK ShaderWindow::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
  {
      switch(message)
      {
@@ -251,21 +251,13 @@ index 1eb4e45..1a38d93 100644
 +                if(m_captureOptions.captureCursor != (line[7] == '1'))
 +                    SendMessage(m_mainWindow, WM_COMMAND, IDM_INPUT_CAPTURECURSOR, 0);
 +            }
-+            else if(line.rfind("crop ", 0) == 0 || line.rfind("area ", 0) == 0)
++            else if(line.rfind("crop ", 0) == 0)
 +            {
 +                RECT               r {0, 0, 0, 0};
 +                std::istringstream numbers(line.substr(5));
 +                numbers >> r.left >> r.top >> r.right >> r.bottom;
-+                if(line[0] == 'c')
-+                {
-+                    m_captureOptions.croppedArea = r;
-+                    m_captureManager.UpdateCroppedArea();
-+                }
-+                else
-+                {
-+                    m_captureOptions.inputArea = r;
-+                    m_captureManager.UpdateLockedArea();
-+                }
++                m_captureOptions.croppedArea = r;
++                m_captureManager.UpdateCroppedArea();
 +            }
 +            else if(line.rfind("snapshot ", 0) == 0)
 +            {
@@ -318,7 +310,7 @@ index 1eb4e45..1a38d93 100644
      case WM_COMMAND: {
          UINT wmId = LOWORD(wParam);
          switch(wmId)
-@@ -2777,7 +2966,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+@@ -2777,7 +2958,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -327,7 +319,7 @@ index 1eb4e45..1a38d93 100644
      {
          DWORD size  = sizeof(DWORD);
          DWORD value = state ? 1 : 0;
-@@ -2789,7 +2978,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+@@ -2789,7 +2970,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
  bool ShaderWindow::GetRegistryOption(const wchar_t* name, bool default)
  {
      HKEY hKey;
@@ -336,7 +328,7 @@ index 1eb4e45..1a38d93 100644
      {
          DWORD value = (default ? 1 : 0);
          DWORD size  = sizeof(DWORD);
-@@ -2805,7 +2994,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
+@@ -2805,7 +2986,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -345,7 +337,7 @@ index 1eb4e45..1a38d93 100644
      {
          DWORD size   = sizeof(DWORD);
          DWORD dvalue = value;
-@@ -2818,7 +3007,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+@@ -2818,7 +2999,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -354,7 +346,7 @@ index 1eb4e45..1a38d93 100644
      {
          RegDeleteValue(hkey, name);
          RegCloseKey(hkey);
-@@ -2828,7 +3017,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+@@ -2828,7 +3009,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
  int ShaderWindow::GetRegistryInt(const wchar_t* name, int default)
  {
      HKEY hKey;
@@ -363,7 +355,7 @@ index 1eb4e45..1a38d93 100644
      {
          DWORD dvalue = default;
          DWORD size   = sizeof(DWORD);
-@@ -2911,7 +3100,7 @@ void ShaderWindow::LoadRecentProfiles()
+@@ -2911,7 +3092,7 @@ void ShaderWindow::LoadRecentProfiles()
      m_recentProfiles.clear();
  
      HKEY hKey;
@@ -372,7 +364,7 @@ index 1eb4e45..1a38d93 100644
      {
          for(int p = 0; p < MAX_RECENT_PROFILES; p++)
          {
-@@ -2944,7 +3133,7 @@ void ShaderWindow::SaveRecentProfiles()
+@@ -2944,7 +3125,7 @@ void ShaderWindow::SaveRecentProfiles()
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -381,7 +373,7 @@ index 1eb4e45..1a38d93 100644
      {
          for(int p = 0; p < MAX_RECENT_PROFILES; p++)
          {
-@@ -3006,7 +3195,7 @@ void ShaderWindow::LoadRecentImports()
+@@ -3006,7 +3187,7 @@ void ShaderWindow::LoadRecentImports()
      m_recentImports.clear();
  
      HKEY hKey;
@@ -390,7 +382,7 @@ index 1eb4e45..1a38d93 100644
      {
          for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
          {
-@@ -3039,7 +3228,7 @@ void ShaderWindow::SaveRecentImports()
+@@ -3039,7 +3220,7 @@ void ShaderWindow::SaveRecentImports()
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -399,7 +391,7 @@ index 1eb4e45..1a38d93 100644
      {
          for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
          {
-@@ -3104,6 +3293,8 @@ void ShaderWindow::UpdateGPUName()
+@@ -3104,6 +3285,8 @@ void ShaderWindow::UpdateGPUName()
  std::wstring ShaderWindow::GetDefaultPath() const
  {
      wchar_t* path;
@@ -408,7 +400,7 @@ index 1eb4e45..1a38d93 100644
      if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, NULL, &path)))
      {
          return std::wstring(path) + L"\\WinGlassDefault.sgp";
-@@ -3252,7 +3443,24 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
+@@ -3252,7 +3435,24 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
  
          for(int a = 1; a < numArgs; a++)
          {
@@ -447,10 +439,10 @@ index cdd65ea..9dbee1f 100644
  
  private:
 diff --git a/ShaderGlass/WinMain.cpp b/ShaderGlass/WinMain.cpp
-index 44252e0..b0f617a 100644
+index 44252e0..8431215 100644
 --- a/ShaderGlass/WinMain.cpp
 +++ b/ShaderGlass/WinMain.cpp
-@@ -15,17 +15,154 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+@@ -15,17 +15,117 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
  #include "ParamsWindow.h"
  #include "BrowserWindow.h"
  #include "CompileWindow.h"
@@ -539,39 +531,6 @@ index 44252e0..b0f617a 100644
 +    out.close();
 +    return 0;
 +}
-+
-+std::string WideToUtf8(const std::wstring& wide)
-+{
-+    int         n = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, NULL, 0, NULL, NULL);
-+    std::string utf(n > 0 ? n : 1, '\0');
-+    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, utf.data(), n, NULL, NULL);
-+    return utf.c_str();
-+}
-+
-+// Embedded: -devices <out.json> writes the capture devices and their formats, as in the menu Input > Device. No window.
-+int Devices(const std::filesystem::path& target)
-+{
-+    std::ostringstream json;
-+    if(SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED)))
-+    {
-+        DeviceCapture capture;
-+        for(const auto& d : capture.GetCaptureDevices())
-+        {
-+            json << (json.tellp() > 0 ? "," : "") << "{\"name\":" << JsonText(WideToUtf8(d.name)) << ",\"formats\":[";
-+            bool first = true;
-+            for(const auto& f : d.formats)
-+            {
-+                json << (first ? "" : ",") << "[" << JsonText(f.id) << "," << JsonText(WideToUtf8(f.name)) << "]";
-+                first = false;
-+            }
-+            json << "]}";
-+        }
-+    }
-+    std::ofstream out(target, std::ios::binary);
-+    out << "[" << json.str() << "]";
-+    out.close();
-+    return 0;
-+}
 +} // namespace
 +
  int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLine, _In_ int nCmdShow)
@@ -594,10 +553,6 @@ index 44252e0..b0f617a 100644
 +            for(int a = 1; a < numArgs - 2; a++)
 +                if(wcscmp(args[a], L"-describe") == 0)
 +                    return Describe(args[a + 1], args[a + 2]);
-+        if(args && Embedded::active)
-+            for(int a = 1; a < numArgs - 1; a++)
-+                if(wcscmp(args[a], L"-devices") == 0)
-+                    return Devices(args[a + 1]);
 +        if(args)
 +            LocalFree(args);
 +    }
@@ -606,7 +561,7 @@ index 44252e0..b0f617a 100644
      {
          MessageBox(NULL, L"No Capture API not present! Only file input will be possible.", L"WinGlass", MB_OK | MB_ICONERROR);
      }
-@@ -67,6 +204,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
+@@ -67,6 +167,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
  
      shaderWindow.Start(lpCmdLine, paramsWindow.m_mainWindow, browserWindow.m_mainWindow, compileWindow.m_mainWindow);
  

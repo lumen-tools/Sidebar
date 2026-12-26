@@ -75,14 +75,10 @@ public sealed class PanelSettings
     public string SurroundAsio { get; set; } = "";
     public string SurroundLayout { get; set; } = "7.1"; // Real Surround's last format, kept while the mode is another
     public bool Shader { get; set; }
-    public string ShaderScope { get; set; } = "global";   // WinGlass's Input: global (Desktop), game (the game's window), window (another one), device
+    public string ShaderScope { get; set; } = "global";   // WinGlass's Input: global (Desktop), game (the game's window)
     public string ShaderDisplay { get; set; } = "";         // Desktop: the screen (\\.\DISPLAYn); empty: the primary one
-    public string ShaderWindowTitle { get; set; } = "";
-    public string ShaderDevice { get; set; } = "";          // Device: its name and format, as in WinGlass's profiles
-    public string ShaderDeviceFormat { get; set; } = "";
-    public string ShaderOutput { get; set; } = "";          // the screen the picture is shown on; empty: the input's
     public string ShaderCrop { get; set; } = "0 0 0 0";     // Crop: left top right bottom, not for the desktop
-    public string ShaderArea { get; set; } = "0 0 0 0";     // Lock Current Area: left top right bottom on the desktop
+    public string ShaderArea { get; set; } = "0 0 0 0";     // Lock Current Area: only kept for the profile, over the whole screen it has no use
     public bool ShaderCursor { get; set; }                  // Capture Cursor
     public bool ShaderDpi { get; set; }                     // Adjust for DPI Scale
     // WinGlass's Output menu.
@@ -92,15 +88,10 @@ public sealed class PanelSettings
     public bool ShaderFlipV { get; set; }
     public bool ShaderVertical { get; set; }                // Orientation
     public string ShaderScale { get; set; } = "";           // Free or percent; empty: Free, on the desktop 100
-    public bool ShaderRetain { get; set; }                  // Scale > Retain
+    public bool ShaderRetain { get; set; }                  // Scale > Retain, from the profile
     public string ShaderAspect { get; set; } = "1";         // Aspect Ratio Correction (pixel height); 0: Stretch
     public bool ShaderKeepAwake { get; set; }               // Keep PC Awake
-    // Global Hotkeys: Windows' modifiers * 256 + key, 0: none. With WinGlass's defaults.
-    public bool ShaderHotkeys { get; set; } = true;
-    public int ShaderKeyScreenshot { get; set; } = 6 * 256 + 'S';
-    public int ShaderKeyActive { get; set; }
-    public int ShaderKeyCursor { get; set; }
-    public int ShaderKeyPause { get; set; }
+    public int ShaderKeyActive { get; set; }                // Global Hotkeys > Shader Active: Windows' modifiers * 256 + key, 0: none
     public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
     public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
     public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
@@ -264,23 +255,13 @@ public sealed class PanelSettings
             case "shaderPixelSize" when value.ValueKind == JsonValueKind.String &&
                 double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var px) && px >= 1 && px <= 20:
                 ShaderPixelSize = px.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); return true;
-            case "shaderScope" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "game", "global", "window", "device"):
+            case "shaderScope" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "game", "global"):
                 if (ShaderScope != value.GetString()) { ShaderScope = value.GetString()!; ShaderProfile.InputChanged(this); }
                 return true;
             case "shaderDisplay" when value.ValueKind == JsonValueKind.String && IsDisplayName(value.GetString()):
                 ShaderDisplay = value.GetString()!; return true;
-            case "shaderOutput" when value.ValueKind == JsonValueKind.String && IsDisplayName(value.GetString()):
-                ShaderOutput = value.GetString()!; return true;
-            case "shaderWindowTitle" when value.ValueKind == JsonValueKind.String && IsLine(value.GetString()):
-                ShaderWindowTitle = value.GetString()!; return true;
-            case "shaderDevice" when value.ValueKind == JsonValueKind.Object
-                && value.TryGetProperty("name", out var dn) && dn.ValueKind == JsonValueKind.String && IsLine(dn.GetString())
-                && value.TryGetProperty("format", out var df) && df.ValueKind == JsonValueKind.String && IsLine(df.GetString()):
-                ShaderDevice = dn.GetString()!; ShaderDeviceFormat = df.GetString()!; return true;
             case "shaderCrop" when value.ValueKind == JsonValueKind.String && ShaderProfile.Rect(value.GetString()) is { } crop && crop.All(c => c is >= 0 and <= 10000):
                 ShaderCrop = string.Join(' ', crop); return true;
-            case "shaderArea" when value.ValueKind == JsonValueKind.String && ShaderProfile.Rect(value.GetString()) is { } area && area.All(c => c is >= -30000 and <= 30000):
-                ShaderArea = string.Join(' ', area); return true;
             case "shaderCursor" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 ShaderCursor = value.GetBoolean(); return true;
             case "shaderDpi" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
@@ -298,8 +279,6 @@ public sealed class PanelSettings
                 ShaderScale = value.GetString()!;
                 if (ShaderScale != "Free" && ShaderAspect == "0") ShaderAspect = "1";
                 return true;
-            case "shaderRetain" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                ShaderRetain = value.GetBoolean(); return true;
             case "shaderAspect" when value.ValueKind == JsonValueKind.String &&
                 double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ar) && ar is >= 0 and <= 20:
                 ShaderAspect = value.GetString() == "2.0" ? "2.0" : ShaderProfile.Num(ar);
@@ -307,16 +286,8 @@ public sealed class PanelSettings
                 return true;
             case "shaderKeepAwake" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 ShaderKeepAwake = value.GetBoolean(); return true;
-            case "shaderHotkeys" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                ShaderHotkeys = value.GetBoolean(); return true;
-            case "shaderKeyScreenshot" when IsKey(value, out var hot):
-                ShaderKeyScreenshot = hot; return true;
             case "shaderKeyActive" when IsKey(value, out var hot):
                 ShaderKeyActive = hot; return true;
-            case "shaderKeyCursor" when IsKey(value, out var hot):
-                ShaderKeyCursor = hot; return true;
-            case "shaderKeyPause" when IsKey(value, out var hot):
-                ShaderKeyPause = hot; return true;
             case "shaderBilinear" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 ShaderBilinear = value.GetBoolean(); return true;
             case "shaderFlipMode" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:

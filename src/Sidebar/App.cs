@@ -580,9 +580,6 @@ public sealed class App : Application
             case "openProfilesFolder":
                 OpenFolder(ShaderProfiles.Folder);
                 break;
-            case "shaderInputs":
-                PushShaderInputs(msg.TryGetProperty("devices", out var sde) && sde.ValueKind == JsonValueKind.True);
-                break;
             case "shaderFavorite" when msg.TryGetProperty("id", out var sfi) && sfi.ValueKind == JsonValueKind.String && msg.TryGetProperty("on", out var sfo):
                 ShaderFavorites.Set(sfi.GetString()!, sfo.ValueKind == JsonValueKind.True);
                 PushShaders();
@@ -1011,7 +1008,7 @@ public sealed class App : Application
     private void SaveShaderProfile(string? exe, string file)
     {
         var s = _profiles.Effective(exe);
-        var source = ShaderEngine.Source(s, s.ShaderScope == "game" ? _games?.Current?.Window ?? IntPtr.Zero : IntPtr.Zero);
+        var source = ShaderEngine.Source(s, _games?.Current?.Window ?? IntPtr.Zero);
         var saved = ShaderProfiles.Save(file, ShaderProfile.Write(s, source ?? [], ShaderEngine.Parameters(s.ShaderPreset), engine: false));
         if (saved) _profiles.SetShaderProfile(exe, file);
         PushShaderProfiles(saved ? null : "The profile could not be saved.");
@@ -1034,7 +1031,7 @@ public sealed class App : Application
             catch (Exception ex) { Log.Error($"[shader] profile {file} could not be read", ex); problem = "The profile could not be read."; }
             Dispatcher.BeginInvoke(() =>
             {
-                problem ??= _profiles.LoadShaderProfile(exe, file, text, ShaderInput.For(_games?.Current));
+                problem ??= _profiles.LoadShaderProfile(exe, file, text, ShaderInput.Inputs());
                 if (problem is null)
                 {
                     ShaderProfiles.AddRecent(file);
@@ -1048,14 +1045,6 @@ public sealed class App : Application
             });
         });
     }
-
-    /// <summary>What WinGlass's Input menu lists: the open windows and, when asked for (it takes a moment), the capture devices.</summary>
-    private void PushShaderInputs(bool devices) => Task.Run(() =>
-    {
-        var windows = ShaderInput.Windows().Select(w => w.Title).Distinct().ToArray();
-        var found = devices ? ShaderInput.Devices().Select(d => new { name = d.Name, formats = d.Formats }).ToArray() : null;
-        Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "shaderInputs", windows, devices = found }));
-    });
 
     /// <summary>
     /// Run by the setup at its end: the controller stays hidden during an update, and the new Sidebar takes that over. If
