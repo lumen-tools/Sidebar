@@ -381,7 +381,11 @@ internal sealed class ControllerBridge : IDisposable
                             continue;
                         }
                     }
-                    state.Gamepad.wButtons = _shortcut[slot].ForGame(state.Gamepad.wButtons, open, static () => ControllerService.ShortcutOn && !RetroBat.Running);
+                    var seen = PadChord.Buttons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
+                    var kept = seen & ~_shortcut[slot].ForGame(seen, ControllerService.Shortcut, open);
+                    state.Gamepad.wButtons &= (ushort)~kept;
+                    if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
+                    if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
                     if (open)
                     {
                         if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed

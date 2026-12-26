@@ -7,7 +7,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 
 // Xbox mode: Windows gives the controller to this page, not to the app, while the panel is in front. The page only passes
 // on what is pressed (in XInput's bits, left stick as D-pad); the app does the rest, as with every other controller input.
-const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x100, 5: 0x200, 8: 0x20, 9: 0x10, 12: 1, 13: 2, 14: 4, 15: 8 };
+const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x100, 5: 0x200, 8: 0x20, 9: 0x10, 10: 0x40, 11: 0x80, 12: 1, 13: 2, 14: 4, 15: 8 };
 let padTimer = 0, padLast = 0, padSent = 0;
 function readPad() {
   let bits = 0;
@@ -38,7 +38,8 @@ let state = {
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Insert",
   hotkeyNote: "",
-  padShortcut: true,
+  padShortcut: "View + Y",
+  padNote: "",
   look: "vapor",
   status: {},
   autostart: false,
@@ -526,13 +527,13 @@ function settingsRows() {
       sub: { box: "Green", cube: "Violet" }[state.look] || "Blue",
       set: (v) => { state.look = v; send({ type: "look", value: v }); render(); } },
     { heading: "Open the panel" },
-    { kind: "info", label: "Keyboard", sub: state.hotkey },
-    { kind: "action", id: "panelKeys", label: state.hotkeyNote === "asking" ? "Press the keys\u2026" : "Change shortcut",
-      sub: { asking: "One key, or up to three together \u00b7 Esc: cancel", no: "\u26a0 These keys are needed for writing or by games. Choose others" }[state.hotkeyNote] || "",
+    { kind: "shortcut", id: "panelKeys", label: "Keyboard", button: state.hotkeyNote === "asking" ? "Press the keys\u2026" : "Change shortcut",
+      sub: { asking: "One key, or up to three together \u00b7 Esc: cancel", no: "\u26a0 Needed for writing or by games, choose others" }[state.hotkeyNote] || state.hotkey,
       run: () => send({ type: "panelKeys", value: state.hotkeyNote !== "asking" }) },
-    { kind: "switch", id: "padShortcut", label: "Controller: View + Y", value: !!state.padShortcut,
-      sub: state.padShortcut ? "Not while RetroBat runs: there it loads the save state" : "Off \u00b7 the panel opens with the keyboard only",
-      set: (v) => { state.padShortcut = v; send({ type: "padShortcut", value: v }); render(); } },
+    { kind: "shortcut", id: "padKeys", label: "Controller", button: state.padNote === "asking" ? "Press the buttons\u2026" : "Change shortcut",
+      sub: { asking: "Two to four together \u00b7 B alone: cancel", no: "\u26a0 Two to four buttons together" }[state.padNote] || state.padShortcut || "No shortcut",
+      run: () => send({ type: "padKeys", value: state.padNote !== "asking" }),
+      remove: state.padShortcut && state.padNote !== "asking" ? () => send({ type: "padRemove" }) : null },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
     { kind: "note", text: "Frame Gen uses LSFG 3.1 or LSFG 4.0 from your Lossless Scaling (Steam)." },
@@ -1446,6 +1447,23 @@ function render() {
       x.setAttribute("aria-label", "Remove " + row.label);
       x.addEventListener("click", (e) => { e.stopPropagation(); activate(row); });
       r.append(x);
+    } else if (row.kind === "shortcut") {
+      // What it is on the left, "Change shortcut" beside it; one that may be missing has a red X as well (left / right on the controller).
+      const group = el("div", "shortcut");
+      const change = el("button", "action", row.button);
+      change.type = "button";
+      change.tabIndex = -1;
+      change.addEventListener("click", (e) => { e.stopPropagation(); row.run(); });
+      group.append(change);
+      if (row.remove) {
+        const x = el("button", "remove-x" + (removePicked === row.id ? " picked" : ""), "\u2715");
+        x.type = "button";
+        x.tabIndex = -1;
+        x.setAttribute("aria-label", "Remove the shortcut");
+        x.addEventListener("click", (e) => { e.stopPropagation(); row.remove(); });
+        group.append(x);
+      }
+      r.append(group);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -1616,6 +1634,7 @@ function activate(row) {
   if (row.kind === "switch") setValue(row, !row.value);
   else if (row.kind === "cycle") openPicker(row);
   else if (row.kind === "action" || row.kind === "remove") row.run();
+  else if (row.kind === "shortcut") { const x = row.remove && removePicked === row.id; removePicked = ""; if (x) row.remove(); else row.run(); }
   else if (row.kind === "plugin") { if (row.run) row.run(); else openSubmenu(row.page); }
   else if (row.kind === "search" && row.input) { row.input.focus(); if (row.input.value) row.run(row.input.value); }
 }
@@ -1648,7 +1667,9 @@ function slide(row, n, input, label) {
   }, row.delay || 350);
 }
 
+let removePicked = ""; // the shortcut row whose red X is chosen with the controller
 function step(row, dir) {
+  if (row && row.kind === "shortcut") { removePicked = dir > 0 && row.remove ? row.id : ""; render(); return; }
   if (row && row.kind === "slider") {
     const stepSize = row.padStep || row.step;
     const n = Math.round((row.value + dir * stepSize - row.min) / row.step) * row.step + row.min;
@@ -1670,15 +1691,18 @@ function switchPage(dir) {
   if (next !== i) openPage(PLUGINS[next]);
 }
 
+function dropRemove() { if (removePicked) { removePicked = ""; render(); } }
+
 function nav(key) {
+  if (state.padNote === "asking") { if (key === "b") send({ type: "padKeys", value: false }); return; }
   if (state.hotkeyNote === "asking") { if (key === "b") send({ type: "panelKeys", value: false }); return; }
   if (capturingPct) { if (key === "b") endPctCapture(); return; }
   if (capturingShaderKey) { if (key === "b") { capturingShaderKey = ""; render(); } return; }
   if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
-    case "up": focusIndex = Math.max(BACK_ARROW, focusIndex - 1); paintFocus(); break;
-    case "down": focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
+    case "up": dropRemove(); focusIndex = Math.max(BACK_ARROW, focusIndex - 1); paintFocus(); break;
+    case "down": dropRemove(); focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": if (focusIndex === BACK_ARROW) nav("b"); else activate(row); break;

@@ -1,7 +1,8 @@
 namespace Sidebar;
 
 /// <summary>
-/// Reads Xbox-compatible controllers about 60 times a second. View + Y toggles the panel (not while RetroBat runs, see there); while the panel is open,
+/// Reads Xbox-compatible controllers about 60 times a second. The shortcut (PadChord, View + Y unless
+/// another one was chosen) toggles the panel; while the panel is open,
 /// the D-pad, left stick, A, B, LB and RB are turned into navigation keys for the UI.
 /// The game still sees the controller while the panel is open; hiding it from the game needs a driver and comes later.
 /// The Xbox button is left alone on purpose: Windows already gives it too many jobs (Game Bar, Xbox mode, Steam).
@@ -9,7 +10,7 @@ namespace Sidebar;
 public sealed class ControllerService : IDisposable
 {
     private const ushort Up = 0x0001, Down = 0x0002, Left = 0x0004, Right = 0x0008;
-    private const ushort View = 0x0020, LB = 0x0100, RB = 0x0200, A = 0x1000, B = 0x2000, Y = 0x8000;
+    private const ushort LB = 0x0100, RB = 0x0200, A = 0x1000, B = 0x2000;
     private const short StickThreshold = 16000;
     private const int FirstRepeatMs = 380, RepeatMs = 110;
 
@@ -23,8 +24,16 @@ public sealed class ControllerService : IDisposable
     public event Action? ToggleRequested;
     public event Action<string>? Navigate;   // up, down, left, right, a, b, lb, rb
     public volatile bool PanelOpen;
-    /// <summary>False: the user switched View + Y off; then it is the game's alone.</summary>
-    public static volatile bool ShortcutOn = true;
+    /// <summary>The buttons that open and close the panel (PadChord), 0: none.</summary>
+    public static volatile int Shortcut = PadChord.Default;
+    private readonly int[] _previousAll = new int[4];
+    private volatile PadCapture[]? _capture;
+    private volatile bool _quiet; // after a new shortcut was pressed: nothing counts until everything is let go
+
+    /// <summary>A new shortcut was pressed, or PadCapture.Refused or Cancelled. On the controller's own thread.</summary>
+    public event Action<int>? Captured;
+    /// <summary>Asks for a new shortcut: until it came, the controller does nothing else.</summary>
+    public void Capture(bool on) => _capture = on ? [new(), new(), new(), new()] : null;
 
     public ControllerService()
     {
@@ -45,23 +54,33 @@ public sealed class ControllerService : IDisposable
     private void Poll()
     {
         ushort combined = 0;
+        var held = 0;
         for (uint i = 0; i < 4; i++)
         {
-            if (ControllerBridge.IsVirtual((int)i)) { _previous[i] = 0; continue; } // Sidebar's own virtual controller
+            if (ControllerBridge.IsVirtual((int)i)) { _previous[i] = 0; _previousAll[i] = 0; continue; } // Sidebar's own virtual controller
             Native.XINPUT_STATE state;
             var result = RealPad.Read(i, out state);
-            if (result != 0) { _previous[i] = 0; continue; } // not connected
+            if (result != 0) { _previous[i] = 0; _previousAll[i] = 0; continue; } // not connected
 
             var buttons = WithStick(state.Gamepad);
             var pressed = (ushort)(buttons & ~_previous[i]);
             _previous[i] = buttons;
             combined |= buttons;
 
-            // View + Y: Y pressed while View is held.
-            if (ShortcutOn && (pressed & Y) != 0 && (buttons & View) != 0)
+            var all = PadChord.Buttons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
+            var pressedAll = all & ~_previousAll[i];
+            _previousAll[i] = all;
+            held |= all;
+            if (_capture is { } capture)
             {
-                if (!PanelOpen && RetroBat.Running) { Log.Info("[controller] View+Y left to RetroBat (it loads the save state)"); continue; }
-                Log.Info($"[controller] View+Y on slot {i + 1}");
+                if (capture[i].Feed(all) is { } result) { _capture = null; _quiet = true; Captured?.Invoke(result); }
+                continue;
+            }
+            if (_quiet) continue;
+
+            if (PadChord.Completed(Shortcut, all, pressedAll))
+            {
+                Log.Info($"[controller] {PadChord.Describe(Shortcut)} on slot {i + 1}");
                 ToggleRequested?.Invoke();
                 continue;
             }
@@ -73,6 +92,7 @@ public sealed class ControllerService : IDisposable
             if ((pressed & RB) != 0) Navigate?.Invoke("rb");
         }
 
+        if (_capture is not null || _quiet) { _held = 0; if (held == 0) _quiet = false; return; }
         if (PanelOpen) Directions(combined);
         else _held = 0;
     }

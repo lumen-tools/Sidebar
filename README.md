@@ -238,7 +238,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 ## Xbox mode (full screen experience)
 
-- **Opening the panel:** **View + Y**, the same as everywhere else. Sidebar leaves the Xbox button alone: Windows already
+- **Opening the panel:** **View + Y** (or the shortcut you chose), the same as everywhere else. Sidebar leaves the Xbox button alone: Windows already
   uses it for Game Bar and Xbox mode.
 - **Start with Windows:** Sidebar starts through a scheduled task at sign-in, not through the startup apps list, which
   Xbox mode holds back until the desktop.
@@ -250,15 +250,16 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | View + Y (not while RetroBat runs, see below; can be switched off under *Settings*) | Insert; other keys under *Settings* |
+| Open / close | View + Y | Insert |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |
 | Back / close | B | Esc |
 | Previous / next plugin | LB / RB | Page Up / Page Down |
 
-While **RetroBat** runs, View + Y stays RetroBat's (it loads the save state): open the panel with **Insert** there, for example
-on a macro or back button. In every other game the Y of View + Y does not reach the game.
+*Change shortcut* under *Settings* sets other keys, or two to four other controller buttons pressed together. The controller's
+shortcut can also be removed (the red X), if another program or an emulator needs those buttons. The button that completes the
+shortcut does not reach the game.
 
 The panel opens on an overview of its seven plugins, as in Decky: Overlay, FPS limit, TDP, Lossless Scaling, Shader, Sound and Desktop Mode. A plugin that cannot do anything on this PC is greyed out and says why. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all except Desktop Mode.
 

@@ -44,6 +44,7 @@ public sealed class App : Application
     private PanelWindow? _panel;
     private HotkeyService? _hotkey;
     private PanelShortcut? _shortcut;
+    private string _padNote = "";      // the same for the controller's shortcut
     private string _shortcutNote = ""; // "asking" while a new one is asked for, "no" if the keys pressed cannot be one
     private ControllerService? _controller;
     private ControllerBridge? _bridge;
@@ -161,12 +162,19 @@ public sealed class App : Application
         });
         _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
-        ControllerService.ShortcutOn = _profiles.PadShortcut;
+        ControllerService.Shortcut = _profiles.PadButtons;
         _controller = new ControllerService();
+        _controller.Captured += buttons => Dispatcher.BeginInvoke(() =>
+        {
+            if (_padNote != "asking") return;
+            _padNote = buttons == PadCapture.Refused ? "no" : "";
+            if (buttons > 0) SetPadButtons(buttons);
+            PushState();
+        });
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
-            if (!open) { _shortcut?.Capture(false); _shortcutNote = ""; }
+            if (!open) { _shortcut?.Capture(false); _controller.Capture(false); _shortcutNote = _padNote = ""; }
             if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
@@ -204,7 +212,7 @@ public sealed class App : Application
             // Once a second while the panel is open (as in Virtual Surround Host).
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
-        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("controller View+Y"));
+        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);
@@ -427,14 +435,24 @@ public sealed class App : Application
                 _profiles.Look = look.GetString()!;
                 PushState();
                 break;
-            case "padShortcut" when msg.TryGetProperty("value", out var pad) && pad.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                _profiles.PadShortcut = ControllerService.ShortcutOn = msg.GetProperty("value").GetBoolean();
-                Log.Info($"[controller] View+Y {(_profiles.PadShortcut ? "on" : "off")}");
+            case "padKeys" when msg.TryGetProperty("value", out var pad):
+                _padNote = pad.ValueKind == JsonValueKind.True ? "asking" : "";
+                _controller?.Capture(_padNote == "asking");
+                _shortcut?.Capture(false);
+                _shortcutNote = "";
+                PushState();
+                break;
+            case "padRemove": // only the controller's: the keyboard always has one
+                _controller?.Capture(false);
+                _padNote = "";
+                SetPadButtons(PadChord.None);
                 PushState();
                 break;
             case "panelKeys" when msg.TryGetProperty("value", out var ask):
                 _shortcutNote = ask.ValueKind == JsonValueKind.True ? "asking" : "";
                 _shortcut?.Capture(_shortcutNote == "asking");
+                _controller?.Capture(false);
+                _padNote = "";
                 PushState();
                 break;
             // The panel asks for a new shortcut: the present one rests meanwhile, so it can be pressed again.
@@ -615,7 +633,7 @@ public sealed class App : Application
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
                 _profiles.ResetAll();
                 if (_shortcut is not null) _shortcut.Keys = _profiles.PanelKeys;
-                ControllerService.ShortcutOn = _profiles.PadShortcut;
+                ControllerService.Shortcut = _profiles.PadButtons;
                 _engines.ResetSettings();
                 ApplyCurrent();
                 PushState();
@@ -848,6 +866,13 @@ public sealed class App : Application
         ApplyResetShortcut();
     }
 
+    private void SetPadButtons(int buttons)
+    {
+        _profiles.PadButtons = buttons;
+        ControllerService.Shortcut = _profiles.PadButtons;
+        Log.Info($"[controller] shortcut: {(ControllerService.Shortcut == PadChord.None ? "none" : PadChord.Describe(ControllerService.Shortcut))}");
+    }
+
     private bool _resetPctTaken;
 
     /// <summary>The shortcut for "Reset 1% low" is only taken while the 1% low is on.</summary>
@@ -893,7 +918,8 @@ public sealed class App : Application
             autostart = _autostartOn,
             hotkey = HotkeyService.Describe(_profiles.PanelKeys),
             hotkeyNote = _shortcutNote,
-            padShortcut = _profiles.PadShortcut,
+            padShortcut = PadChord.Describe(_profiles.PadButtons),
+            padNote = _padNote,
             version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
