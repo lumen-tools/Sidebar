@@ -191,7 +191,9 @@ public sealed class App : Application
             if (_cursor is not null) _cursor.PanelOpen = open;
             Linger(open);
             UpdateCursor();
-            _padFocus?.PanelChanged();
+            // Always when it is switched on. Later only where nobody sees it: an exclusive game would go down with every closing.
+            if (!open && _cursor?.On == true && (_cursorFresh || !FullScreen.SeemsExclusive())) _padFocus?.LeaveAndComeBack();
+            if (!open) _cursorFresh = false;
             if (open) ControllerBridge.LogRumble();
             _engines.PanelChanged(open);
             if (open) _scaling?.Interrupted();
@@ -255,10 +257,12 @@ public sealed class App : Application
 
     // ---------- the controller as a mouse ----------
 
+    private bool _cursorFresh; // switched on just now, in the panel that is about to close
     private void SetCursor(bool on)
     {
         if (_cursor is null || _cursor.On == on) return;
         _cursor.On = on;
+        _cursorFresh = on;
         UpdateCursor();
     }
 
