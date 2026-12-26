@@ -421,10 +421,14 @@ public sealed class ProfileStore
         Save();
     }
 
-    /// <summary>The sound output and its mode are the same everywhere: they depend on what is connected, not on the game.</summary>
-    private static bool Shared(string key) => key is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio";
+    /// <summary>
+    /// The same everywhere, never per game: the sound output and its mode (they depend on what is connected), and what
+    /// WinGlass keeps for the whole program instead of in its profiles (its Advanced menu, Keep PC Awake, hotkeys).
+    /// </summary>
+    private static bool Shared(string key) => key is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio"
+        or "shaderFlipMode" or "shaderTearing" or "shaderMaxCaptureRate" or "shaderHdr" or "shaderKeepAwake" or "shaderKeyActive";
 
-    /// <summary>Gives every per-game profile the global sound output and mode (room and side/rear swap stay per game).</summary>
+    /// <summary>Gives every per-game profile the global sound output and mode (room and side/rear swap stay per game) and WinGlass's program settings.</summary>
     private static void ShareOutput(FileModel model)
     {
         foreach (var settings in model.Games.Values.Select(g => g.Settings))
@@ -435,6 +439,12 @@ public sealed class ProfileStore
             settings.SurroundDevice = model.Global.SurroundDevice;
             settings.SurroundAsio = model.Global.SurroundAsio;
             settings.SurroundLayout = model.Global.SurroundLayout;
+            settings.ShaderFlipMode = model.Global.ShaderFlipMode;
+            settings.ShaderTearing = model.Global.ShaderTearing;
+            settings.ShaderMaxCaptureRate = model.Global.ShaderMaxCaptureRate;
+            settings.ShaderHdr = model.Global.ShaderHdr;
+            settings.ShaderKeepAwake = model.Global.ShaderKeepAwake;
+            settings.ShaderKeyActive = model.Global.ShaderKeyActive;
         }
     }
 

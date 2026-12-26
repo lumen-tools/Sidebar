@@ -200,7 +200,7 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 ## Shader settings
 
-The Shader page is divided into submenus like WinGlass's menu, with the same names; the settings are per game like everything else:
+The Shader page is divided into submenus like WinGlass's menu, with the same names. What WinGlass saves in its profiles can be set per game; what it keeps for the whole program (*Advanced*, Keep PC Awake, the hotkey) is the same everywhere:
 
 - **Input:** Desktop (any screen) or the game; Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
 - **Processing:** Bilinear Filter, FPS, Keep PC Awake, the global hotkey *Shader Active*; under *Advanced* Use Flip Mode, Allow Tearing, Max Capture Rate and Use HDR.
