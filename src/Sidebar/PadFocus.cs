@@ -20,102 +20,41 @@ internal sealed class PadFocus : IDisposable
     /// <summary>What is pressed on the controller, on whatever way it is seen: buttons, and whether anything at all.</summary>
     public Func<(bool Buttons, bool Any)> Pressed { get; set; } = () => RealPad.InXboxMode ? PadSources.Used(PadSources.Read()) : (false, false);
     /// <summary>
-    /// Desktop Mode was switched on over a game: the game is left for a moment and comes back, exactly as when the user goes to
-    /// another window and returns. Only that makes Windows, Steam and the game itself settle anew who has the controller and
-    /// the mouse; a mere change of the keyboard focus often does not. A borderless game stays in view all the while; one in
-    /// exclusive full screen minimizes itself and is brought back.
+    /// Desktop Mode over a game, the panel closed: the mouse is for the game. Windows gives it the mouse, but tells it that it
+    /// has lost the keyboard focus, and many games then ignore the mouse until they are told otherwise. So the game is told that
+    /// it has the focus. The controller goes by who really has it, and stays with Sidebar.
     /// </summary>
-    public void LeaveAndComeBack()
+    public volatile bool Mouse;
+
+    /// <summary>The mouse starts to move after a rest.</summary>
+    public void MouseStarts() => _tell = true;
+
+    private volatile bool _tell;
+    private readonly List<long> _tellAt = new(); // Windows still sends the game a few changes of the focus after one was made
+
+    private void FocusChanged()
     {
         var now = Environment.TickCount64;
-        Interlocked.Exchange(ref _askedAt, now);
-        Interlocked.Exchange(ref _leaveAt, now + 150);
+        _tellAt.Clear();
+        foreach (var ms in new[] { 40, 200, 600 }) _tellAt.Add(now + ms);
     }
-    private long _leaveAt = long.MaxValue, _askedAt;
-    private long _takenAt; // when the game was last given to Sidebar anew
-    private static volatile bool _onTheWay;
-    /// <summary>The game is being left and brought back: nobody else pulls at it.</summary>
-    public static bool OnTheWay => _onTheWay;
 
-    private void LeaveAndComeBackNow(IntPtr game)
+    private void TellGame()
     {
-        var pid = Native.PidOf(game);
-        var since = Environment.TickCount64;
-        var exclusive = FullScreen.SeemsExclusive();
-        var wentDown = false;
-        _onTheWay = true;
-        Release(quiet: true); // no longer tied to the game's input
-        // Nothing to be seen and nothing to be hit, but a window that can be in front.
-        var other = CreateWindowExW(0x080000A0 /* LAYERED, TOOLWINDOW, TRANSPARENT */, "STATIC", "", 0x90000000 /* POPUP, VISIBLE */, -32000, -32000, 1, 1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        try
-        {
-            void Wait(int ms)
-            {
-                for (var until = Environment.TickCount64 + ms; Environment.TickCount64 < until;)
-                {
-                    MsgWaitForMultipleObjects(0, IntPtr.Zero, false, 5, 0x04FF);
-                    while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1)) DispatchMessageW(ref msg);
-                }
-            }
-            SetForegroundWindow(other);
-            for (var i = 0; i < 40 && Native.GetForegroundWindow() != other; i++) { if (i % 10 == 9) SetForegroundWindow(other); Wait(5); }
-            var left = Native.GetForegroundWindow() == other;
-            Wait(250);
-            long asked = 0;
-            for (var until = Environment.TickCount64 + 4000; Environment.TickCount64 < until && _running && Native.IsWindow(game);)
-            {
-                var now = Environment.TickCount64;
-                var down = Native.IsIconic(game);
-                wentDown |= down;
-                var front = Native.GetForegroundWindow();
-                if (!down && front != IntPtr.Zero && Native.PidOf(front) == pid) break;
-                if (now - asked >= (down ? 400 : 60))
-                {
-                    asked = now;
-                    if (down) Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
-                    Native.SetForegroundWindow(game);
-                }
-                Wait(5);
-            }
-            // At once, before the game has settled with the controller.
-            var at = Native.GetForegroundWindow();
-            if (Wanted && at != IntPtr.Zero && Native.PidOf(at) == pid && !Native.IsIconic(at) && !IsHungAppWindow(at)) Take(at, quiet: true);
-            Log.Info($"[controller] Desktop Mode: the game was left for a moment and is {(_child != IntPtr.Zero ? "back" : "not back")} after {Environment.TickCount64 - since} ms (left {left}, exclusive {exclusive}, minimized itself {wentDown})");
-        }
-        finally
-        {
-            if (other != IntPtr.Zero) DestroyWindow(other);
-            _onTheWay = false;
-        }
+        if (Mouse != _wasMouse) { _wasMouse = Mouse; _told = false; _grabs = 0; FocusChanged(); }
+        var due = _tell;
+        _tell = false;
+        var now = Environment.TickCount64;
+        while (_tellAt.Count > 0 && now >= _tellAt[0]) { _tellAt.RemoveAt(0); due = true; }
+        if (!due || !Mouse || GetFocus() != _child) return;
+        if (!_told) Log.Info("[controller] Desktop Mode: the game keeps taking the mouse");
+        _told = true;
+        _toldAt = now;
+        PostMessageW(_game, 0x0007 /* WM_SETFOCUS */, IntPtr.Zero, IntPtr.Zero);
     }
-
-    // ---------- the mouse for the game ----------
-    // Many games take the mouse only while they have the keyboard focus themselves, which Sidebar holds because of the
-    // controller. So every movement is sent with the focus at the game for just that moment.
-    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _forGame = new();
-    private readonly AutoResetEvent _wake = new(false);
-    /// <summary>For tests: 1 the game is told that it has the focus, 2 it has it for the moment, 3 both.</summary>
-    public int Way { get; set; } = 3;
-
-    /// <summary>Sends something to the game with the focus there. False: nothing is held, it can be sent as it is.</summary>
-    public bool ToGame(Action send)
-    {
-        if (_child == IntPtr.Zero || _onTheWay || !Wanted || Way == 0) return false;
-        _forGame.Enqueue(send);
-        _wake.Set();
-        return true;
-    }
-
-    private void SendToGame()
-    {
-        if (_forGame.IsEmpty) return;
-        var held = _child != IntPtr.Zero && Native.IsWindow(_child) && !_elsewhere;
-        if (held && (Way & 2) != 0) SetFocus(_game);
-        while (_forGame.TryDequeue(out var send)) send();
-        if (!held) return;
-        if ((Way & 2) != 0) SetFocus(_child);
-        if ((Way & 1) != 0) PostMessageW(_game, 0x0007 /* WM_SETFOCUS */, IntPtr.Zero, IntPtr.Zero);
-    }
+    private bool _wasMouse, _told;
+    private long _toldAt = long.MinValue / 2;
+    private int _grabs;
 
     private readonly Thread _thread;
     private volatile bool _running = true;
@@ -136,10 +75,8 @@ internal sealed class PadFocus : IDisposable
             try { Step(); }
             catch (Exception ex) { Log.Once("pad-focus", "[controller] keyboard focus: " + ex.Message); }
             // The window inside the game belongs to this thread: its messages are answered here, always.
-            var wake = _wake.SafeWaitHandle.DangerousGetHandle();
-            MsgWaitForMultipleObjects(1, ref wake, false, _child == IntPtr.Zero ? 20u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
+            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child == IntPtr.Zero ? 20u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
             while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1 /* PM_REMOVE */)) DispatchMessageW(ref msg);
-            try { SendToGame(); } catch (Exception ex) { Log.Once("pad-mouse", "[controller] mouse for the game: " + ex.Message); }
         }
         Release();
     }
@@ -158,12 +95,14 @@ internal sealed class PadFocus : IDisposable
         if (front != _game || !Native.IsWindow(_child)) { Release(); Take(front); }
         if (_child == IntPtr.Zero) return;
         // A click can give the focus back to the game's own window.
-        if (GetFocus() != _child) SetFocus(_child);
-        if (!Wanted) return;
-        if (Environment.TickCount64 < Interlocked.Read(ref _leaveAt) || Pressed().Buttons) return; // not with A still down
-        Interlocked.Exchange(ref _leaveAt, long.MaxValue);
-        // A game that was minimized for the panel has just come back by itself: that was it already.
-        if (_takenAt < Interlocked.Read(ref _askedAt)) LeaveAndComeBackNow(_game);
+        if (GetFocus() != _child)
+        {
+            SetFocus(_child);
+            // A game that takes it back whenever it is told so is not told again and again.
+            _grabs = Environment.TickCount64 - _toldAt < 300 ? _grabs + 1 : 0;
+            if (_grabs < 4) FocusChanged();
+        }
+        TellGame();
     }
 
     private long _pressedAt, _heldSince; // the last time a button was held, and since when
@@ -181,7 +120,7 @@ internal sealed class PadFocus : IDisposable
         return now - _pressedAt < 60 && now - _heldSince < 2000;
     }
 
-    private void Take(IntPtr game, bool quiet = false)
+    private void Take(IntPtr game)
     {
         var thread = Native.GetWindowThreadProcessId(game, out _);
         if (thread == 0) return;
@@ -189,12 +128,12 @@ internal sealed class PadFocus : IDisposable
         if (child == IntPtr.Zero) { Log.Once("pad-focus-window", $"[controller] no window in the game (Windows error {Marshal.GetLastWin32Error()})"); return; }
         _attached = Native.AttachThreadInput(Native.GetCurrentThreadId(), thread, true) ? thread : 0;
         (_game, _child) = (game, child);
-        _takenAt = Environment.TickCount64;
         SetFocus(child);
-        if (!quiet) Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
+        FocusChanged();
+        Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
     }
 
-    private void Release(bool quiet = false)
+    private void Release()
     {
         if (_child == IntPtr.Zero) return;
         var had = GetFocus() == _child;
@@ -202,7 +141,7 @@ internal sealed class PadFocus : IDisposable
         if (had && Native.IsWindow(_game) && !IsHungAppWindow(_game)) SetFocus(_game); // after it: a window that goes takes the focus along
         if (_attached != 0) Native.AttachThreadInput(Native.GetCurrentThreadId(), _attached, false);
         (_game, _child, _attached) = (IntPtr.Zero, IntPtr.Zero, 0);
-        if (!quiet) Log.Info("[controller] the game has the controller again");
+        Log.Info("[controller] the game has the controller again");
     }
 
     public void Dispose()
@@ -213,14 +152,12 @@ internal sealed class PadFocus : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; public uint priv; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjects(uint count, IntPtr handles, bool all, uint ms, uint mask);
-    [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjects(uint count, ref IntPtr handle, bool all, uint ms, uint mask);
-    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern bool PeekMessageW(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref MSG msg);
 }
