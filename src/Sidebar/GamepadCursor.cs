@@ -39,20 +39,24 @@ internal sealed class GamepadCursor : IDisposable
         long last = 0;
         while (_running)
         {
-            if (!_on) { Let(); _wake.WaitOne(); last = 0; continue; }
+            if (!_on) { Let(); Tell(); _wake.WaitOne(); last = 0; continue; }
             try
             {
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (PanelOpen) { Let(); last = 0; Thread.Sleep(50); continue; }
+                if (PanelOpen) { Let(); Tell(); last = 0; Thread.Sleep(50); continue; }
 
                 var seconds = last == 0 ? 0 : Math.Min(0.05, System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds);
                 last = now;
+                _told = false;
                 double x = 0, y = 0, scroll = 0;
                 byte rightTrigger = 0, leftTrigger = 0;
-                for (uint slot = 0; slot < 4; slot++)
+                var xbox = RealPad.InXboxMode;
+                for (uint slot = 0; slot < (xbox ? 1 : 4); slot++)
                 {
-                    if (ControllerBridge.IsVirtual((int)slot) || RealPad.Read(slot, out var state) != 0) continue;
-                    var pad = state.Gamepad;
+                    Native.XINPUT_GAMEPAD pad;
+                    if (xbox) pad = PadSources.Read();
+                    else if (ControllerBridge.IsVirtual((int)slot) || RealPad.Read(slot, out var state) != 0) continue;
+                    else pad = state.Gamepad;
                     var (px, py) = Stick(pad.sThumbRX, pad.sThumbRY);
                     if (Math.Abs(px) + Math.Abs(py) > Math.Abs(x) + Math.Abs(y)) (x, y) = (px, py);
                     var (_, w) = Stick(0, pad.sThumbLY);
@@ -68,7 +72,7 @@ internal sealed class GamepadCursor : IDisposable
                     restY -= y * speed * seconds;
                     int dx = (int)restX, dy = (int)restY;
                     restX -= dx; restY -= dy;
-                    if (dx != 0 || dy != 0) Move(dx, dy);
+                    if (dx != 0 || dy != 0) { Move(dx, dy); _moves++; }
                 }
                 else restX = restY = 0;
 
@@ -98,6 +102,16 @@ internal sealed class GamepadCursor : IDisposable
     {
         if (!held && trigger >= Pressed) { held = true; Send(down); }
         else if (held && trigger <= Released) { held = false; Send(up); }
+    }
+
+    private int _moves;
+    private bool _told = true;
+    private void Tell()
+    {
+        if (_told) return;
+        _told = true;
+        if (RealPad.InXboxMode) Log.Info($"[cursor] moved the mouse {_moves} times; the controller came through: {PadSources.TakeSeen()}");
+        _moves = 0;
     }
 
     /// <summary>No button stays pressed when the cursor stops.</summary>

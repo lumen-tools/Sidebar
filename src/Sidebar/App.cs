@@ -189,10 +189,10 @@ public sealed class App : Application
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
             if (_cursor is not null) _cursor.PanelOpen = open;
+            Linger(open);
             UpdateCursor();
             _padFocus?.PanelChanged();
             if (open) ControllerBridge.LogRumble();
-            _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
             if (open) _scaling?.Interrupted();
             if (open) { CheckImports(); _importTimer.Start(); } else _importTimer.Stop();
@@ -262,12 +262,42 @@ public sealed class App : Application
         UpdateCursor();
     }
 
+    // The panel has closed: read on until the button that closed it is let go, so that the game does not get it (PadFocus).
+    private System.Windows.Threading.DispatcherTimer? _lingerTimer;
+    private bool _lingers;
+    private long _closedAt;
+    private void Linger(bool open)
+    {
+        _lingers = !open;
+        _closedAt = Environment.TickCount64;
+        if (_lingerTimer is null)
+        {
+            _lingerTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+            _lingerTimer.Tick += (_, _) =>
+            {
+                if (_lingers && Environment.TickCount64 - _closedAt < 2500 && RealPad.InXboxMode && PadSources.Used(PadSources.Read()).Buttons) return;
+                _lingerTimer.Stop();
+                if (!_lingers) return;
+                _lingers = false;
+                UpdateCursor();
+            };
+        }
+        if (open) _lingerTimer.Stop(); else _lingerTimer.Start();
+    }
+
+    private bool ReadsPage => (_cursor?.On == true || _panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
+
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
         if (_padFocus is not null) _padFocus.Wanted = mouse || _panel?.IsOpen == true;
+        // Desktop Mode, too: the page often still gets the controller when Sidebar itself does not.
+        var read = ReadsPage;
+        _panel?.KeepPageAwake(read && !_panel.IsOpen);
+        _panel?.Send(new { type = "pad", on = read });
+        if (!read) PadSources.Set(PadSources.Page, default); // nothing stays pressed
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
     }
 
@@ -413,8 +443,18 @@ public sealed class App : Application
                 _pageReadyAt = DateTime.UtcNow;
                 OpenIfWaiting();
                 break;
-            case "pad" when RealPad.InXboxMode && _panel?.IsOpen == true && msg.TryGetProperty("buttons", out var pb) && pb.TryGetUInt16(out var pageButtons):
+            case "pad" when ReadsPage && msg.TryGetProperty("buttons", out var pb) && pb.TryGetUInt16(out var pageButtons):
                 RawPad.FromPage(pageButtons);
+                if (msg.TryGetProperty("sticks", out var sticks) && sticks.ValueKind == JsonValueKind.Array && sticks.GetArrayLength() == 6)
+                {
+                    short Axis(int i, int sign) => (short)Math.Clamp(sticks[i].GetDouble() * 32767 * sign, -32767, 32767);
+                    PadSources.Set(PadSources.Page, new Native.XINPUT_GAMEPAD
+                    {
+                        wButtons = msg.TryGetProperty("only", out var only) && only.TryGetUInt16(out var pure) ? pure : pageButtons,
+                        sThumbLX = Axis(0, 1), sThumbLY = Axis(1, -1), sThumbRX = Axis(2, 1), sThumbRY = Axis(3, -1), // down is positive on a page
+                        bLeftTrigger = (byte)Math.Clamp(sticks[4].GetDouble() * 255, 0, 255), bRightTrigger = (byte)Math.Clamp(sticks[5].GetDouble() * 255, 0, 255),
+                    });
+                }
                 break;
             case "close":
                 ClosePanel();

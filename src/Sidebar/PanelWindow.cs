@@ -261,12 +261,24 @@ public sealed class PanelWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
 
+    /// <summary>Desktop Mode in Xbox mode: the page of the closed panel goes on as if it were in front, or it is given no controller.</summary>
+    public async void KeepPageAwake(bool on)
+    {
+        if (!on && !_awake) return;
+        _awake = on;
+        if (!on && _open) return; // the open panel decides itself
+        try { if (_web.CoreWebView2 is { } core) await core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", on ? "{\"enabled\":true}" : "{\"enabled\":false}"); }
+        catch (Exception ex) { Log.Once("panel-awake", "[panel] the page could not be kept awake: " + ex.Message); }
+    }
+    private bool _awake;
+
     /// <summary>A dialog of Windows needs the focus: from here on the panel is an active window like any other.</summary>
     private void EndInput()
     {
         if (_input is null) return;
         _input.Dispose();
         _input = null;
+        if (_awake && !_open) KeepPageAwake(true); // it was switched off with the input
         SetNoActivate(false);
         if (_open) LetThrough(false); // it goes on as a normal window; closing, it stays so until it is off the screen
     }
