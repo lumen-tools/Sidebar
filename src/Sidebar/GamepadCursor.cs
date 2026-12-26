@@ -15,6 +15,8 @@ internal sealed class GamepadCursor : IDisposable
     private bool _left, _right; // mouse buttons held down by the triggers
 
     public volatile bool PanelOpen;
+    /// <summary>A game is in front (it may read the mouse's movements themselves, not the pointer's place).</summary>
+    public Func<bool>? InGame { get; set; }
 
     public GamepadCursor()
     {
@@ -105,9 +107,13 @@ internal sealed class GamepadCursor : IDisposable
         if (_right) { _right = false; Send(0x0010); }
     }
 
-    /// <summary>To an exact place, so Windows' pointer acceleration does not change the speed.</summary>
-    private static void Move(int dx, int dy)
+    /// <summary>
+    /// To an exact place, so Windows' pointer acceleration does not change the speed. In a game as a movement, like a real
+    /// mouse: games that read the mouse directly do not understand places.
+    /// </summary>
+    private void Move(int dx, int dy)
     {
+        if (InGame?.Invoke() == true) { Send(0x0001 /* MOVE */, dx, dy); return; }
         if (!GetCursorPos(out var at)) return;
         int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
         if (width < 2 || height < 2) return;

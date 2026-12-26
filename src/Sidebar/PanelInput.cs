@@ -32,8 +32,6 @@ internal sealed class PanelInput : IDisposable
         (_x, _y) = (width / 2, height / 3);
         Call("Emulation.setFocusEmulationEnabled", new { enabled = true });
         _pointer = new PointerWindow(excludedFromCapture);
-        _pointer.Show();
-        _pointer.MoveTo(_left + _x, _top + _y);
         _guard = new InputGuard(game, leaveToOthers);
         _guard.Moved += Move;
         _guard.Button += (button, down) => 
@@ -43,11 +41,13 @@ internal sealed class PanelInput : IDisposable
             else Post(() => Press(button, down, x, y));
         };
         _guard.Wheel += amount => { var (x, y) = At(); if (x >= 0) Post(() => Call("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY = -amount })); };
-        _guard.Key += key => { var text = key.Down ? Typed(key) : ""; Post(() => Key(key, text)); };
+        _guard.Key += key => { if (key.Down) _dispatcher.BeginInvoke(HidePointer); var text = key.Down ? Typed(key) : ""; Post(() => Key(key, text)); };
         _guard.Lost += () => _dispatcher.BeginInvoke(lost);
     }
 
     public bool UserLeaves => _guard.UserLeaves;
+
+    public void HidePointer() { if (!_ended && _pointer.IsVisible) _pointer.MoveTo(-32000, -32000); }
 
     private (double X, double Y) At() { lock (_gate) return (_x / _scale, _y / _scale); }
 
@@ -63,6 +63,7 @@ internal sealed class PanelInput : IDisposable
         {
             int px, py;
             lock (_gate) { _moving = false; (px, py) = (_x, _y); }
+            if (!_pointer.IsVisible) _pointer.Show(); // only once the mouse is used
             _pointer.MoveTo(_left + px, _top + py);
             // Beside the panel no row stays under the pointer; a slider that is held follows it.
             var (x, y) = px < 0 && _buttons == 0 ? (-1, -1) : (px / _scale, py / _scale);

@@ -50,8 +50,22 @@ public sealed class PanelWindow : Window
         // It has minimized itself under the panel before, or Windows does not say: the orderly way, never by surprise.
         _ownsScreen = owned == true || seems && (owned is null || _wentDown == Native.PidOf(game));
         Log.Info($"[panel] full screen game: takes itself for exclusive {seems}, really owns the screen {(owned is null ? "unknown" : owned)} (0x{FullScreen.LastStatus:X8})");
+        if (PadReachesGame?.Invoke(game) == true)
+        {
+            // With the game in front it would get the controller too (always in Xbox mode). So the panel takes the focus as
+            // ever; a game that cannot stand that is minimized in the orderly way, and comes back.
+            Log.Info("[panel] the controller cannot be kept from a game in front: the panel takes the focus");
+            _ownsScreen |= seems;
+            return false;
+        }
         return owned == false && !_ownsScreen;
     }
+
+    /// <summary>A controller is there, and Sidebar cannot hide it from this game (by its window).</summary>
+    public Func<IntPtr, bool>? PadReachesGame { get; set; }
+
+    /// <summary>The controller is used: the mouse pointer goes until the mouse is moved again.</summary>
+    public void HidePointer() => _input?.HidePointer();
 
     private uint _wentDown; // the running game (pid) that minimized itself although the panel did not take the focus
 

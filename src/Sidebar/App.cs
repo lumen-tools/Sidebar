@@ -189,6 +189,8 @@ public sealed class App : Application
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
             if (!open) { _meterTimer.Stop(); _loopback.Stop(); }
         };
+        _panel.PadReachesGame = game => _bridge?.Reaches(Native.PidOf(game)) == true;
+        if (_cursor is not null) _cursor.InGame = () => _games?.Current is { } g && Native.InFront(Native.PidOf(g.Window));
         _panel.Scaling = () => _engines.FrameGenActive;
         _panel.CloseScaling = () => _engines.CloseScalingForPanel();
         _panel.SlideInFinished += () =>
@@ -216,7 +218,7 @@ public sealed class App : Application
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
-        _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
+        _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);
         ApplyCurrent();
@@ -698,6 +700,8 @@ public sealed class App : Application
                 break;
             case "cursor" when msg.TryGetProperty("value", out var cu):
                 SetCursor(cu.ValueKind == JsonValueKind.True);
+                // Switched on to be used now: while the panel is out the controller moves in the panel.
+                if (cu.ValueKind == JsonValueKind.True && _panel?.IsOpen == true) ClosePanel();
                 PushState();
                 break;
             case "autostart" when msg.TryGetProperty("value", out var a):
