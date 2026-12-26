@@ -1165,7 +1165,7 @@ const NEEDS = {
   lossless: "Lossless Scaling is not installed \u00b7 see Check installed programs",
 };
 
-// Lossless Scaling could not scale this game and is off for it until the user switches it on again.
+// Lossless Scaling could not scale this game: the question stays until it scales it or is switched off.
 function scalingOff(s) { return !!(state.scalingOff && s.lsEnabled && s.scaleStart !== "manual"); }
 
 function lsSwitchRow(s) {
@@ -1178,7 +1178,7 @@ function lsSwitchRow(s) {
   else parts.push("Scaling off");
   const what = parts.join(" \u00b7 ");
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
-    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : scalingOff(s) ? "\u26a0 Couldn't scale this game" : ((state.status || {}).scalingFailed ? "\u26a0 " + state.status.scalingFailed : (state.status || {}).frameGen || what) };
+    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : scalingOff(s) ? "\u26a0 Couldn't scale this game" : (s.scaleStart === "manual" && (state.status || {}).scalingFailed ? "\u26a0 " + state.status.scalingFailed : (state.status || {}).frameGen || what) };
 }
 
 
@@ -1710,7 +1710,9 @@ function switchPage(dir) {
 
 function dropRemove() { if (removePicked) { removePicked = ""; render(); } }
 
+let shownAt = -1000; // a press from just before the panel came must not choose anything in it
 function nav(key) {
+  if (key === "a" && performance.now() - shownAt < 400) return;
   if (state.padNote === "asking") { if (key === "b") send({ type: "padKeys", value: false }); return; }
   if (state.hotkeyNote === "asking") { if (key === "b") send({ type: "panelKeys", value: false }); return; }
   if (capturingPct) { if (key === "b") endPctCapture(); return; }
@@ -1833,6 +1835,7 @@ if (host) {
       showPointer(false);
       nav(msg.key);
     } else if (msg.type === "shown") {
+      shownAt = performance.now();
       showPointer(false);
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
       else { send({ type: "components" }); reopen(); }

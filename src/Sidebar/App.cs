@@ -52,6 +52,7 @@ public sealed class App : Application
     private GamepadCursor? _cursor;
     private PadFocus? _padFocus;
     private GameTracker? _games;
+    private ScalingQuestion? _scaling;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
     private readonly Audio.LoopbackMeter _loopback = new();
@@ -127,12 +128,15 @@ public sealed class App : Application
         _games.Changed += game =>
         {
             Log.Info($"Game: {game?.Exe ?? "none"}");
+            _scaling?.GameChanged(game?.Exe);
             ApplyCurrent();
             PushState();
         };
 
-        _engines.ScalingIsOff = _profiles.ScalingIsOff;
-        _engines.CouldNotScale += exe => Dispatcher.BeginInvoke(() => { _profiles.SetScalingOff(exe, true); ApplyCurrent(); PushState(); });
+        _scaling = new ScalingQuestion(_profiles.ScalingIsOff, _profiles.SetScalingOff, () => { ApplyCurrent(); PushState(); });
+        _engines.ScalingIsOff = _scaling.IsOff;
+        _engines.CouldNotScale += exe => Dispatcher.BeginInvoke(() => _scaling.Failed(exe));
+        _engines.Scaled += exe => Dispatcher.BeginInvoke(() => _scaling.Scaled(exe));
 
         _panel = new PanelWindow();
         // Shader over the whole screen: the panel stays out of it (see ShaderEngine).
@@ -189,6 +193,7 @@ public sealed class App : Application
             if (open) ControllerBridge.LogRumble();
             _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
+            if (open) _scaling?.Interrupted();
             if (open) { CheckImports(); _importTimer.Start(); } else _importTimer.Stop();
             // Channel meter: only measured for the panel while it is open (20 times a second).
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
@@ -440,9 +445,7 @@ public sealed class App : Application
                 ClosePanel();
                 break;
             case "lsAgain" when _games?.Current is { } tryGame:
-                _profiles.SetScalingOff(tryGame.Exe, false);
-                ApplyCurrent();
-                PushState();
+                _scaling?.TryAgain(tryGame.Exe);
                 ClosePanel(); // it scales with the panel closed
                 break;
             case "overlayResetPct":
@@ -690,7 +693,7 @@ public sealed class App : Application
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v))
                 {
-                    if (k.GetString() == "lsEnabled" && v.ValueKind == JsonValueKind.True && _games?.Current is { } lsGame) _profiles.SetScalingOff(lsGame.Exe, false); // switched on by hand
+                    if (k.GetString() == "lsEnabled" && _games?.Current is { } lsGame) _scaling?.Switched(lsGame.Exe);
                     if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom")
                         ShowSwitching(); // at once, before the sound engine gets to it
                     ApplyCurrent();
@@ -916,7 +919,7 @@ public sealed class App : Application
             look = _profiles.Look,
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
             overlayHidden = _profiles.OverlayHidden,
-            scalingOff = _profiles.ScalingIsOff(game?.Exe),
+            scalingOff = _scaling?.Asked(game?.Exe) == true,
             resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,
             resetPctTaken = _resetPctTaken,
             perGame = _profiles.UsesPerGame(game?.Exe),
