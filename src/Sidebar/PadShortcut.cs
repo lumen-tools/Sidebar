@@ -31,10 +31,11 @@ public static class PadChord
     public static string Describe(int chord) => string.Join(" + ", Names.Where(n => (chord & n.Bit) != 0).Select(n => n.Name));
 }
 
-/// <summary>Keeps the shortcut from the game: the button that completes it (and after closing the panel all of it) until it is let go.</summary>
+/// <summary>Keeps the shortcut from the game: the button that completes it, and after closing the panel everything still held, until it is let go.</summary>
 public sealed class PadShortcut
 {
     private int _last, _hidden;
+    private bool _wasOpen;
 
     /// <summary>What the game may see of the buttons. To be asked for every state of the controller, also while the panel is out.</summary>
     public int ForGame(int buttons, int chord, bool panelOpen)
@@ -42,6 +43,8 @@ public sealed class PadShortcut
         var pressed = buttons & ~_last;
         _last = buttons;
         if (PadChord.Completed(chord, buttons, pressed)) _hidden |= panelOpen ? chord : pressed & chord;
+        if (_wasOpen && !panelOpen) _hidden |= buttons; // what closed the panel (A, B) is not a press in the game
+        _wasOpen = panelOpen;
         _hidden &= buttons; // let go: the game's again
         return buttons & ~_hidden;
     }
