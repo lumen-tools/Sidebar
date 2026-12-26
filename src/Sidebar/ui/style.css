@@ -211,3 +211,5 @@ button { font: inherit; color: inherit; }
 .picker-item.focus { background: var(--on); }
 .shortcut { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .remove-x.picked { box-shadow: inset 0 0 0 2px var(--ring); }
+.shortcut .action { width: 164px; padding: 0 8px; }
+.no-remove { width: 36px; }

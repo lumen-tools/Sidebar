@@ -1462,7 +1462,7 @@ function render() {
         x.setAttribute("aria-label", "Remove the shortcut");
         x.addEventListener("click", (e) => { e.stopPropagation(); row.remove(); });
         group.append(x);
-      }
+      } else group.append(el("div", "no-remove")); // its place stays, so the buttons are in line
       r.append(group);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
