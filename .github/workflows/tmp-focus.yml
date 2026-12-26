@@ -5,4 +5,4 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: dotnet run --project keytest -c Release
+      - run: dotnet run --project mousetest -c Release
