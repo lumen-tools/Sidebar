@@ -31,6 +31,7 @@ public sealed class EngineHost : IDisposable
     private readonly RtssEngine _fps = new();
     private readonly TdpEngine _tdp = new();
     private readonly ShaderEngine _shader = new();
+    public bool ShaderSnapshot(string file) => _shader.Snapshot(file);
     private readonly SurroundEngine _surround = new();
     private readonly FrameGenEngine _frameGen = new();
     private readonly HwInfoEngine _hwinfo = new();

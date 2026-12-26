@@ -35,7 +35,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt-vibe/notexture-any-game", shaderSource: "native", shaderPixelSize: "1", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderWindowTitle: "", shaderDevice: "", shaderDeviceFormat: "", shaderOutput: "", shaderCrop: "0 0 0 0", shaderArea: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderRetain: false, shaderAspect: "1", shaderKeepAwake: false, shaderHotkeys: true, shaderKeyScreenshot: 1619, shaderKeyActive: 0, shaderKeyCursor: 0, shaderKeyPause: 0, shaderProfileFile: "", speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
   autostart: false,
@@ -52,11 +52,14 @@ const BACK_ARROW = -1;
 
 // The six plugins, as in Decky: each has a switch on the overview and a page of its own (LB / RB go through them).
 const PLUGINS = ["overlay", "fps", "tdp", "lossless", "shader", "sound", "desktop"];
-const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels", "settings", "setup"];
-let shaderStates = [];        // save states (Documents\Sidebar\Save States)
-let statesFolder = "";
-let stateName = "";           // the name typed for a new save state
-let deleteArmed = "";         // a save state whose delete waits for a second press
+const ALL_PAGES = ["home", ...PLUGINS, "shaderBrowse", "shaderProfiles", "overlayHidden", "autoeq", "channels", "settings", "setup"];
+let shaderProfiles = { items: [], recent: [], folder: "", error: "" }; // WinGlass's profiles (.sgp)
+let shaderInputs = { windows: [], devices: null }; // WinGlass's Input menu; devices: null until they were asked for
+let shaderFavorites = [];     // WinGlass's "Personal Favorites"
+let shaderQuery = "";         // search in the shader library
+let snapshotNote = "";
+let profileName = "";         // the name typed for "Save profile as..."
+let deleteArmed = "";         // a profile whose delete waits for a second press
 let eqQuery = "";            // AutoEq search text
 let eqResults = [];          // [{ name, source, path }]
 let eqStatus = "";           // what the search or download says
@@ -77,7 +80,7 @@ function openPage(p) {
   if (locked(p)) p = "home";
   endPctCapture();
   closePicker();
-  if (p === "shader") send({ type: "shaderParams" });
+  if (p === "shader") { snapshotNote = ""; send({ type: "shaderParams" }); send({ type: "shaderInputs", devices: state.settings.shaderScope === "device" && !shaderInputs.devices }); }
   page = p;
   focusIndex = 0;
   render();
@@ -601,47 +604,69 @@ function openShaderBrowser() {
 }
 
 // A folder browser over all WinGlass presets ("category/sub/name"): folders first, then the presets here.
-/// Save states, as in Decky Glass: preset, pixel size, bilinear and all parameters under a name; loaded with A or a
-/// click; deleted with the delete row (asks for a second press).
-function shaderStatesRows() {
+/// WinGlass's profiles (.sgp): "Save profile as...", "Load profile..." and "Recent profiles", the same files in both programs.
+function shaderProfilesRows() {
   const s = state.settings;
-  const short = presetName(s.shaderPreset || "").replace(/\.slangp?$/i, "");
-  const saveState = (v) => { const name = (v || "").trim() || `${short}-${s.shaderPixelSize || 1}x`; send({ type: "shaderStateSave", name }); stateName = ""; };
+  const short = `${presetName(s.shaderPreset || "").replace(/\.slangp?$/i, "")}-${s.shaderPixelSize || 1}x`;
+  const save = (v) => { send({ type: "shaderProfileSave", name: (v || "").trim() || short }); profileName = ""; };
+  const row = (p, prefix) => ({ kind: "action", id: prefix + p.id, label: (s.shaderProfileFile && s.shaderProfileFile.toLowerCase() === p.id.toLowerCase() ? "\u2713 " : "") + p.name,
+    sub: [p.preset, p.pixelSize && "pixel size " + p.pixelSize].filter(Boolean).join(" \u00b7 "), run: () => send({ type: "shaderProfileLoad", id: p.id }) });
   const rows = [
-    { heading: "Save the current settings" },
-    { kind: "search", id: "stateName", label: "Name", value: stateName, placeholder: `e.g. ${short}-${s.shaderPixelSize || 1}x`,
-      onInput: (v) => { stateName = v; },
-      run: (v) => saveState(v) },
-    { kind: "action", id: "saveState", label: "Save", sub: "Saves the shader, pixel size, bilinear and all parameters (replaces one with the same name)",
-      run: () => saveState(stateName) },
-    { heading: "Save states" },
+    { heading: "Load profile" },
+    { kind: "action", id: "loadProfile", label: "Load profile\u2026", sub: "Any WinGlass profile (.sgp) on this PC", run: () => send({ type: "shaderProfileLoad" }) },
+    ...(shaderProfiles.error ? [{ kind: "note", tone: "warn", text: shaderProfiles.error }] : []),
+    ...shaderProfiles.items.map((p) => row(p, "profile-")),
+    { heading: "Recent profiles" },
+    ...(shaderProfiles.recent.length ? shaderProfiles.recent.map((p) => row(p, "recent-")) : [{ kind: "note", text: "Profiles from other folders, also those of WinGlass on this PC." }]),
+    { heading: "Save profile as" },
+    { kind: "search", id: "profileName", label: "Name", value: profileName, placeholder: `e.g. ${short}`, onInput: (v) => { profileName = v; }, run: save },
+    { kind: "action", id: "saveProfile", label: "Save profile", sub: "Every setting of this page, for Sidebar and WinGlass (replaces one with the same name)", run: () => save(profileName) },
+    { kind: "action", id: "saveProfileAs", label: "Save profile as\u2026", sub: "In a folder of your choice", run: () => send({ type: "shaderProfileSaveAs" }) },
   ];
-  if (!shaderStates.length) rows.push({ kind: "note", text: "No save states yet." });
-  for (const st of shaderStates) {
-    const loaded = s.shaderState && s.shaderState.toLowerCase() === st.name.toLowerCase();
-    rows.push({ kind: "action", id: "state-" + st.name, label: (loaded ? "\u2713 " : "") + st.name,
-      sub: `${presetName(st.preset)} \u00b7 pixel size ${st.pixelSize}`,
-      run: () => { send({ type: "shaderStateLoad", name: st.name }); openPage("shader"); } });
-  }
-  if (shaderStates.length) {
+  if (shaderProfiles.items.length) {
     rows.push({ heading: "Delete" });
-    for (const st of shaderStates)
-      rows.push({ kind: "action", id: "del-" + st.name, danger: true,
-        label: deleteArmed === st.name ? `Press again to delete \u201c${st.name}\u201d` : `Delete \u201c${st.name}\u201d`,
+    for (const p of shaderProfiles.items)
+      rows.push({ kind: "action", id: "del-" + p.id, danger: true,
+        label: deleteArmed === p.id ? `Press again to delete \u201c${p.name}\u201d` : `Delete \u201c${p.name}\u201d`,
         run: () => {
-          if (deleteArmed !== st.name) { deleteArmed = st.name; render(); return; }
-          deleteArmed = ""; send({ type: "shaderStateDelete", name: st.name });
+          if (deleteArmed !== p.id) { deleteArmed = p.id; render(); return; }
+          deleteArmed = ""; send({ type: "shaderProfileDelete", id: p.id });
         } });
   }
   rows.push({ heading: "Backup" });
-  rows.push({ kind: "action", id: "openStatesFolder", label: "Open the save states folder", run: () => send({ type: "openStatesFolder" }) });
-  rows.push({ kind: "note", text: `Each save state is a file in ${statesFolder || "Documents\\Sidebar\\Save States"}. Copy the folder to back them up; on another PC, put it in the same place and the save states appear here.` });
+  rows.push({ kind: "action", id: "openProfilesFolder", label: "Open the profiles folder", run: () => send({ type: "openProfilesFolder" }) });
+  rows.push({ kind: "note", text: `Profiles are the same .sgp files as WinGlass's, in ${shaderProfiles.folder || "Documents\\Sidebar\\Profiles"}. Put WinGlass profiles into this folder and they appear here; WinGlass loads the ones saved here.` });
   return rows;
+}
+
+// WinGlass's own list, by name ("Community Favorites" in its library).
+const COMMUNITY_FAVORITES = ["bayer_4x4", "crt-geom", "crt-guest-advanced-ntsc", "crt-mattias", "crt-royale", "ega", "fxaa", "gb-pocket", "gtu-v050",
+  "image-adjustment", "kawase_glow", "MegaBezel_STD", "MMJ_Cel_Shader", "newpixie-crt", "ntsc-vcr", "pal-r57shell", "scalefx", "scanline", "supereagle",
+  "technicolor", "uborder-bezel-reflections", "vhs"];
+
+function choosePreset(id) {
+  state.settings.shaderPreset = id;
+  send({ type: "set", key: "shaderPreset", value: id });
+  if (page !== "shader") openPage("shader"); // with this preset's parameters
+  else { send({ type: "shaderParams" }); render(); }
+}
+function presetRow(id, full) {
+  return { kind: "action", id: "p-" + id, label: (id === state.settings.shaderPreset ? "\u2713 " : "") + presetName(id),
+    sub: full ? id.slice(0, id.lastIndexOf("/")) : "", run: () => choosePreset(id) };
+}
+function favoriteRows(name) {
+  const ids = name === "Personal Favorites" ? shaderFavorites
+    : COMMUNITY_FAVORITES.map((n) => shaderList.find((id) => presetName(id) === n)).filter(Boolean);
+  return [{ heading: "All \u203a " + name },
+    { kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } },
+    ...ids.map((id) => presetRow(id, true)),
+    ...(ids.length ? [] : [{ kind: "note", text: "None yet. Add one on the Shader page: Add Favorite." }])];
 }
 
 function shaderBrowseRows() {
   if (browsePath === null) browsePath = [];
   if (browsePath[0] === "Imported") return importedRows();
+  if (browsePath[0] === "Personal Favorites" || browsePath[0] === "Community Favorites") return favoriteRows(browsePath[0]);
   const s = state.settings;
   const here = browsePath.join("/");
   const rows = [
@@ -649,9 +674,21 @@ function shaderBrowseRows() {
   ];
   if (browsePath.length) rows.push({ kind: "action", id: "up", label: "\u2039 Back", run: () => { browsePath.pop(); focusIndex = 0; render(); } });
 
-  if (!browsePath.length)
+  if (!browsePath.length) {
+    rows.push({ kind: "search", id: "shaderSearch", label: "Search", value: shaderQuery, placeholder: "e.g. crt-geom", onInput: (v) => { shaderQuery = v; }, run: () => { render(); focusSearch(); } });
+    rows.push({ kind: "action", id: "runShaderSearch", label: "Search", run: () => render() });
+    const words = shaderQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) {
+      const hits = [...shaderImports, ...shaderList].filter((id) => words.every((w) => id.toLowerCase().includes(w)));
+      rows.push({ heading: `Results (${hits.length})` }, ...hits.slice(0, 200).map((id) => presetRow(id, true)),
+        { kind: "action", id: "clearShaderSearch", label: "Clear the search", run: () => { shaderQuery = ""; focusIndex = 0; render(); } });
+      return rows;
+    }
+    for (const name of ["Personal Favorites", "Community Favorites"])
+      rows.push({ kind: "action", id: "f-" + name, label: name + "  \u203a", run: () => { browsePath.push(name); focusIndex = 0; render(); } });
     rows.push({ kind: "action", id: "f-Imported", label: "Imported  \u203a", sub: shaderImports.length ? shaderImports.length + (shaderImports.length === 1 ? " shader" : " shaders") : "Your own .slangp and .slang files",
       run: () => { browsePath.push("Imported"); focusIndex = 0; render(); } });
+  }
   const folders = new Map();
   const presets = [];
   for (const id of shaderList) {
@@ -710,7 +747,7 @@ function rowsFor(p) {
     case "lossless": return [...losslessRows(), ...resetRows("lossless", "Lossless Scaling")];
     case "shader": return [...shaderRows(), ...resetRows("shader", "Shader")];
     case "shaderBrowse": return shaderBrowseRows();
-    case "shaderStates": return shaderStatesRows();
+    case "shaderProfiles": return shaderProfilesRows();
     case "overlayHidden": return overlayHiddenRows();
     case "sound": return [...soundRows(), ...resetRows("sound", "Sound")];
     case "desktop": return desktopRows();
@@ -835,26 +872,163 @@ function decimals(step) {
   return t.includes("e-") ? parseInt(t.split("e-")[1], 10) : t.includes(".") ? Math.min(4, t.split(".")[1].length) : 0;
 }
 
+// WinGlass's Input menu.
+function shaderInputRows(s) {
+  const scope = s.shaderScope || "global";
+  const displays = state.displays || [];
+  const rows = [
+    { heading: "Input" },
+    { kind: "cycle", id: "shaderScope", label: "Input", value: scope,
+      sub: { global: "The whole screen, Windows too \u00b7 never Sidebar", game: "Only the game window", window: "Another open window", device: "A capture card or camera" }[scope],
+      options: [["global", "Desktop"], ["game", "Window: the game"], ["window", "Window"], ["device", "Device"]],
+      set: (v) => {
+        setSetting("shaderScope", v);
+        if (v === "window" || v === "device") send({ type: "shaderInputs", devices: v === "device" });
+      } },
+  ];
+  if (scope === "global" && displays.length > 1)
+    rows.push({ kind: "cycle", stack: true, id: "shaderDisplay", label: "Desktop", value: s.shaderDisplay || "", options: [["", "Primary screen"], ...displays.map((d) => [d.id, d.name])] });
+  if (scope === "window") {
+    const titles = shaderInputs.windows.slice();
+    if (s.shaderWindowTitle && !titles.includes(s.shaderWindowTitle)) titles.unshift(s.shaderWindowTitle);
+    rows.push({ kind: "cycle", stack: true, id: "shaderWindowTitle", label: "Window", value: s.shaderWindowTitle || "",
+      options: [...(s.shaderWindowTitle ? [] : [["", "Choose\u2026"]]), ...titles.map((w) => [w, w])] });
+  }
+  if (scope === "device") {
+    const list = [];
+    for (const d of shaderInputs.devices || []) for (const [id, name] of d.formats) list.push([JSON.stringify([d.name, id]), `${d.name} \u00b7 ${name}`]);
+    const now = s.shaderDevice ? JSON.stringify([s.shaderDevice, s.shaderDeviceFormat]) : "";
+    if (now && !list.some(([v]) => v === now)) list.unshift([now, s.shaderDevice]);
+    if (!list.length) rows.push({ kind: "note", text: shaderInputs.devices ? "No capture devices" : "Looking for capture devices\u2026" });
+    else rows.push({ kind: "cycle", stack: true, id: "shaderDevice", label: "Device", value: now, options: now ? list : [["", "Choose\u2026"], ...list],
+      set: (v) => {
+        if (!v) return;
+        const [name, format] = JSON.parse(v);
+        state.settings.shaderDevice = name; state.settings.shaderDeviceFormat = format;
+        send({ type: "set", key: "shaderDevice", value: { name, format } });
+        render();
+      } });
+  }
+  // Four numbers in one setting: left top right bottom.
+  const sides = (key, names, min, max) => names.map(([label, i]) => ({ kind: "slider", id: `${key}:${i}`, label, min, max, step: 1, editable: true, unit: "px", zeroIsValue: true,
+    value: parseInt((s[key] || "0 0 0 0").split(" ")[i], 10) || 0, format: (n) => `${n} px`, delay: 120,
+    commit: (n) => {
+      const v = (state.settings[key] || "0 0 0 0").split(" ");
+      const width = v[2] - v[0], height = v[3] - v[1];
+      v[i] = String(n);
+      if (key === "shaderArea") { v[2] = String(+v[0] + width); v[3] = String(+v[1] + height); }
+      state.settings[key] = v.join(" ");
+      send({ type: "set", key, value: v.join(" ") });
+    } }));
+  if (scope === "global") {
+    const [l, , right] = (s.shaderArea || "0 0 0 0").split(" ").map(Number);
+    const locked = right - l !== 0;
+    rows.push({ kind: "switch", id: "shaderLock", label: "Lock Current Area", value: locked, sub: "The part of the desktop that is shown stays the same",
+      set: (v) => setSetting("shaderArea", v ? "0 0 1920 1080" : "0 0 0 0") });
+    if (locked) rows.push(...sides("shaderArea", [["Left", 0], ["Top", 1]], 0, 7680));
+  } else rows.push({ heading: "Crop" }, ...sides("shaderCrop", [["Top", 1], ["Right", 2], ["Bottom", 3], ["Left", 0]], 0, 2000));
+  rows.push({ kind: "switch", id: "shaderCursor", label: "Capture Cursor", value: !!s.shaderCursor, sub: "The pointer goes through the shader too" });
+  return rows;
+}
+
+const ASPECTS = [["1", "None"], ["1.2", "x1.2 (DOS, NTSC)"], ["0.94", "x0.94 (PAL)"], ["0.8", "x0.8 (NES)"], ["0.86", "x0.86 (SNES)"], ["0.5", "x0.5 (double wide)"],
+  ["2.0", "x2.0 (double tall)"], ["custom", "Custom"], ["0", "Stretch"]];
+let customAspect = false;
+
+// WinGlass's Output menu.
+function shaderOutputRows(s) {
+  const desktop = (s.shaderScope || "global") === "global";
+  const displays = state.displays || [];
+  const mode = s.shaderMode || (desktop ? "glass" : "clone");
+  const aspect = s.shaderAspect || "1";
+  const custom = customAspect || !ASPECTS.some(([v]) => v === aspect);
+  const scale = aspect === "0" ? "Free" : desktop ? (!s.shaderScale || s.shaderScale === "Free" ? "100" : s.shaderScale) : s.shaderScale || "Free";
+  return [
+    { heading: "Output" },
+    ...(desktop && displays.length < 2 ? [] : [{ kind: "seg", id: "shaderMode", label: "Mode", value: mode, options: [["glass", "Glass"], ["clone", "Clone"]],
+      sub: mode === "glass" ? "Lies over the input" : desktop ? "Shows the screen on another one: choose it below" : "Shows the whole window" }]),
+    ...(displays.length > 1 && !(desktop && mode === "glass") ? [{ kind: "cycle", stack: true, id: "shaderOutput", label: "Output display", value: s.shaderOutput || "",
+      options: [["", "The input's screen"], ...displays.map((d) => [d.id, d.name])] }] : []),
+    { kind: "switch", id: "shaderFlipH", label: "Flip Horizontal", value: !!s.shaderFlipH },
+    { kind: "switch", id: "shaderFlipV", label: "Flip Vertical", value: !!s.shaderFlipV },
+    { kind: "cycle", id: "shaderScale", label: "Scale", value: scale,
+      options: [...(desktop ? [] : [["Free", "Free"]]), ...(desktop && scale === "Free" ? [["Free", "Free"]] : []),
+        ...["25", "50", "75", "100", "150", "200", "250", "300", "350", "400", "500", "600", "700", "800", "900", "1000"].map((n) => [n, n + "%"])],
+      sub: scale === "Free" ? "Fills the screen" : "",
+      set: (v) => { if (v !== "Free" && aspect === "0") state.settings.shaderAspect = "1"; setSetting("shaderScale", v); } },
+    { kind: "switch", id: "shaderRetain", label: "Retain", value: !!s.shaderRetain, sub: "Keeps the scale when the input changes" },
+    { kind: "cycle", id: "shaderAspect", label: "Aspect Ratio Correction", value: custom ? "custom" : aspect, options: ASPECTS,
+      set: (v) => {
+        customAspect = v === "custom";
+        if (customAspect) { render(); return; }
+        if (v === "0") state.settings.shaderScale = "Free";
+        setSetting("shaderAspect", v);
+      } },
+    ...(custom ? [{ kind: "slider", id: "shaderAspectCustom", label: "Pixel Height", min: 0.1, max: 4, step: 0.01, value: parseFloat(aspect) || 1, format: (n) => n.toFixed(2), delay: 120,
+      commit: (n) => { state.settings.shaderAspect = String(Math.round(n * 100) / 100); send({ type: "set", key: "shaderAspect", value: state.settings.shaderAspect }); } }] : []),
+    { kind: "seg", id: "shaderVertical", label: "Orientation", value: s.shaderVertical ? "v" : "h", options: [["h", "Horizontal"], ["v", "Vertical"]], set: (v) => setSetting("shaderVertical", v === "v") },
+    { kind: "action", id: "snapshot", label: "Take Snapshot", sub: snapshotNote || "The shaded picture as a PNG, without Sidebar", disabled: !s.shader, run: () => send({ type: "shaderSnapshot" }) },
+  ];
+}
+
+// WinGlass's Global Hotkeys (Fullscreen and Toggle Menu belong to its window and are not needed here).
+const SHADER_KEYS = [["shaderKeyActive", "Shader Active"], ["shaderKeyPause", "Start/Stop"], ["shaderKeyCursor", "Capture Cursor"], ["shaderKeyScreenshot", "Screenshot"]];
+let capturingShaderKey = "";
+function keyText(v) {
+  if (!v) return "None";
+  const mods = v >> 8, vk = v & 255;
+  const name = vk >= 112 && vk <= 135 ? "F" + (vk - 111) : (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) ? String.fromCharCode(vk)
+    : { 8: "Backspace", 9: "Tab", 13: "Enter", 19: "Pause", 32: "Space", 33: "Page Up", 34: "Page Down", 35: "End", 36: "Home", 37: "Left", 38: "Up", 39: "Right", 40: "Down", 44: "Print", 45: "Insert", 46: "Delete" }[vk] || "Key " + vk;
+  return [mods & 2 && "Ctrl", mods & 1 && "Alt", mods & 4 && "Shift", mods & 8 && "Win", name].filter(Boolean).join(" + ");
+}
+function shaderHotkeyRows(s) {
+  const rows = [{ heading: "Global Hotkeys" }, { kind: "switch", id: "shaderHotkeys", label: "Enable", value: s.shaderHotkeys !== false, sub: "While the shader is on" }];
+  if (s.shaderHotkeys === false) return rows;
+  for (const [id, label] of SHADER_KEYS) {
+    const waiting = capturingShaderKey === id;
+    rows.push({ kind: "action", id: "key-" + id, label: label + "\u2026", sub: waiting ? "Press the keys\u2026 with Ctrl, Alt, Shift or Win, or an F key alone \u00b7 Esc: cancel" : keyText(s[id]),
+      run: () => { capturingShaderKey = id; render(); } });
+    if (s[id] && !waiting) rows.push({ kind: "remove", id: "nokey-" + id, label: `${label}: ${keyText(s[id])}`, run: () => setSetting(id, 0) });
+  }
+  return rows;
+}
+function captureShaderKey(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  const id = capturingShaderKey, vk = e.keyCode;
+  if (e.key === "Escape") { capturingShaderKey = ""; render(); return; }
+  if (!vk || vk >= 229 || [16, 17, 18, 91, 92, 93].includes(vk)) return; // wait for the main key
+  const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  if (!mods && !(vk >= 112 && vk <= 135)) return;
+  capturingShaderKey = "";
+  setSetting(id, mods * 256 + vk);
+}
+
 function shaderRows() {
   const s = state.settings;
   const params = shaderParams.preset === s.shaderPreset ? shaderParams.items : [];
   const rows = [
     { kind: "switch", id: "shader", label: "Shader", value: !!s.shader, sub: !s.shader && s.lsEnabled ? "Turn off Lossless Scaling first" : "WinGlass \u00b7 Sidebar's own copy" },
-    { kind: "seg", id: "shaderScope", label: "Applies to", value: s.shaderScope || "global",
-      sub: (s.shaderScope || "global") === "global" ? "The whole screen, Windows too \u00b7 never Sidebar" : "Only the game window",
-      options: [["global", "Global"], ["game", "Game"]] },
+    ...shaderInputRows(s),
+    { heading: "Shader" },
     { kind: "action", id: "browseShaders", label: "Preset \u203a", sub: presetLabel(s.shaderPreset), run: () => openShaderBrowser() },
     importRow(),
     ...(shaderImport.error ? [{ kind: "note", text: shaderImport.error }] : []),
-    { kind: "action", id: "openStates", label: "Save states \u203a", sub: s.shaderState ? "Loaded: " + s.shaderState : "Save or load preset, pixel size and parameters",
-      run: () => { send({ type: "shaderStates" }); stateName = ""; deleteArmed = ""; openPage("shaderStates"); } },
-    { heading: "Picture" },
-    { kind: "slider", id: "shaderPixelSize", label: "Pixel size", sub: (s.shaderScope || "global") === "global" ? "1 = the screen's own resolution" : "1 = the game's own resolution", min: 1, max: 20, step: 0.25,
-      value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(n), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
-    { kind: "switch", id: "shaderBilinear", label: "Bilinear filtering", value: s.shaderBilinear, disabled: (parseFloat(s.shaderPixelSize) || 1) <= 1,
+    { kind: "action", id: "nextShader", label: "Next", sub: "The next shader of the library", disabled: !shaderList.length,
+      run: () => choosePreset(shaderList[(shaderList.indexOf(s.shaderPreset) + 1) % shaderList.length]) },
+    { kind: "action", id: "randomShader", label: "Random", disabled: !shaderList.length, run: () => choosePreset(shaderList[Math.floor(Math.random() * shaderList.length)]) },
+    ...((s.shaderPreset || "").startsWith("Imported/") ? [] : [{ kind: "action", id: "favorite", label: shaderFavorites.includes(s.shaderPreset) ? "Remove Favorite" : "Add Favorite",
+      run: () => send({ type: "shaderFavorite", id: s.shaderPreset, on: !shaderFavorites.includes(s.shaderPreset) }) }]),
+    { heading: "Profiles" },
+    { kind: "action", id: "openProfiles", label: "Load or save profile \u203a", sub: s.shaderProfileFile ? "Loaded: " + s.shaderProfileFile.split("\\").pop().replace(/\.sgp$/i, "") : "The same profiles as WinGlass (.sgp)",
+      run: () => { shaderProfiles.error = ""; send({ type: "shaderProfiles" }); profileName = ""; deleteArmed = ""; openPage("shaderProfiles"); } },
+    { heading: "Processing" },
+    { kind: "slider", id: "shaderPixelSize", label: "Pixel Size", sub: "1 = the input's own resolution", min: 1, max: 20, step: 0.01, padStep: 0.25,
+      value: parseFloat(s.shaderPixelSize) || 1, toValue: (n) => String(Math.round(n * 100) / 100), format: (n) => "\u00d7" + n.toFixed(2).replace(/\.?0+$/, "") },
+    { kind: "switch", id: "shaderDpi", label: "Adjust for DPI Scale", value: !!s.shaderDpi, sub: "Multiplies the pixel size by Windows' scaling" },
+    { kind: "switch", id: "shaderBilinear", label: "Bilinear Filter", value: s.shaderBilinear, disabled: (parseFloat(s.shaderPixelSize) || 1) <= 1 && !s.shaderDpi,
       sub: "Averages each source pixel when scaling down (removes the mosaic)" },
     // WinGlass's "Advanced" and "FPS" menus. Changing one restarts the shader.
-    { heading: "Presentation" },
     { kind: "cycle", id: "shaderFps", label: "FPS", value: s.shaderFps || "1",
       options: [["1", "100% (VSync)"], ...["2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14", "16", "18", "20"].map((n) => [n, "1 / " + n])],
       sub: "How often the shader draws, as a share of the refresh rate" },
@@ -865,6 +1039,9 @@ function shaderRows() {
     { kind: "switch", id: "shaderMaxCaptureRate", label: "Max Capture Rate", value: !!s.shaderMaxCaptureRate,
       sub: "Captures the game as often as it draws" },
     { kind: "switch", id: "shaderHdr", label: "Use HDR", value: !!s.shaderHdr, sub: "Turns Flip Mode on" },
+    { kind: "switch", id: "shaderKeepAwake", label: "Keep PC Awake", value: !!s.shaderKeepAwake },
+    ...shaderOutputRows(s),
+    ...shaderHotkeyRows(s),
     { heading: params.length ? `Parameters (${params.length})` : "Parameters" },
   ];
   if (shaderParams.preset !== s.shaderPreset) rows.push({ kind: "note", text: "Loading parameters\u2026" });
@@ -872,12 +1049,16 @@ function shaderRows() {
   else if (!params.length) rows.push({ kind: "note", text: "This preset has no parameters." });
   for (const p of params) {
     const d = decimals(p.step);
-    const changed = Object.prototype.hasOwnProperty.call(s.shaderParams || {}, p.name);
+    const all = s.shaderParams || {};
+    // A loaded profile can have a value for one pass only ("#2-NAME"); moving the slider sets all passes.
+    const own = all[p.name] !== undefined ? p.name : (p.passes || []).map((n) => `#${n}-${p.name}`).find((k) => all[k] !== undefined);
+    const changed = own !== undefined;
     rows.push({ kind: "slider", stack: true, id: "param:" + p.name, label: p.desc + (changed ? "  \u2022" : ""),
       min: p.min, max: p.max, step: p.step, padStep: Math.max(p.step, (p.max - p.min) / 100),
-      value: changed ? s.shaderParams[p.name] : p.def, format: (n) => n.toFixed(d),
+      value: changed ? all[own] : p.def, format: (n) => n.toFixed(d),
       commit: (n) => {
         state.settings.shaderParams = { ...(state.settings.shaderParams || {}) };
+        for (const n of p.passes || []) delete state.settings.shaderParams[`#${n}-${p.name}`];
         if (Math.abs(n - p.def) < 1e-9) delete state.settings.shaderParams[p.name]; else state.settings.shaderParams[p.name] = n;
         send({ type: "set", key: "shaderParam", value: { name: p.name, value: n } });
       }, delay: 120 });
@@ -1273,7 +1454,7 @@ function mouseMoved(e) {
 
 // The panel opens where it was closed in a plugin (page, selection and scroll height), as long as nothing changed around
 // it: with another game, back on the desktop or after a restart it starts with the overview from the top.
-const PLUGIN_PAGES = [...PLUGINS, "shaderBrowse", "shaderStates", "overlayHidden", "autoeq", "channels"];
+const PLUGIN_PAGES = [...PLUGINS, "shaderBrowse", "shaderProfiles", "overlayHidden", "autoeq", "channels"];
 let closedAt = null;
 function rememberPlace() {
   closedAt = PLUGIN_PAGES.includes(page) ? { page, focusIndex, top: document.getElementById("page-" + page).scrollTop } : null;
@@ -1451,6 +1632,7 @@ function switchPage(dir) {
 
 function nav(key) {
   if (capturingPct) { if (key === "b") endPctCapture(); return; }
+  if (capturingShaderKey) { if (key === "b") { capturingShaderKey = ""; render(); } return; }
   if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
@@ -1461,7 +1643,7 @@ function nav(key) {
     case "a": if (focusIndex === BACK_ARROW) nav("b"); else activate(row); break;
     case "b":
       if (page === "shaderBrowse" && browsePath && browsePath.length) { browsePath.pop(); focusIndex = 0; render(); }
-      else if (page === "shaderBrowse" || page === "shaderStates") openPage("shader");
+      else if (page === "shaderBrowse" || page === "shaderProfiles") openPage("shader");
       else if (page === "setup" && state.showSetup) send({ type: "close" }); // first setup: B closes the panel, the page comes again until "Done"
       else if (page === "setup") openPage("home");
       else if (page === "autoeq" || page === "channels") openPage("sound");
@@ -1478,6 +1660,7 @@ function nav(key) {
 
 document.addEventListener("keydown", (e) => {
   if (capturingPct) { capturePct(e); return; }
+  if (capturingShaderKey) { captureShaderKey(e); return; }
   if (e.target && e.target.classList && e.target.classList.contains("slider-number")) {
     if (e.key === "Escape") e.target.blur();
     return; // typing a number: arrows and digits belong to the field
@@ -1513,17 +1696,23 @@ if (host) {
     } else if (msg.type === "shaders") {
       shaderList = Array.isArray(msg.items) ? msg.items : [];
       shaderImports = Array.isArray(msg.imports) ? msg.imports : [];
-      if (page === "shaderBrowse") render();
+      shaderFavorites = Array.isArray(msg.favorites) ? msg.favorites : [];
+      if (page === "shaderBrowse" || page === "shader") render();
+    } else if (msg.type === "shaderInputs") {
+      shaderInputs = { windows: msg.windows || [], devices: msg.devices || shaderInputs.devices };
+      if (page === "shader") render();
+    } else if (msg.type === "shaderSnapshot") {
+      snapshotNote = msg.note || "";
+      if (page === "shader") render();
     } else if (msg.type === "shaderParams") {
       shaderParams = { preset: msg.preset, items: Array.isArray(msg.items) ? msg.items : [], error: msg.error || "" };
       if (page === "shader") render();
     } else if (msg.type === "shaderImport") {
       shaderImport = { busy: !!msg.busy, error: msg.error || "" };
       if (page === "shader" || page === "shaderBrowse") render();
-    } else if (msg.type === "shaderStates") {
-      shaderStates = Array.isArray(msg.items) ? msg.items : [];
-      statesFolder = msg.folder || "";
-      if (page === "shaderStates") render();
+    } else if (msg.type === "shaderProfiles") {
+      shaderProfiles = { items: msg.items || [], recent: msg.recent || [], folder: msg.folder || "", error: msg.error || "" };
+      if (page === "shaderProfiles") render();
     } else if (msg.type === "components") {
       const before = JSON.stringify(components);
       components = Array.isArray(msg.items) ? msg.items : [];
@@ -1560,7 +1749,7 @@ if (host) {
       updateMeter(msg);
     } else if (msg.type === "hidden") {
       rememberPlace();
-      if (capturingPct) { capturingPct = false; render(); }
+      if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {

@@ -130,6 +130,19 @@ public sealed class PanelWindow : Window
         }
     }
 
+    /// <summary>Asks where to save a file; null if cancelled.</summary>
+    public string? PickSave(string title, string filter, string extension)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = filter, DefaultExt = extension, AddExtension = true, OverwritePrompt = true };
+        _dialogOpen = true;
+        try { return dialog.ShowDialog(this) == true ? dialog.FileName : null; }
+        finally
+        {
+            _dialogOpen = false;
+            if (_open) { TakeFocus(); _web.Focus(); }
+        }
+    }
+
     /// <summary>
     /// While the shader shades the whole screen, the panel is left out of screen capture, so it never goes through the
     /// shader, and is put back above WinGlass's window (which is topmost too).

@@ -491,7 +491,7 @@ begin
   Text.Height := ScaleY(64);
   Text.WordWrap := True;
   Text.Caption := 'Your Sidebar settings (per-game profiles, Lossless Scaling, shader, overlay, sound and the setup) are kept, ' +
-                  'so a new version or a reinstall starts with them. Shader save states in Documents\Sidebar always stay.';
+                  'so a new version or a reinstall starts with them. Shader profiles in Documents\Sidebar always stay.';
 
   DeleteSettingsBox := TNewCheckBox.Create(UninstallProgressForm);
   DeleteSettingsBox.Parent := Page;

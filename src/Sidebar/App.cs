@@ -554,40 +554,53 @@ public sealed class App : Application
             case "openComponent" when msg.TryGetProperty("id", out var cid):
                 Components.Open(cid.GetString() ?? "");
                 break;
-            case "shaderStates":
-                PushShaderStates();
+            case "shaderProfiles":
+                PushShaderProfiles();
                 break;
-            case "shaderStateSave" when msg.TryGetProperty("name", out var ssn) && ssn.ValueKind == JsonValueKind.String:
+            case "shaderProfileSave" when msg.TryGetProperty("name", out var ssn) && ssn.ValueKind == JsonValueKind.String:
+                if (ShaderProfiles.FileFor(ssn.GetString()!) is { } own) SaveShaderProfile(exe, own);
+                break;
+            // As in WinGlass: any folder.
+            case "shaderProfileSaveAs":
+                if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp") is { } saveAs) SaveShaderProfile(exe, saveAs);
+                break;
+            case "shaderProfileLoad":
             {
-                var saved = ShaderStates.Save(ssn.GetString()!, _profiles.Effective(exe));
-                if (saved is not null) _profiles.SetShaderState(exe, saved);
-                PushShaderStates();
-                PushState();
+                var file = msg.TryGetProperty("id", out var sln) && sln.ValueKind == JsonValueKind.String ? sln.GetString()
+                    : _panel?.PickFiles("Load profile", "WinGlass Profiles (*.sgp)|*.sgp|All Files (*.*)|*.*") is { Length: > 0 } picked ? picked[0] : null;
+                if (file is not null) LoadShaderProfile(exe, file);
                 break;
             }
-            case "shaderStateLoad" when msg.TryGetProperty("name", out var sln) && sln.ValueKind == JsonValueKind.String:
-                if (ShaderStates.Get(sln.GetString()!) is { } st)
-                {
-                    _profiles.LoadShaderState(exe, st);
-                    ApplyCurrent();
-                    Log.Info($"[shader] save state \"{st.Name}\" loaded");
-                }
+            case "shaderProfileDelete" when msg.TryGetProperty("id", out var sdn) && sdn.ValueKind == JsonValueKind.String:
+                ShaderProfiles.Delete(sdn.GetString()!);
+                if (_profiles.Effective(exe).ShaderProfileFile.Equals(sdn.GetString(), StringComparison.OrdinalIgnoreCase)) _profiles.SetShaderProfile(exe, "");
+                PushShaderProfiles();
                 PushState();
                 break;
-            case "shaderStateDelete" when msg.TryGetProperty("name", out var sdn) && sdn.ValueKind == JsonValueKind.String:
-                ShaderStates.Delete(sdn.GetString()!);
-                if (_profiles.Effective(exe).ShaderState.Equals(sdn.GetString(), StringComparison.OrdinalIgnoreCase)) _profiles.SetShaderState(exe, "");
-                PushShaderStates();
-                PushState();
+            case "openProfilesFolder":
+                OpenFolder(ShaderProfiles.Folder);
                 break;
-            case "openStatesFolder":
+            case "shaderInputs":
+                PushShaderInputs(msg.TryGetProperty("devices", out var sde) && sde.ValueKind == JsonValueKind.True);
+                break;
+            case "shaderFavorite" when msg.TryGetProperty("id", out var sfi) && sfi.ValueKind == JsonValueKind.String && msg.TryGetProperty("on", out var sfo):
+                ShaderFavorites.Set(sfi.GetString()!, sfo.ValueKind == JsonValueKind.True);
+                PushShaders();
+                break;
+            case "shaderSnapshot":
+            {
+                var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Sidebar");
+                var file = System.IO.Path.Combine(folder, $"WinGlass {DateTime.Now:yyyy-MM-dd HH-mm-ss}.png");
+                string note;
                 try
                 {
-                    System.IO.Directory.CreateDirectory(ShaderStates.Folder);
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + ShaderStates.Folder + "\"") { UseShellExecute = true });
+                    System.IO.Directory.CreateDirectory(folder);
+                    note = _engines.ShaderSnapshot(file) ? "Saved in " + folder : "Turn on the shader first";
                 }
-                catch (Exception ex) { Log.Error("save states folder could not be opened", ex); }
+                catch (Exception ex) { Log.Error("[shader] no snapshot", ex); note = "The snapshot could not be saved"; }
+                _panel?.Send(new { type = "shaderSnapshot", note });
                 break;
+            }
             case "resetAll":
                 // Everything back to how Sidebar comes: global settings, every per-game profile, the sound chain's choices.
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
@@ -929,7 +942,7 @@ public sealed class App : Application
 
     /// <summary>All presets for the browser: WinGlass's own and the user's imported ones.</summary>
     private void PushShaders() =>
-        _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray(), imports = ShaderImports.Ids() });
+        _panel?.Send(new { type = "shaders", items = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToArray(), imports = ShaderImports.Ids(), favorites = ShaderFavorites.All() });
 
     /// <summary>The adjustable parameters of a preset (with the preset's own defaults), for the sliders.</summary>
     private void PushShaderParams(string preset)
@@ -939,10 +952,10 @@ public sealed class App : Application
             type = "shaderParams",
             preset,
             error,
-            items = ShaderEngine.Parameters(preset).Select(p => new { name = p.Name, desc = p.Description, min = p.Min, max = p.Max, def = p.Default, step = p.Step }).ToArray(),
+            items = ShaderEngine.Parameters(preset).Select(p => new { name = p.Name, desc = p.Description, min = p.Min, max = p.Max, def = p.Default, step = p.Step, passes = p.Passes }).ToArray(),
         });
         if (!ShaderImports.Is(preset)) { Push(null); return; }
-        // An imported one is compiled first if it is not known here yet (a save state from another PC).
+        // An imported one is compiled first if it is not known here yet (a profile from another PC).
         Task.Run(() =>
         {
             var error = ShaderImports.Ensure(ShaderImports.PathOf(preset));
@@ -973,13 +986,76 @@ public sealed class App : Application
         });
     }
 
-    private void PushShaderStates() =>
-        _panel?.Send(new
+    private static void OpenFolder(string folder)
+    {
+        try
         {
-            type = "shaderStates",
-            folder = ShaderStates.Folder,
-            items = ShaderStates.All().Select(s => new { name = s.Name, preset = s.Preset, pixelSize = s.PixelSize }).ToArray(),
+            System.IO.Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Error($"{folder} could not be opened", ex); }
+    }
+
+    /// <summary>WinGlass's profiles: Sidebar's folder and the recent ones. error: why the last one could not be loaded or saved.</summary>
+    private void PushShaderProfiles(string? error = null) => Task.Run(() =>
+    {
+        try
+        {
+            object Rows(List<ShaderProfiles.Item> list) => list.Select(i => new { id = i.Id, name = i.Name, preset = i.Preset, pixelSize = i.PixelSize }).ToArray();
+            var message = new { type = "shaderProfiles", folder = ShaderProfiles.Folder, items = Rows(ShaderProfiles.All()), recent = Rows(ShaderProfiles.Recent()), error };
+            Dispatcher.BeginInvoke(() => _panel?.Send(message));
+        }
+        catch (Exception ex) { Log.Error("[shader] the profiles could not be listed", ex); }
+    });
+
+    private void SaveShaderProfile(string? exe, string file)
+    {
+        var s = _profiles.Effective(exe);
+        var source = ShaderEngine.Source(s, s.ShaderScope == "game" ? _games?.Current?.Window ?? IntPtr.Zero : IntPtr.Zero);
+        var saved = ShaderProfiles.Save(file, ShaderProfile.Write(s, source ?? [], ShaderEngine.Parameters(s.ShaderPreset), engine: false));
+        if (saved) _profiles.SetShaderProfile(exe, file);
+        PushShaderProfiles(saved ? null : "The profile could not be saved.");
+        PushState();
+    }
+
+    private void LoadShaderProfile(string? exe, string file)
+    {
+        Task.Run(() =>
+        {
+            string text = "";
+            string? problem = null;
+            try
+            {
+                text = System.IO.File.ReadAllText(file);
+                // An imported shader is compiled first if it is not known here yet: then its parameters are known.
+                var path = ShaderProfile.Parse(text).LastOrDefault(e => e.Key == "ShaderPath").Value?.Replace('/', '\\');
+                if (!string.IsNullOrEmpty(path) && ShaderImports.IsId(ShaderImports.Category + "/" + path)) problem = ShaderImports.Ensure(path);
+            }
+            catch (Exception ex) { Log.Error($"[shader] profile {file} could not be read", ex); problem = "The profile could not be read."; }
+            Dispatcher.BeginInvoke(() =>
+            {
+                problem ??= _profiles.LoadShaderProfile(exe, file, text, ShaderInput.For(_games?.Current));
+                if (problem is null)
+                {
+                    ShaderProfiles.AddRecent(file);
+                    Log.Info($"[shader] profile loaded: {file}");
+                    ApplyCurrent();
+                }
+                else Log.Info($"[shader] profile {file} not loaded: {problem}");
+                PushState();
+                PushShaderParams(_profiles.Effective(exe).ShaderPreset);
+                PushShaderProfiles(problem);
+            });
         });
+    }
+
+    /// <summary>What WinGlass's Input menu lists: the open windows and, when asked for (it takes a moment), the capture devices.</summary>
+    private void PushShaderInputs(bool devices) => Task.Run(() =>
+    {
+        var windows = ShaderInput.Windows().Select(w => w.Title).Distinct().ToArray();
+        var found = devices ? ShaderInput.Devices().Select(d => new { name = d.Name, formats = d.Formats }).ToArray() : null;
+        Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "shaderInputs", windows, devices = found }));
+    });
 
     /// <summary>
     /// Run by the setup at its end: the controller stays hidden during an update, and the new Sidebar takes that over. If

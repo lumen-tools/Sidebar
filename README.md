@@ -198,15 +198,22 @@ Newer versions work too: only the beginning of the file names matters (`RTSSSetu
 
 The installer asks nothing about them. After installing, Sidebar opens on its setup page: what you already have and what is still missing, with download buttons. You can close the panel as usual (hotkey, B or a click elsewhere): the page comes again each time you open the panel until you press **Done**. Sidebar works without them: a plugin that needs a missing program is greyed out on the overview, with a note, until it is installed. **Check installed programs** (below Settings on the start page) shows everything with its buttons and ticks a program off as soon as it is there.
 
-## Shader presentation
+## Shader settings
 
-The Shader page has WinGlass's presentation options (its *Advanced* and *FPS* menus): **FPS** (100 % VSync or 1/2 … 1/20), **Use Flip Mode**, **Allow Tearing**, **Max Capture Rate** and **Use HDR** (turns Flip Mode on), with WinGlass's defaults (100 %, all off). They are per game like everything else; changing one restarts the shader.
+The Shader page has WinGlass's settings under WinGlass's names, per game like everything else:
 
-## Shader save states
+- **Input:** Desktop (any screen), the game, another window or a capture device; Crop, Lock Current Area, Capture Cursor.
+- **Processing:** Pixel Size, Adjust for DPI Scale, Bilinear Filter, FPS, Use Flip Mode, Allow Tearing, Max Capture Rate, Use HDR, Keep PC Awake, Global Hotkeys.
+- **Output:** Mode (Glass, Clone), Flip, Scale with Retain, Aspect Ratio Correction, Orientation, Take Snapshot (into `Pictures\Sidebar`).
+- **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import, all parameters.
 
-As in Decky Glass: **Shader › Save states** stores the preset, pixel size, bilinear filtering and every parameter under a name (e.g. `retro-crisis-ps2-dirty-1.5x`), loads it again with one press and deletes it after a second press. A per-game profile remembers the save state it loaded.
+Not there, because they belong to WinGlass's own window or have no use over a game: Fullscreen (always on), Toggle Menu, Remember Position, Remember FPS and the default profile (Sidebar remembers every setting anyway), the window mode Solid (the game would get no clicks; it is kept in profiles) and a picture file as input.
 
-**Backup:** each save state is a file in `Documents\Sidebar\Save States` (*Open the save states folder* on the same page opens it). Copy the folder somewhere safe. **On a new PC with Sidebar**, put the folder back into `Documents\Sidebar\` – the save states appear on the page right away; presets that are part of Sidebar work on any PC.
+## Shader profiles
+
+**Shader › Load or save profile** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
+
+**Backup:** profiles saved by name are in `Documents\Sidebar\Profiles`. Copy the folder somewhere safe; WinGlass profiles put into it appear on the page. The save states of earlier versions become profiles by themselves; the old files stay in `Documents\Sidebar\Save States`. A profile with an imported shader needs that shader file in the same place.
 
 ## Above full screen games
 

@@ -115,7 +115,7 @@ Write-Host "panel after its start -> no taskbar button"
 Set-PixelSizes "library"
 $run.Kill(); Start-Sleep 2
 $a = Profile "a" "1" 'Param-0-RED "1"'
-$run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$a`"" -PassThru; $null = $run.Handle
+$run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -monitor `"$([Windows.Forms.Screen]::PrimaryScreen.DeviceName)`" -fullscreen `"$a`"" -PassThru; $null = $run.Handle
 Start-Sleep 12
 Check "RED 1 from the profile, GREEN 1 from the preset" 255 255 0
 Set-PixelSizes "imported"
@@ -124,6 +124,23 @@ Start-Sleep 1; Check "the same after it" 255 255 0
 Check "pixel size 2.5" 255 255 255
 [T]::Send($run.Id, "param GREEN 0"); Start-Sleep 2
 Check "GREEN 0 live" 255 0 255
+# WinGlass's Input and Output menus, live, as Sidebar sends them: each keeps the picture, and all go back.
+foreach ($change in "fliph 1", "flipv 1", "vertical 1", "vertical 0", "aspect 1.2", "aspect 1.33", "aspect 0", "aspect 1", "scale 150", "scale 50", "scale Free",
+                    "crop 10 20 30 40", "crop 0 0 0 0", "area 5 5 100 100", "area 0 0 0 0", "dpi 1", "dpi 0", "cursor 1", "cursor 0", "fps 2", "fps 1", "fliph 0", "flipv 0") {
+  [T]::Send($run.Id, $change); Start-Sleep -Milliseconds 700
+  if ($run.HasExited) { Crash; throw "WinGlass ended: $change (code $($run.ExitCode))" }
+}
+Start-Sleep 1; Check "after every menu option" 255 0 255
+[T]::Send($run.Id, "param #0-GREEN 1"); Start-Sleep 2; Check "GREEN 1 in pass 0" 255 255 255
+[T]::Send($run.Id, "param #5-GREEN 0"); Start-Sleep 2; Check "no pass 5: unchanged" 255 255 255
+[T]::Send($run.Id, "param GREEN 0"); Start-Sleep 1
+$shot = "$dir\snapshot.png"; [T]::Send($run.Id, "snapshot $shot"); Start-Sleep 3
+$png = New-Object Drawing.Bitmap $shot; $c = $png.GetPixel([int]($png.Width / 2), [int]($png.Height / 2)); Write-Host "snapshot -> $($png.Width)x$($png.Height) $($c.R),$($c.G),$($c.B)"; $png.Dispose()
+if ($c.R -lt 240 -or $c.G -gt 15) { throw "wrong snapshot" }
+$found = "$env:TEMP\devices.json"
+$p = Start-Process $Exe -ArgumentList "-embedded `"$data`" -devices `"$found`"" -PassThru
+if (!$p.WaitForExit(30000)) { $p.Kill(); throw "devices hangs" }
+Write-Host "devices -> $([IO.File]::ReadAllText($found))"; $null = [IO.File]::ReadAllText($found) | ConvertFrom-Json
 # Sidebar's panel lies over WinGlass: a changed pixel size or filter must not bring WinGlass in front of it.
 $over = "$env:TEMP\panel.ps1"
 @'
