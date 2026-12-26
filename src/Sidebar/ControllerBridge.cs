@@ -213,7 +213,7 @@ internal sealed class ControllerBridge : IDisposable
     /// <summary>A real controller is there, and this program gets its input whatever Sidebar does (in Xbox mode PadFocus keeps it away).</summary>
     public bool Reaches(uint pid)
     {
-        if (RealPad.InXboxMode) return false;
+        if (RealPad.InXboxMode) return true;
         var connected = false;
         for (var slot = 0; slot < 4 && !connected; slot++) connected = !IsVirtual(slot) && RealPad.Read((uint)slot, out _) == 0;
         if (!connected) return false;
