@@ -529,7 +529,7 @@ function settingsRows() {
     { kind: "action", id: "panelKeys", label: state.hotkeyNote === "asking" ? "Press the keys\u2026" : "Change shortcut",
       sub: { asking: "One key, or up to three together \u00b7 Esc: cancel", no: "\u26a0 These keys are needed for writing or by games. Choose others" }[state.hotkeyNote] || "",
       run: () => send({ type: "panelKeys", value: state.hotkeyNote !== "asking" }) },
-    { kind: "info", label: "Controller", sub: "View + Y" },
+    { kind: "info", label: "Controller", sub: "View + Y \u00b7 not while RetroBat runs: there it loads the save state" },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
     { kind: "note", text: "Frame Gen uses LSFG 3.1 or LSFG 4.0 from your Lossless Scaling (Steam)." },

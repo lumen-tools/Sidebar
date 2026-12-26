@@ -1,7 +1,7 @@
 namespace Sidebar;
 
 /// <summary>
-/// Reads Xbox-compatible controllers about 60 times a second. View + Y toggles the panel; while the panel is open,
+/// Reads Xbox-compatible controllers about 60 times a second. View + Y toggles the panel (not while RetroBat runs, see there); while the panel is open,
 /// the D-pad, left stick, A, B, LB and RB are turned into navigation keys for the UI.
 /// The game still sees the controller while the panel is open; hiding it from the game needs a driver and comes later.
 /// The Xbox button is left alone on purpose: Windows already gives it too many jobs (Game Bar, Xbox mode, Steam).
@@ -58,6 +58,7 @@ public sealed class ControllerService : IDisposable
             // View + Y: Y pressed while View is held.
             if ((pressed & Y) != 0 && (buttons & View) != 0)
             {
+                if (!PanelOpen && RetroBat.Running) { Log.Info("[controller] View+Y left to RetroBat (it loads the save state)"); continue; }
                 Log.Info($"[controller] View+Y on slot {i + 1}");
                 ToggleRequested?.Invoke();
                 continue;
