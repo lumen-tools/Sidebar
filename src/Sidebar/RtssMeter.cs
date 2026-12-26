@@ -27,7 +27,7 @@ internal sealed class RtssMeter : IDisposable
     private volatile bool _end;
     private volatile Target? _target;
 
-    private sealed record Target(uint Pid, string Exe, string? Layout, IntPtr Window);
+    private sealed record Target(uint Pid, string Exe, string? Layout, IntPtr Window, int Size);
 
     /// <param name="surround">Names and peaks since the last call while Sidebar's sound engine plays, else null.</param>
     /// <param name="playing">What it measures then, where that plays to, and the line with the channel routing.</param>
@@ -39,14 +39,14 @@ internal sealed class RtssMeter : IDisposable
         _rtss = rtss;
     }
 
-    /// <summary>Shows the meter in this game (null: nowhere). The font comes from the overlay's layout.</summary>
-    public void Show(GameInfo? game, string? layout)
+    /// <summary>Shows the meter in this game (null: nowhere). The font comes from the overlay's layout. Size: 0 small, 1 medium, 2 large.</summary>
+    public void Show(GameInfo? game, string? layout, int size)
     {
         Target? target = null;
         if (game is not null)
         {
             var pid = Native.PidOf(game.Window);
-            if (pid != 0) target = new Target(pid, game.Exe, layout, game.Window);
+            if (pid != 0) target = new Target(pid, game.Exe, layout, game.Window, size);
             else if (_target?.Exe == game.Exe) return; // between two windows of the same game
         }
         if (target == _target) return;
@@ -216,12 +216,15 @@ internal sealed class RtssMeter : IDisposable
     /// the moving bars are the embedded objects (OBJ) that follow one another in the slot's buffer.
     /// </summary>
     /// <param name="scale">Live Meter's size: 1 at 1080p (PanelScale.ForMeter).</param>
-    internal static string Text(Style style, Labels labels, int screenWidth, double scale)
+    internal static string Text(Style style, Labels labels, int screenWidth, double scale, int size = 1)
     {
         int Px(double v) => Math.Max(1, (int)Math.Round(v * scale, MidpointRounding.AwayFromZero));
         int Share(double font) => Math.Max(10, (int)Math.Round(100 * font * scale / style.FontHeight)); // % of the overlay's font
-        // Live Meter's medium size (overlayLayout and placeOverlay in its main.cpp).
-        int padding = Px(10), barWidth = Px(18), gap = Px(4), barHeight = Px(80), label = Px(14), header = Px(18);
+        // Live Meter's sizes (overlayLayout and placeOverlay in its main.cpp): the large one has larger text too.
+        var big = size == 2 ? 1.2 : 1.0;
+        double labelFont = 10 * big, headerFont = 11 * big;
+        int padding = Px(10), barWidth = Px(size switch { 0 => 12, 2 => 26, _ => 18 }), gap = Px(4), barHeight = Px(size switch { 0 => 56, 2 => 120, _ => 80 });
+        int label = Px(14 * big), header = Px(18 * big);
         var width = 2 * padding + 8 * barWidth + 7 * gap;
         var output = labels.Output.Length > 0 ? label + Px(4) : 0;
         var height = 2 * padding + header + output + barHeight + 2 + label + (labels.Routing.Length > 0 ? label + Px(2) : 0);
@@ -236,10 +239,10 @@ internal sealed class RtssMeter : IDisposable
             $"<P={x},{y}><L{layer++}><E={w},{h},{align}><S={Share(font)}><C=A1A1A6>{text}<C><S>");
 
         Area(left, top, width, height, Px(5), "E12A2A2A");
-        Line(left + padding, top + padding, width - 2 * padding, header, 0, HeaderFont, Header(labels, (width - 2 * padding) / (HeaderFont * scale * CharWidth)));
+        Line(left + padding, top + padding, width - 2 * padding, header, 0, headerFont, Header(labels, (width - 2 * padding) / (headerFont * scale * CharWidth)));
         if (output > 0)
-            Line(left + padding, top + padding + header - Px(3), width - 2 * padding, label, 0, 10,
-                Shorten("to " + Plain(labels.Output), (width - 2 * padding) / (10 * scale * CharWidth)));
+            Line(left + padding, top + padding + header - Px(3), width - 2 * padding, label, 0, labelFont,
+                Shorten("to " + Plain(labels.Output), (width - 2 * padding) / (labelFont * scale * CharWidth)));
         var y = top + padding + header + output;
         for (var i = 0; i < 8; i++)
         {
@@ -247,17 +250,17 @@ internal sealed class RtssMeter : IDisposable
             // A light veil that makes Live Meter's 3A3A3C out of the background and stays as see-through as that is.
             Area(x, y, barWidth, barHeight, Px(2), "337A7A84");
             sb.Append(CultureInfo.InvariantCulture, $"<P={x},{y}><L{layer++}><E={barWidth},{barHeight}><C=0A84FF><OBJ={i * ObjectSize:X}><C>");
-            Line(x - gap, y + barHeight + 2, barWidth + 2 * gap, label, 4, 10, Channels[i]); // 4: centred
+            Line(x - gap, y + barHeight + 2, barWidth + 2 * gap, label, 4, Fitting(labelFont, Channels[i], barWidth + 2 * gap, scale), Channels[i]); // 4: centred
         }
         if (labels.Routing.Length > 0)
-            Line(left + padding, top + height - padding - label, width - 2 * padding, label, 4, StatusFont(labels.Routing, width - 2 * padding, scale), Plain(labels.Routing));
+            Line(left + padding, top + height - padding - label, width - 2 * padding, label, 4, Fitting(labelFont, labels.Routing, width - 2 * padding, scale), Plain(labels.Routing));
         return sb.ToString();
     }
 
-    private const double HeaderFont = 11, CharWidth = 0.66; // a character of Unispace is 0.65 of the font's height wide
+    private const double CharWidth = 0.66; // a character of Unispace is 0.65 of the font's height wide
 
-    /// <summary>The routing line in Live Meter's 10 px, a little smaller if it would not fit (RTSS's font is wider).</summary>
-    private static double StatusFont(string text, int width, double scale) => Math.Min(10, width / (text.Length * CharWidth * scale));
+    /// <summary>Live Meter's text size, a little smaller if the text would not fit (RTSS's font is wider).</summary>
+    private static double Fitting(double wanted, string text, int width, double scale) => Math.Min(wanted, width / (text.Length * CharWidth * scale));
 
     /// <summary>The speaker setup always stays; only a long device name is shortened, as in Live Meter.</summary>
     internal static string Header(Labels labels, double characters)
@@ -323,8 +326,8 @@ internal sealed class RtssMeter : IDisposable
         if (slot < 0) { Log.Once("rtss-meter", "[overlay] RTSS live meter: no free slot in RTSS's overlay"); return false; }
 
         var scale = Scale(target.Window, width);
-        var text = Text(style, labels, width, scale);
-        if (text != lastText) Log.Info($"[overlay] RTSS live meter drawn: picture {width} px wide, scale {scale:0.##}, {labels.Device} {labels.Setup}, {text.Length} characters");
+        var text = Text(style, labels, width, scale, target.Size);
+        if (text != lastText) Log.Info($"[overlay] RTSS live meter drawn: picture {width} px wide, scale {scale:0.##}, size {target.Size + 1}, {labels.Device} {labels.Setup}, {text.Length} characters");
         var textBytes = new byte[4096];
         Encoding.Latin1.GetBytes(text, 0, Math.Min(text.Length, 4095), textBytes, 0);
         var objects = Objects(bars);

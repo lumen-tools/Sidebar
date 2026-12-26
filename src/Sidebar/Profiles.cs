@@ -17,10 +17,11 @@ public sealed class PanelSettings
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlayGeneratedFrames { get; set; }    // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
     public bool OverlayLiveMeter { get; set; }          // Live Meter at the top right (LT MangoHud: the program itself; RTSS: drawn in the game)
+    public string OverlayLiveMeterSize { get; set; } = "2"; // Live Meter's own sizes: 1 small, 2 medium, 3 large
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
-    public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
+    public string FpsLimit { get; set; } = "0";         // 10 up to the monitor's refresh rate; 0 (default): that refresh rate itself (kept while the limit is off)
     public bool TdpOn { get; set; }                     // the TDP plugin's switch (off: the device's own software decides)
     public string TdpWatts { get; set; } = "0";         // power limit in watts (0: what the device itself is set to)
     // Lossless Scaling engine (Frame Gen and scaling)
@@ -105,6 +106,13 @@ public sealed class PanelSettings
     public string ShaderFps { get; set; } = "1";            // 1 = 100% (VSync), n = 1/n
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset; "#2-NAME": only in pass 2
 
+    /// <summary>The FPS limit in frames per second; at its maximum (the default) the refresh rate of the window's monitor, as on SteamOS.</summary>
+    public int FpsLimitFor(IntPtr window) =>
+        int.TryParse(FpsLimit, out var fps) && fps > 0 ? fps : global::Sidebar.FrameGen.Presenter.RefreshRate(window);
+
+    /// <summary>Live Meter's size as it counts them itself: 0 small, 1 medium, 2 large.</summary>
+    [JsonIgnore] public int LiveMeterSize => OverlayLiveMeterSize switch { "1" => 0, "3" => 2, _ => 1 };
+
     public PanelSettings Clone()
     {
         var copy = (PanelSettings)MemberwiseClone();
@@ -148,11 +156,13 @@ public sealed class PanelSettings
                 OverlayGeneratedFrames = value.GetBoolean(); return true;
             case "overlayLiveMeter" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayLiveMeter = value.GetBoolean(); return true;
+            case "overlayLiveMeterSize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3"):
+                OverlayLiveMeterSize = value.GetString()!; return true;
             case "overlaySmoothLs" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
                 OverlaySize = value.GetString()!; return true;
-            case "fpsLimit" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 10, 1000):
+            case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "0" || InRange(value.GetString(), 10, 1000)):
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String &&
                 (Allowed(value.GetString(), "off", "fractional", "adaptive") || (value.GetString()!.StartsWith('x') && InRange(value.GetString()![1..], 2, 20))):
@@ -371,6 +381,35 @@ public sealed class ProfileStore
         // Shortcut for "Reset 1% low", the same for every game: modifiers (MOD_...) and virtual key; key 0: none.
         public uint ResetPctModifiers { get; set; }
         public uint ResetPctKey { get; set; }
+        // The keys that open the panel (virtual key codes, the last one is pressed while the others are held); null: the default.
+        public uint[]? PanelKeys { get; set; }
+        public int? PadButtons { get; set; } // the controller buttons that open it (PadChord); 0: none, null: the default
+        // Games that minimize themselves when another window takes the focus, by file name (see PanelWindow.WithoutFocus).
+        public List<string> MinimizeThemselves { get; set; } = new();
+        public string Look { get; set; } = "vapor"; // the panel's colours, the same for every game
+    }
+
+    public int PadButtons
+    {
+        get => _model.PadButtons is { } chord && PadChord.Allowed(chord) ? chord : PadChord.Default;
+        set { if (!PadChord.Allowed(value)) return; _model.PadButtons = value == PadChord.Default ? null : value; Save(); }
+    }
+
+    public bool MinimizesItself(string? exe) => exe is not null && (_model.MinimizeThemselves ??= new()).Contains(exe, StringComparer.OrdinalIgnoreCase);
+    public void SetMinimizesItself(string exe) { if (!MinimizesItself(exe)) { _model.MinimizeThemselves.Add(exe); Save(); } }
+
+    public uint[] PanelKeys
+    {
+        get => KeyChord.Allowed(_model.PanelKeys) ? _model.PanelKeys! : KeyChord.Default;
+        set { if (!KeyChord.Allowed(value)) return; _model.PanelKeys = value.SequenceEqual(KeyChord.Default) ? null : value; Save(); }
+    }
+
+    /// <summary>The panel's colours: vapor (blue), box (green), cube (violet).</summary>
+    public static readonly string[] Looks = ["vapor", "box", "cube"];
+    public string Look
+    {
+        get => Looks.Contains(_model.Look) ? _model.Look : Looks[0];
+        set { if (!Looks.Contains(value)) return; _model.Look = value; Save(); }
     }
 
     public (uint Modifiers, uint Key) ResetPctShortcut
@@ -484,7 +523,7 @@ public sealed class ProfileStore
                     settings.OldOverlayOn = settings.Overlay != "off";
                     if (settings.Overlay == "off") settings.Overlay = "1";
                     settings.FpsLimitOn = settings.FpsLimit != "off";
-                    if (settings.FpsLimit == "off") settings.FpsLimit = "60";
+                    if (settings.FpsLimit == "off") settings.FpsLimit = "0";
                 }
             }
             if (loaded.Version < 5)

@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>PanelTest</AssemblyName><StartupObject>PanelTest</StartupObject><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>Sidebar</RootNamespace>
+    
+    <Version>2.5.0</Version>
+    
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <!-- TDP: the makers' interfaces in Windows (WMI). -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Asio" Version="2.2.1" />
+    <!-- Controller hidden from the game while the panel is out (as Handheld Companion): HidHide + ViGEmBus. -->
+    <PackageReference Include="Nefarius.Drivers.HidHide" Version="3.5.1" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.DXGI" Version="3.6.2" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
+  </ItemGroup>
+
+  <!-- The CI's build number: several builds can have the same version until it is published. -->
+  <ItemGroup Condition="'$(SidebarBuild)' != ''">
+    <AssemblyMetadata Include="Build" Value="$(SidebarBuild)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\Sidebar\ui\**\*" Link="ui\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Engines built by the CI jobs (overlay: patched LT MangoHud Windows). Missing ones are skipped. -->
+    
+  </ItemGroup>
+
+<ItemGroup><Compile Include="..\Sidebar\**\*.cs" Exclude="..\Sidebar\obj\**;..\Sidebar\bin\**" /><Compile Include="Test.cs" /></ItemGroup></Project>

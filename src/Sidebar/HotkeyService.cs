@@ -2,23 +2,18 @@ using System.Windows.Interop;
 
 namespace Sidebar;
 
-/// <summary>Sidebar's system-wide keyboard shortcuts, through a hidden message window: Ctrl+Alt+P, and one for "Reset 1% low" if the user sets it.</summary>
+/// <summary>The system-wide shortcut for "Reset 1% low", if the user sets one, through a hidden message window. (The panel's own: PanelShortcut.)</summary>
 public sealed class HotkeyService : IDisposable
 {
-    private const int HotkeyId = 0x5150, ResetId = 0x5151;
-    private const uint VK_P = 0x50;
+    private const int ResetId = 0x5151;
     private readonly HwndSource _source;
 
-    public event Action? Pressed;
     public event Action? ResetPressed;
-    public string Description => "Ctrl + Alt + P";
 
     public HotkeyService()
     {
         _source = new HwndSource(new HwndSourceParameters("Sidebar.Hotkey") { ParentWindow = new IntPtr(-3) }); // HWND_MESSAGE
         _source.AddHook(WndProc);
-        if (!Native.RegisterHotKey(_source.Handle, HotkeyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, VK_P))
-            Log.Error($"Shortcut {Description} could not be registered, another program may use it");
     }
 
     private (uint Modifiers, uint Key) _reset;
@@ -36,7 +31,7 @@ public sealed class HotkeyService : IDisposable
         return true;
     }
 
-    /// <summary>A shortcut as text, in the same words as "Ctrl + Alt + P".</summary>
+    /// <summary>A shortcut as text, such as "Ctrl + Alt + P".</summary>
     public static string Describe(uint modifiers, uint key)
     {
         var parts = new List<string>();
@@ -44,7 +39,14 @@ public sealed class HotkeyService : IDisposable
         if ((modifiers & Native.MOD_ALT) != 0) parts.Add("Alt");
         if ((modifiers & Native.MOD_SHIFT) != 0) parts.Add("Shift");
         if ((modifiers & Native.MOD_WIN) != 0) parts.Add("Win");
-        parts.Add(key switch
+        parts.Add(NameOf(key));
+        return string.Join(" + ", parts);
+    }
+
+    /// <summary>The panel's shortcut as text: "Insert".</summary>
+    public static string Describe(IEnumerable<uint> keys) => string.Join(" + ", keys.Select(NameOf));
+
+    private static string NameOf(uint key) => key switch
         {
             >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A => ((char)key).ToString(),
             >= 0x60 and <= 0x69 => "Num " + (key - 0x60),
@@ -52,10 +54,9 @@ public sealed class HotkeyService : IDisposable
             0x08 => "Backspace", 0x09 => "Tab", 0x0D => "Enter", 0x13 => "Pause", 0x14 => "Caps Lock", 0x20 => "Space",
             0x21 => "Page Up", 0x22 => "Page Down", 0x23 => "End", 0x24 => "Home", 0x25 => "Left", 0x26 => "Up", 0x27 => "Right", 0x28 => "Down",
             0x2C => "Print", 0x2D => "Insert", 0x2E => "Delete", 0x6A => "Num *", 0x6B => "Num +", 0x6D => "Num -", 0x6E => "Num .", 0x6F => "Num /",
+            KeyChord.Shift => "Shift", KeyChord.Ctrl => "Ctrl", KeyChord.Alt => "Alt", KeyChord.Win => "Win",
             _ => KeyName(key),
-        });
-        return string.Join(" + ", parts);
-    }
+        };
 
     private static string KeyName(uint key)
     {
@@ -67,12 +68,7 @@ public sealed class HotkeyService : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
-        {
-            handled = true;
-            Pressed?.Invoke();
-        }
-        else if (msg == Native.WM_HOTKEY && wParam.ToInt32() == ResetId)
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == ResetId)
         {
             handled = true;
             ResetPressed?.Invoke();
@@ -83,7 +79,6 @@ public sealed class HotkeyService : IDisposable
     public void Dispose()
     {
         SetReset(0, 0);
-        Native.UnregisterHotKey(_source.Handle, HotkeyId);
         _source.Dispose();
     }
 }

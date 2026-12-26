@@ -7,7 +7,7 @@ const send = (msg) => { if (host) host.postMessage(msg); else console.log("send"
 
 // Xbox mode: Windows gives the controller to this page, not to the app, while the panel is in front. The page only passes
 // on what is pressed (in XInput's bits, left stick as D-pad); the app does the rest, as with every other controller input.
-const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x100, 5: 0x200, 8: 0x20, 9: 0x10, 12: 1, 13: 2, 14: 4, 15: 8 };
+const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x100, 5: 0x200, 8: 0x20, 9: 0x10, 10: 0x40, 11: 0x80, 12: 1, 13: 2, 14: 4, 15: 8 };
 let padTimer = 0, padLast = 0, padSent = 0;
 function readPad() {
   let bits = 0;
@@ -34,9 +34,13 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLiveMeterSize: "2", overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "0", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
-  hotkey: "Ctrl + Alt + P",
+  hotkey: "Insert",
+  hotkeyNote: "",
+  padShortcut: "View + Y",
+  padNote: "",
+  look: "vapor",
   status: {},
   autostart: false,
   version: "",
@@ -166,7 +170,7 @@ function homeRows() {
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
     plugin("overlay", "Overlay", s.overlayEngine === "rtss" && missing("rtss") ? "RTSS is not installed \u00b7 choose the LT MangoHud engine" : overlaySub(s)),
-    plugin("fps", "FPS limit", missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off")),
+    plugin("fps", "FPS limit", missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${fpsLimit(s)} fps` : "Off")),
     plugin("tdp", "TDP", (state.status || {}).tdp ? "\u26a0 " + state.status.tdp : s.tdpOn ? `${tdpWatts(s)} W` : "Off"),
     plugin("lossless", "Lossless Scaling", s.lsEnabled ? ls.sub : "Off"),
     plugin("shader", "Shader", s.shader ? shaderSub(s) : "Off"),
@@ -483,7 +487,7 @@ function fpsRows() {
     { kind: "switch", id: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn, disabled: missing("rtss") && !s.fpsLimitOn,
       sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || "RTSS \u00b7 Sidebar's own copy" },
     { kind: "slider", id: "fpsLimit", label: "Limit", editable: true, zeroIsValue: true, unit: "fps",
-      min: 10, max: hz(), step: 1, value: Math.min(hz(), parseInt(s.fpsLimit, 10) || 60), toValue: String, format: (n) => `${n} fps` },
+      min: 10, max: hz(), step: 1, value: Math.min(hz(), fpsLimit(s)), toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => `${n} fps` },
     { kind: "note", text: "Caps the game's real frame rate. With Lossless Scaling, frame generation multiplies the frames that are left." },
   ];
 }
@@ -519,9 +523,17 @@ function settingsRows() {
     { heading: "General" },
     { kind: "switch", id: "autostart", label: "Start with Windows", sub: "Runs in the background, no tray icon",
       value: !!state.autostart, set: (v) => send({ type: "autostart", value: v }) },
+    { kind: "seg", id: "look", label: "Look", value: state.look, options: [["vapor", "Vapor"], ["box", "Box"], ["cube", "Cube"]],
+      sub: { box: "Green", cube: "Violet" }[state.look] || "Blue",
+      set: (v) => { state.look = v; send({ type: "look", value: v }); render(); } },
     { heading: "Open the panel" },
-    { kind: "info", label: "Keyboard", sub: state.hotkey },
-    { kind: "info", label: "Controller", sub: "View + Y" },
+    { kind: "shortcut", id: "panelKeys", label: "Keyboard", button: state.hotkeyNote === "asking" ? "Press the keys\u2026" : "Change shortcut",
+      sub: { asking: "One key, or up to three together \u00b7 Esc: cancel", no: "\u26a0 Needed for writing or by games, choose others" }[state.hotkeyNote] || state.hotkey,
+      run: () => send({ type: "panelKeys", value: state.hotkeyNote !== "asking" }) },
+    { kind: "shortcut", id: "padKeys", label: "Controller", button: state.padNote === "asking" ? "Press the buttons\u2026" : "Change shortcut",
+      sub: { asking: "Two to four together \u00b7 B alone: cancel", no: "\u26a0 Two to four buttons together" }[state.padNote] || state.padShortcut || "No shortcut",
+      run: () => send({ type: "padKeys", value: state.padNote !== "asking" }),
+      remove: state.padShortcut && state.padNote !== "asking" ? () => send({ type: "padRemove" }) : null },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
     { kind: "note", text: "Frame Gen uses LSFG 3.1 or LSFG 4.0 from your Lossless Scaling (Steam)." },
@@ -845,6 +857,8 @@ function overlayRows() {
     // With RTSS drawn inside the game, with LT MangoHud the real Live Meter (Sidebar's own copy).
     { kind: "switch", id: "overlayLiveMeter", label: "Live Meter", value: !!s.overlayLiveMeter,
       sub: rtss ? "The sound level of 8 channels, top right" : "The sound level of every channel, top right" },
+    ...(s.overlayLiveMeter ? [{ kind: "seg", id: "overlayLiveMeterSize", label: "Live Meter size", value: s.overlayLiveMeterSize || "2",
+      options: [["1", "1"], ["2", "2"], ["3", "3"]], sub: { 1: "Small", 3: "Large" }[s.overlayLiveMeterSize] || "Medium" }] : []),
     { kind: "seg", id: "overlaySize", label: "Size", value: s.overlaySize || "linux",
       options: [["linux", "Like Linux"], ["screen", "Same size"]],
       sub: (s.overlaySize || "linux") === "linux" ? "24 px, as on Linux" : "Same share of every screen" },
@@ -1115,6 +1129,8 @@ function setSetting(key, value) {
 const SCALING_OPTIONS = [["none", "Off"], ["ls1", "LS1"], ["fsr", "AMD FSR"], ["nis", "NVIDIA NIS"], ["sgsr", "Snapdragon GSR"],
   ["bicubic", "Bicubic"], ["sharpbilinear", "Sharp bilinear"], ["bilinear", "Bilinear"], ["integer", "Integer"], ["nearest", "Nearest neighbor"]];
 
+// The FPS limit; "0": at its maximum, the monitor's refresh rate.
+function fpsLimit(s) { return parseInt(s.fpsLimit, 10) || hz(); }
 function hz() { return Math.max(30, state.refreshRate || 60); }
 
 // The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
@@ -1311,6 +1327,7 @@ window.addEventListener("pointercancel", endSliderDrag, true);
 window.addEventListener("blur", endSliderDrag);
 
 function render() {
+  document.documentElement.dataset.look = state.look;
   if (sliderDrag) { renderPending = true; return; }
   paintHints();
   document.getElementById("gameName").textContent = state.game ? state.game.name : "Desktop";
@@ -1362,6 +1379,7 @@ function render() {
       const input = el("input");
       input.type = "range";
       input.min = row.min; input.max = row.max; input.step = row.step; input.value = row.value;
+      fillSlider(input);
       input.disabled = !!row.disabled;
       input.tabIndex = -1;
       input.addEventListener("pointerdown", () => { if (!input.disabled) sliderDrag = true; });
@@ -1429,6 +1447,23 @@ function render() {
       x.setAttribute("aria-label", "Remove " + row.label);
       x.addEventListener("click", (e) => { e.stopPropagation(); activate(row); });
       r.append(x);
+    } else if (row.kind === "shortcut") {
+      // What it is on the left, "Change shortcut" beside it; one that may be missing has a red X as well (left / right on the controller).
+      const group = el("div", "shortcut");
+      const change = el("button", "action", row.button);
+      change.type = "button";
+      change.tabIndex = -1;
+      change.addEventListener("click", (e) => { e.stopPropagation(); row.run(); });
+      group.append(change);
+      if (row.remove) {
+        const x = el("button", "remove-x" + (removePicked === row.id ? " picked" : ""), "\u2715");
+        x.type = "button";
+        x.tabIndex = -1;
+        x.setAttribute("aria-label", "Remove the shortcut");
+        x.addEventListener("click", (e) => { e.stopPropagation(); row.remove(); });
+        group.append(x);
+      } else group.append(el("div", "no-remove")); // its place stays, so the buttons are in line
+      r.append(group);
     } else if (row.kind === "switch") {
       const sw = el("button", "switch" + (row.value ? " on" : ""));
       sw.type = "button";
@@ -1462,6 +1497,23 @@ function render() {
   focusIndex = Math.min(focusIndex, Math.max(0, focusables.length - 1));
   paintFocus();
   syncPicker();
+}
+
+// Over a full screen game that keeps the focus, the panel draws the mouse pointer itself (the game may hide Windows' own).
+function paintPointer(x, y) {
+  let p = document.getElementById("pointer");
+  if (!p) {
+    const ns = "http://www.w3.org/2000/svg";
+    p = document.createElementNS(ns, "svg");
+    p.id = "pointer";
+    p.setAttribute("viewBox", "0 0 16 24");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M1 1 V18.5 L5.2 14.6 L7.9 21 L10.9 19.7 L8.2 13.5 H14 Z");
+    p.append(path);
+    document.body.append(p);
+  }
+  p.style.display = x < 0 ? "none" : "block";
+  p.style.transform = `translate(${x}px, ${y}px)`;
 }
 
 // Whether the mouse itself was moved. A page that slides or scrolls under a resting pointer sends mouse events too: the
@@ -1599,6 +1651,7 @@ function activate(row) {
   if (row.kind === "switch") setValue(row, !row.value);
   else if (row.kind === "cycle") openPicker(row);
   else if (row.kind === "action" || row.kind === "remove") row.run();
+  else if (row.kind === "shortcut") { const x = row.remove && removePicked === row.id; removePicked = ""; if (x) row.remove(); else row.run(); }
   else if (row.kind === "plugin") { if (row.run) row.run(); else openSubmenu(row.page); }
   else if (row.kind === "search" && row.input) { row.input.focus(); if (row.input.value) row.run(row.input.value); }
 }
@@ -1612,11 +1665,13 @@ function cycle(row, dir) {
 
 // Sliders change at once on screen and tell the app when the value rests (no engine restart per step).
 const slideTimers = {};
+// The part of the track up to the handle has the look's colour.
+function fillSlider(input) { input.style.setProperty("--p", ((input.value - input.min) / (input.max - input.min || 1)) * 100 + "%"); }
 function slide(row, n, input, label) {
   if (row.disabled) return;
   n = Math.min(row.max, Math.max(row.min, n));
   row.value = n;
-  if (input) input.value = n;
+  if (input) { input.value = n; fillSlider(input); }
   if (label) { if (label.tagName === "INPUT") label.value = !row.zeroIsValue && n <= row.min ? "" : String(n); else label.textContent = row.format(n); }
   if (row.live) row.live(n); // heard while it moves, saved once it rests
   clearTimeout(slideTimers[row.id]);
@@ -1629,7 +1684,9 @@ function slide(row, n, input, label) {
   }, row.delay || 350);
 }
 
+let removePicked = ""; // the shortcut row whose red X is chosen with the controller
 function step(row, dir) {
+  if (row && row.kind === "shortcut") { removePicked = dir > 0 && row.remove ? row.id : ""; render(); return; }
   if (row && row.kind === "slider") {
     const stepSize = row.padStep || row.step;
     const n = Math.round((row.value + dir * stepSize - row.min) / row.step) * row.step + row.min;
@@ -1651,14 +1708,18 @@ function switchPage(dir) {
   if (next !== i) openPage(PLUGINS[next]);
 }
 
+function dropRemove() { if (removePicked) { removePicked = ""; render(); } }
+
 function nav(key) {
+  if (state.padNote === "asking") { if (key === "b") send({ type: "padKeys", value: false }); return; }
+  if (state.hotkeyNote === "asking") { if (key === "b") send({ type: "panelKeys", value: false }); return; }
   if (capturingPct) { if (key === "b") endPctCapture(); return; }
   if (capturingShaderKey) { if (key === "b") { capturingShaderKey = ""; render(); } return; }
   if (picker) { pickerNav(key); return; }
   const row = current[focusIndex];
   switch (key) {
-    case "up": focusIndex = Math.max(BACK_ARROW, focusIndex - 1); paintFocus(); break;
-    case "down": focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
+    case "up": dropRemove(); focusIndex = Math.max(BACK_ARROW, focusIndex - 1); paintFocus(); break;
+    case "down": dropRemove(); focusIndex = Math.min(current.length - 1, focusIndex + 1); paintFocus(); break;
     case "left": step(row, -1); break;
     case "right": step(row, +1); break;
     case "a": if (focusIndex === BACK_ARROW) nav("b"); else activate(row); break;
@@ -1768,6 +1829,8 @@ if (host) {
     } else if (msg.type === "hidden") {
       rememberPlace();
       if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
+    } else if (msg.type === "pointer") {
+      paintPointer(msg.x, msg.y);
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {

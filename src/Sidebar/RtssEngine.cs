@@ -32,7 +32,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
 
     public void Apply(GameInfo? game, PanelSettings settings)
     {
-        var limit = !settings.FpsLimitOn || settings.FpsLimit == "off" ? 0 : int.Parse(settings.FpsLimit);
+        var limit = settings.FpsLimitOn ? settings.FpsLimitFor(game?.Window ?? IntPtr.Zero) : 0;
         // RTSS only gets properly into games that start after it: Sidebar's RTSS starts with Sidebar,
         // not when the first game appears.
         // Known before RTSS starts, so it starts with the right overlay layout - also while LT MangoHud is the overlay,
@@ -48,7 +48,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
-        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout);
+        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout, settings.LiveMeterSize);
         if (shownFrames && game is not null) WatchFrames();
         if (game is null) return; // the limit is per game executable
 

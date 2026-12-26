@@ -5,7 +5,7 @@ using System.Windows;
 namespace Sidebar;
 
 /// <summary>
-/// Runs in the background with no window of its own. Opens the panel on Ctrl+Alt+P or Xbox + Y,
+/// Runs in the background with no window of its own. Opens the panel on Insert or View + Y,
 /// keeps track of the game in the foreground and applies its profile to the engines.
 /// </summary>
 public sealed class App : Application
@@ -43,6 +43,9 @@ public sealed class App : Application
     private RegisteredWaitHandle? _openWait;
     private PanelWindow? _panel;
     private HotkeyService? _hotkey;
+    private PanelShortcut? _shortcut;
+    private string _padNote = "";      // the same for the controller's shortcut
+    private string _shortcutNote = ""; // "asking" while a new one is asked for, "no" if the keys pressed cannot be one
     private ControllerService? _controller;
     private ControllerBridge? _bridge;
     private SteamInput? _steamInput;
@@ -140,16 +143,46 @@ public sealed class App : Application
             (_countdown ??= new CountdownWindow()).ShowNumber(number, game);
         });
         _panel.GameWindow = () => _games?.Current?.Window ?? IntPtr.Zero;
+        _panel.MinimizesItself = _ => _profiles.MinimizesItself(_games?.Current?.Exe);
+        _panel.MinimizedItself += _ =>
+        {
+            if (_games?.Current is not { } game) return;
+            Log.Info($"[panel] {game.Exe} minimized itself although a window can be seen above it: from now on the panel opens there without the focus");
+            _profiles.SetMinimizesItself(game.Exe);
+        };
+        _panel.ShortcutKey = key => _shortcut?.Keys.Contains(key) == true;
         await _panel.InitializeAsync();
 
         _hotkey = new HotkeyService();
-        _hotkey.Pressed += () => TogglePanel("Ctrl+Alt+P");
+        _shortcut = new PanelShortcut(_profiles.PanelKeys);
+        _shortcut.Pressed += () => Dispatcher.BeginInvoke(() => TogglePanel("the keyboard"));
+        _shortcut.Captured += keys => Dispatcher.BeginInvoke(() =>
+        {
+            if (_shortcutNote != "asking") return;
+            _shortcutNote = keys is { Length: 0 } ? "no" : "";
+            if (keys is { Length: > 0 })
+            {
+                _profiles.PanelKeys = keys;
+                _shortcut.Keys = _profiles.PanelKeys;
+                Log.Info($"[shortcut] the panel opens with {HotkeyService.Describe(_shortcut.Keys)}");
+            }
+            PushState();
+        });
         _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
+        ControllerService.Shortcut = _profiles.PadButtons;
         _controller = new ControllerService();
+        _controller.Captured += buttons => Dispatcher.BeginInvoke(() =>
+        {
+            if (_padNote != "asking") return;
+            _padNote = buttons == PadCapture.Refused ? "no" : "";
+            if (buttons > 0) SetPadButtons(buttons);
+            PushState();
+        });
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
+            if (!open) { _shortcut?.Capture(false); _controller.Capture(false); _shortcutNote = _padNote = ""; }
             if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
@@ -187,7 +220,7 @@ public sealed class App : Application
             // Once a second while the panel is open (as in Virtual Surround Host).
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
-        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("controller View+Y"));
+        _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);
@@ -406,6 +439,30 @@ public sealed class App : Application
                 ClosePanel();
                 _engines.ResetOnePercentLow(fromPanel: true);
                 break;
+            case "look" when msg.TryGetProperty("value", out var look) && look.ValueKind == System.Text.Json.JsonValueKind.String:
+                _profiles.Look = look.GetString()!;
+                PushState();
+                break;
+            case "padKeys" when msg.TryGetProperty("value", out var pad):
+                _padNote = pad.ValueKind == JsonValueKind.True ? "asking" : "";
+                _controller?.Capture(_padNote == "asking");
+                _shortcut?.Capture(false);
+                _shortcutNote = "";
+                PushState();
+                break;
+            case "padRemove": // only the controller's: the keyboard always has one
+                _controller?.Capture(false);
+                _padNote = "";
+                SetPadButtons(PadChord.None);
+                PushState();
+                break;
+            case "panelKeys" when msg.TryGetProperty("value", out var ask):
+                _shortcutNote = ask.ValueKind == JsonValueKind.True ? "asking" : "";
+                _shortcut?.Capture(_shortcutNote == "asking");
+                _controller?.Capture(false);
+                _padNote = "";
+                PushState();
+                break;
             // The panel asks for a new shortcut: the present one rests meanwhile, so it can be pressed again.
             case "resetPctCapture":
                 _hotkey?.SetReset(0, 0);
@@ -583,6 +640,8 @@ public sealed class App : Application
                 // Everything back to how Sidebar comes: global settings, every per-game profile, the sound chain's choices.
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
                 _profiles.ResetAll();
+                if (_shortcut is not null) _shortcut.Keys = _profiles.PanelKeys;
+                ControllerService.Shortcut = _profiles.PadButtons;
                 _engines.ResetSettings();
                 ApplyCurrent();
                 PushState();
@@ -815,6 +874,13 @@ public sealed class App : Application
         ApplyResetShortcut();
     }
 
+    private void SetPadButtons(int buttons)
+    {
+        _profiles.PadButtons = buttons;
+        ControllerService.Shortcut = _profiles.PadButtons;
+        Log.Info($"[controller] shortcut: {(ControllerService.Shortcut == PadChord.None ? "none" : PadChord.Describe(ControllerService.Shortcut))}");
+    }
+
     private bool _resetPctTaken;
 
     /// <summary>The shortcut for "Reset 1% low" is only taken while the 1% low is on.</summary>
@@ -830,9 +896,11 @@ public sealed class App : Application
     private void PushState()
     {
         var game = _games?.Current;
+        _panel?.SetLook(_profiles.Look);
         _panel?.Send(new
         {
             type = "state",
+            look = _profiles.Look,
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
             overlayHidden = _profiles.OverlayHidden,
             resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,
@@ -856,7 +924,10 @@ public sealed class App : Application
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
             cursor = new { on = _cursor?.On == true },
             autostart = _autostartOn,
-            hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
+            hotkey = HotkeyService.Describe(_profiles.PanelKeys),
+            hotkeyNote = _shortcutNote,
+            padShortcut = PadChord.Describe(_profiles.PadButtons),
+            padNote = _padNote,
             version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
@@ -1040,6 +1111,7 @@ public sealed class App : Application
         _bridge?.Dispose();
         _engines.Dispose();
         _hotkey?.Dispose();
+        _shortcut?.Dispose();
         _games?.Dispose();
         _panel?.Shutdown();
         _single?.ReleaseMutex();

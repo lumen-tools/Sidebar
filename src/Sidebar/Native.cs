@@ -178,7 +178,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] public static extern void NotifyWinEvent(uint eventType, IntPtr hwnd, int idObject, int idChild);
 
-    // XInput (the Xbox button is not needed: the panel opens with View + Y).
+    // XInput (the Xbox button is not needed: it cannot be part of the panel's shortcut).
     [StructLayout(LayoutKind.Sequential)]
     public struct XINPUT_GAMEPAD
     {

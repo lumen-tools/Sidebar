@@ -5,13 +5,14 @@ namespace Sidebar;
 
 /// <summary>
 /// A program Sidebar starts unseen can still take the focus while it starts: HWiNFO does so about three seconds after
-/// its start, when it makes its windows. Programs that take the controller only while they are in front (EmulationStation)
-/// then stop reacting until they are clicked. The focus goes straight back to the window that had it before.
+/// its start, when it makes its windows, and WinGlass did when it showed its picture. Programs that take the controller
+/// only while they are in front (EmulationStation) then stop reacting until they are clicked. The focus goes straight
+/// back to the window that had it before.
 /// While the panel is out it does this itself (PanelWindow), so Sidebar's own windows are left alone here.
 /// </summary>
 internal static class FocusKeeper
 {
-    public static void Watch(Process helper, string what, TimeSpan within)
+    public static void Watch(Process helper, string what, TimeSpan within, Action? taken = null)
     {
         try
         {
@@ -28,6 +29,7 @@ internal static class FocusKeeper
                          && Native.PidOf(before) != (uint)Environment.ProcessId && tries < 20)
                 {
                     tries++;
+                    taken?.Invoke();
                     var back = GiveBack(before, front);
                     if (back && !logged) { logged = true; Log.Info($"[{what}] had taken the focus: given back to {NameOf(before)}"); }
                     if (!back && tries == 20) Log.Info($"[{what}] has the focus, Windows did not give it back to {NameOf(before)}");

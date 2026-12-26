@@ -310,6 +310,7 @@ internal sealed class ControllerBridge : IDisposable
     // by a failed plug-in) was copied again and again: a second, third, fourth controller.
     private volatile int _realPads;
     private DateTime _lastScan;
+    private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
     private int VirtualCount() { var n = 0; for (var i = 0; i < 4; i++) if (_virtual[i] is not null) n++; return n; }
 
     // What Sidebar added to HidHide, so a later start (after a crash) or the uninstall takes it out again.
@@ -380,6 +381,11 @@ internal sealed class ControllerBridge : IDisposable
                             continue;
                         }
                     }
+                    var seen = PadChord.Buttons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
+                    var kept = seen & ~_shortcut[slot].ForGame(seen, ControllerService.Shortcut, open);
+                    state.Gamepad.wButtons &= (ushort)~kept;
+                    if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
+                    if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
                     if (open)
                     {
                         if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
