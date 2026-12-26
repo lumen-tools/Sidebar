@@ -33,16 +33,14 @@ static class Excl {
   Window Plain(bool small,bool topmost=true){var w=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,Topmost=topmost,Background=System.Windows.Media.Brushes.DarkRed,Left=-32000,Top=-32000,Width=small?20:440,Height=small?20:700}; w.SourceInitialized+=(_,_)=>{var h=new WindowInteropHelper(w).Handle;Native.SetWindowLongPtr(h,-20,new IntPtr(Native.GetWindowLongPtr(h,-20).ToInt64()|0x08000080));}; w.Show(); return w;}
   IntPtr H(Window w)=>new WindowInteropHelper(w).Handle; void Ex(IntPtr h,long add,long rem=0)=>Native.SetWindowLongPtr(h,-20,new IntPtr(Native.GetWindowLongPtr(h,-20).ToInt64()&~rem|add)); void Mv(IntPtr h,int x)=>Native.SetWindowPos(h,Native.HWND_TOPMOST,x,0,440,768,0x10|0x40);
   Dbg.NoInput=true; var ph=(IntPtr)typeof(PanelWindow).GetField("_hwnd",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
-  await V("plain small",()=>{var w=Plain(true);Native.SetWindowPos(H(w),Native.HWND_TOPMOST,500,300,20,20,0x10);return()=>w.Close();});
-  await V("plain large",()=>{var w=Plain(false);Mv(H(w),584);return()=>w.Close();});
-  await V("plain large layered",()=>{var w=Plain(false);Ex(H(w),0x80000);SetLayeredWindowAttributes(H(w),0,255,2);Mv(H(w),584);return()=>w.Close();});
-  await V("panel moved only",()=>{Ex(ph,0x08000000);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08000000);};});
-  await V("panel moved, no NOACTIVATE",()=>{Mv(ph,584);return()=>Mv(ph,-32000);});
-  await V("panel moved layered",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08080000);};});
-  await V("panel moved layered 254",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,254,2);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08080000);};});
-  await V("panel open",()=>{p.Open(game);return()=>p.Close(true);});
-  await V("panel open, layered before",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080000);};});
-  Dbg.NoInput=false; await V("panel open with input, layered before",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080000);};});
+  Action PV(long fl,bool lay,Func<Window>? mk=null,int keep=-1){ if(lay)fl|=0x80000; var w=Plain(false);var h=H(w);Ex(h,fl);if(lay)SetLayeredWindowAttributes(h,0,255,2);Mv(h,584); if(keep>=0)_=Task.Delay(400).ContinueWith(_=>Ex(h,0,0x20)); return()=>w.Close(); }
+  await V("TRANSPARENT+LAYERED",()=>PV(0x20,true));
+  await V("TRANSPARENT only",()=>PV(0x20,false));
+  await V("LAYERED only",()=>PV(0,true));
+  await V("TRANSPARENT+LAYERED, transparent removed after 400 ms",()=>PV(0x20,true,null,1));
+  await V("panel moved TRANSPARENT+LAYERED",()=>{Ex(ph,0x08080020);SetLayeredWindowAttributes(ph,0,255,2);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08080020);};});
+  await V("panel open TRANSPARENT+LAYERED",()=>{Ex(ph,0x08080020);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080020);};});
+  Dbg.NoInput=false; await V("panel open with input TRANSPARENT+LAYERED",()=>{Ex(ph,0x08080020);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080020);};});
   File.WriteAllText(Cmd,"bl"); await Task.Delay(1500); Native.SetForegroundWindow(game); ls.Want(Path.Combine(AppContext.BaseDirectory,"LosslessScaling.exe"),game,new Dictionary<string,string>{["Path"]=exe}); await Task.Delay(7000);
   // the user's case: switched to exclusive while Lossless Scaling runs, then the panel
   File.WriteAllText(Ls,"steal"); File.WriteAllText(Cmd,"excl"); await Task.Delay(4000); I("exclusive under Lossless Scaling "+M()); int m0=N(1);
