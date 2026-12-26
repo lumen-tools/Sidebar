@@ -1,8 +1,10 @@
 using System.IO; using System.Diagnostics; using System.Runtime.InteropServices; using System.Windows; using System.Windows.Threading; using System.Windows.Interop; using Sidebar; using Vortice.Direct3D11; using Vortice.DXGI; using Vortice.Direct3D;
 static class Excl {
  static readonly string Cmd=Path.Combine(Path.GetTempPath(),"cmd.txt"), St=Path.Combine(Path.GetTempPath(),"st.txt"), Ls=Path.Combine(Path.GetTempPath(),"ls.txt"), LsN=Path.Combine(Path.GetTempPath(),"lsn.txt");
+ [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint k,byte a,uint f);
  static string R(string f){for(var i=0;i<20;i++){try{using var s=new StreamReader(new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.ReadWrite));return s.ReadToEnd().Trim();}catch{Thread.Sleep(5);}}return "";}
  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int c); [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr h,uint m,IntPtr w,IntPtr l);
+ static string Process_(IntPtr h){try{return Process.GetProcessById((int)Native.PidOf(h)).ProcessName+"/"+Native.ClassOf(h);}catch{return "-";}}
  // a game: borderless or exclusive, by command
  public static void Game(){ var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown}; app.Startup+=(_,_)=>{
    int W=(int)SystemParameters.PrimaryScreenWidth,H=(int)SystemParameters.PrimaryScreenHeight; int mins=0,ups=0; bool want=false,active=true; string err=""; long at=0;
@@ -10,7 +12,7 @@ static class Excl {
    D3D11.D3D11CreateDevice(null,DriverType.Hardware,DeviceCreationFlags.BgraSupport,null!,out ID3D11Device? dev); if(dev is null) D3D11.D3D11CreateDevice(null,DriverType.Warp,DeviceCreationFlags.BgraSupport,null!,out dev);
    using var dx=dev!.QueryInterface<IDXGIDevice>(); using var ad=dx.GetAdapter(); using var fac=ad.GetParent<IDXGIFactory2>(); var name=ad.Description.Description;
    var sc=fac.CreateSwapChainForHwnd(dev,src.Handle,new SwapChainDescription1{Width=(uint)W,Height=(uint)H,Format=Format.B8G8R8A8_UNorm,BufferCount=2,BufferUsage=Usage.RenderTargetOutput,SampleDescription=new SampleDescription(1,0),SwapEffect=SwapEffect.FlipDiscard,Flags=SwapChainFlags.AllowModeSwitch});
-   src.AddHook((IntPtr a,int m,IntPtr w,IntPtr l,ref bool h)=>{ if(m==0x1C){active=w!=IntPtr.Zero;at=Environment.TickCount64;} if(m==5){if((int)w==1)mins++;else if(mins>ups)ups++;} return IntPtr.Zero; });
+   src.AddHook((IntPtr a,int m,IntPtr w,IntPtr l,ref bool h)=>{ if(m is 0x1C or 0x06 or 0x08 or 0x07){try{File.AppendAllText(Path.Combine(Path.GetTempPath(),"gm.txt"),$"{m:X}:{w:X}:{Process_(l)} ");}catch{}} if(m==0x1C){active=w!=IntPtr.Zero;at=Environment.TickCount64;} if(m==5){if((int)w==1)mins++;else if(mins>ups)ups++;} return IntPtr.Zero; });
    var t=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)}; bool fs=false; t.Tick+=(_,_)=>{ try{ want=R(Cmd)=="excl"; sc.GetFullscreenState(out var f,out IDXGIOutput? o); o?.Dispose(); fs=f;
      if(want!=fs&&active&&!Native.IsIconic(src.Handle)&&Environment.TickCount64-at>300){ at=Environment.TickCount64+700; var r=sc.SetFullscreenState(want,null); err=r.Success?"":r.Code.ToString("X8"); sc.ResizeBuffers(0,0,0,Format.Unknown,SwapChainFlags.AllowModeSwitch); if(!want)Native.SetWindowPos(src.Handle,IntPtr.Zero,0,0,W,H,4); }
      sc.Present(1,PresentFlags.None); File.WriteAllText(St,$"{(fs?1:0)} {mins} {ups} {(err==""?"-":err)} {name.Replace(' ','_')}"); }catch(Exception e){try{File.WriteAllText(St,"0 0 0 "+e.GetType().Name+" x");}catch{}} }; t.Start(); Native.SetForegroundWindow(src.Handle); }; app.Run(); }
@@ -27,15 +29,20 @@ static class Excl {
   ls.Want(Path.Combine(AppContext.BaseDirectory,"LosslessScaling.exe"),game,new Dictionary<string,string>{["Path"]=exe}); await Task.Delay(7000); T("scaling in borderless",ls.ScalingSince is not null&&Up(),M());
   // which part makes an exclusive game lose the screen?
   ls.Want(null,IntPtr.Zero,null); await Task.Delay(1500); File.WriteAllText(Cmd,"excl");
-  async Task V(string n,Func<Action> f){ for(var k=0;k<30&&!(Up()&&N(0)==1);k++){ if(k%5==0){ShowWindow(game,6);await Task.Delay(500);ShowWindow(game,9);Native.SetForegroundWindow(game);} await Task.Delay(300);} var before=M(); var undo=f(); var seq=""; for(var k=0;k<14;k++){await Task.Delay(100);seq+=(FullScreen.SeemsExclusive()?"E":"-")+(Native.InFront((uint)g.Id)?"g ":"0 ");} undo(); await Task.Delay(700); I($"VAR {n}: {seq} after undo: front {Who()} excl {N(0)} | before {before}"); }
-  await V("nothing",()=>()=>{});
-  await V("pointer",()=>{var w=new PointerWindow(false);w.Show();w.MoveTo(300,300);return()=>w.Close();});
-  await V("panel only",()=>{Dbg.NoInput=true;p.Open(game);return()=>{p.Close(true);Dbg.NoInput=false;};});
-  await V("guard all",()=>{var i=new InputGuard(game,_=>false);return i.Dispose;});
-  await V("guard no attach",()=>{Dbg.NoAttach=Dbg.NoCapture=true;var i=new InputGuard(game,_=>false);return()=>{i.Dispose();Dbg.NoAttach=Dbg.NoCapture=false;};});
-  await V("guard attach, no capture",()=>{Dbg.NoCapture=true;var i=new InputGuard(game,_=>false);return()=>{i.Dispose();Dbg.NoCapture=false;};});
-  await V("guard attach+capture, no hooks no raw",()=>{Dbg.NoHooks=Dbg.NoRaw=true;var i=new InputGuard(game,_=>false);return()=>{i.Dispose();Dbg.NoHooks=Dbg.NoRaw=false;};});
-  await V("panel all",()=>{p.Open(game);return()=>p.Close(true);});
+  async Task V(string n,Func<Action> f){ for(var k=0;k<30&&!(Up()&&N(0)==1);k++){ if(k%5==0){ShowWindow(game,6);await Task.Delay(500);ShowWindow(game,9);Native.SetForegroundWindow(game);} await Task.Delay(300);} var before=N(0)+""; var gm=Path.Combine(Path.GetTempPath(),"gm.txt"); try{File.Delete(gm);}catch{} var undo=f(); var seq=""; for(var k=0;k<14;k++){await Task.Delay(100);seq+=(FullScreen.SeemsExclusive()?"E":"-")+(Native.InFront((uint)g.Id)?"g ":"0 ");} var msgs=File.Exists(gm)?R(gm):""; undo(); await Task.Delay(700); I($"VAR {n}: {seq} after undo: front {Who()} excl {N(0)} | before {before} msgs {msgs}"); }
+  Window Plain(bool small,bool topmost=true){var w=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,Topmost=topmost,Background=System.Windows.Media.Brushes.DarkRed,Left=-32000,Top=-32000,Width=small?20:440,Height=small?20:700}; w.SourceInitialized+=(_,_)=>{var h=new WindowInteropHelper(w).Handle;Native.SetWindowLongPtr(h,-20,new IntPtr(Native.GetWindowLongPtr(h,-20).ToInt64()|0x08000080));}; w.Show(); return w;}
+  IntPtr H(Window w)=>new WindowInteropHelper(w).Handle; void Ex(IntPtr h,long add,long rem=0)=>Native.SetWindowLongPtr(h,-20,new IntPtr(Native.GetWindowLongPtr(h,-20).ToInt64()&~rem|add)); void Mv(IntPtr h,int x)=>Native.SetWindowPos(h,Native.HWND_TOPMOST,x,0,440,768,0x10|0x40);
+  Dbg.NoInput=true; var ph=(IntPtr)typeof(PanelWindow).GetField("_hwnd",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
+  await V("plain small",()=>{var w=Plain(true);Native.SetWindowPos(H(w),Native.HWND_TOPMOST,500,300,20,20,0x10);return()=>w.Close();});
+  await V("plain large",()=>{var w=Plain(false);Mv(H(w),584);return()=>w.Close();});
+  await V("plain large layered",()=>{var w=Plain(false);Ex(H(w),0x80000);SetLayeredWindowAttributes(H(w),0,255,2);Mv(H(w),584);return()=>w.Close();});
+  await V("panel moved only",()=>{Ex(ph,0x08000000);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08000000);};});
+  await V("panel moved, no NOACTIVATE",()=>{Mv(ph,584);return()=>Mv(ph,-32000);});
+  await V("panel moved layered",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08080000);};});
+  await V("panel moved layered 254",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,254,2);Mv(ph,584);return()=>{Mv(ph,-32000);Ex(ph,0,0x08080000);};});
+  await V("panel open",()=>{p.Open(game);return()=>p.Close(true);});
+  await V("panel open, layered before",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080000);};});
+  Dbg.NoInput=false; await V("panel open with input, layered before",()=>{Ex(ph,0x08080000);SetLayeredWindowAttributes(ph,0,255,2);p.Open(game);return()=>{p.Close(true);Ex(ph,0,0x08080000);};});
   File.WriteAllText(Cmd,"bl"); await Task.Delay(1500); Native.SetForegroundWindow(game); ls.Want(Path.Combine(AppContext.BaseDirectory,"LosslessScaling.exe"),game,new Dictionary<string,string>{["Path"]=exe}); await Task.Delay(7000);
   // the user's case: switched to exclusive while Lossless Scaling runs, then the panel
   File.WriteAllText(Ls,"steal"); File.WriteAllText(Cmd,"excl"); await Task.Delay(4000); I("exclusive under Lossless Scaling "+M()); int m0=N(1);
