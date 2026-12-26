@@ -132,6 +132,36 @@ public sealed class PanelWindow : Window
     }
     private bool _handlingAway;
 
+    /// <summary>
+    /// The panel has the focus and the game minimizes itself because of that: Windows then brings some other window to the
+    /// front, which is not the user leaving the panel. The panel takes the focus back, and the game comes up with its closing.
+    /// </summary>
+    private bool GameWentDownNow()
+    {
+        if (!_openedOverGame || _minimizedGame != IntPtr.Zero || !Native.IsIconic(_returnFocusTo) || Leaving() || (GetAsyncKeyState(1) & 0x8000) != 0) return false;
+        Log.Info($"[panel] the game has minimized itself, {ForegroundName()} came to the front: the panel stays");
+        _minimizedGame = _returnFocusTo;
+        _graceUntil = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        TakeFocus();
+        _lastFront = Native.GetForegroundWindow();
+        return true;
+    }
+
+    /// <summary>
+    /// The focus for the game. Windows sometimes refuses it to a program that got the focus itself without a key or click
+    /// of the user: then the panel joins the game's input for a moment, as in TakeFocus.
+    /// </summary>
+    private static void GiveFocus(IntPtr game)
+    {
+        Native.SetForegroundWindow(game);
+        if (Native.GetForegroundWindow() == game || IsHungAppWindow(game)) return;
+        var (own, theirs) = (Native.GetCurrentThreadId(), Native.GetWindowThreadProcessId(game, out _));
+        if (theirs == 0 || theirs == own || !Native.AttachThreadInput(own, theirs, true)) return;
+        try { Native.SetForegroundWindow(game); Native.BringWindowToTop(game); }
+        finally { Native.AttachThreadInput(own, theirs, false); }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
+
     private bool _ownsScreen;       // the game really is in exclusive full screen
     private bool _restoring;        // it is on its way back
     private long _pressedAt = long.MinValue / 2, _settledAt = long.MinValue / 2;
@@ -194,7 +224,7 @@ public sealed class PanelWindow : Window
             Native.SetForegroundWindow(game);
             var since = Environment.TickCount64;
             while (Environment.TickCount64 - since < 3000 && Native.IsIconic(game)) await Task.Delay(50);
-            if (!Native.IsIconic(game) && Native.GetForegroundWindow() != game) Native.SetForegroundWindow(game);
+            if (!Native.IsIconic(game) && Native.GetForegroundWindow() != game) GiveFocus(game);
             // Down again right away, and not by the user: that is what the second try is for.
             for (var i = 0; i < 20 && !_open && !Native.IsIconic(game); i++) await Task.Delay(50);
             if (Leaving()) break;
@@ -312,7 +342,7 @@ public sealed class PanelWindow : Window
                 if (!_open || IsActive) return;
                 // Taken away by a helper and already given back: still the panel, only WPF does not know it yet.
                 if (Native.GetForegroundWindow() == _hwnd) { Activate(); return; }
-                if (InStartGrace()) return;
+                if (InStartGrace() || GameWentDownNow()) return;
                 var helper = HelperInFront();
                 if (helper is not null)
                 {
@@ -755,7 +785,7 @@ public sealed class PanelWindow : Window
         _lastFront = front;
         if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
         if (HelperInFront() is not null) return;
-        if (InStartGrace()) return;
+        if (InStartGrace() || GameWentDownNow()) return;
         Log.Info($"[panel] closed: {ForegroundName()} came to the front");
         Close(returnFocus: false);
     }
@@ -795,7 +825,7 @@ public sealed class PanelWindow : Window
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back)) return;
         if (_openedOverGame) RestoreGame(back);
-        Native.SetForegroundWindow(back);
+        GiveFocus(back);
         KeepFocusOnGame(back, _openedOverGame);
     }
 
@@ -845,7 +875,7 @@ public sealed class PanelWindow : Window
             // Minimized by one of ours taking the focus just now: only the focus would leave it down there.
             if (Native.IsIconic(game)) { if (!restore) { timer.Stop(); return; } RestoreGame(game); }
             var had = ForegroundName();
-            Native.SetForegroundWindow(game);
+            GiveFocus(game);
             if (!logged) { logged = true; Log.Info($"[panel] focus given back to the game (it was at {had})"); }
         };
         timer.Start();

@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Nefarius.Drivers.HidHide;
+using Nefarius.Utilities.DeviceManagement.Extensions;
 using Nefarius.Utilities.DeviceManagement.PnP;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -208,7 +209,72 @@ internal sealed class ControllerBridge : IDisposable
     /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode and without HidHide nothing is hidden.
     /// </summary>
     public bool VisibleToProgramFrom(DateTime startedUtc) =>
-        _leftAlone || RealPad.InXboxMode || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
+        !_mouseOnly && (_leftAlone || RealPad.InXboxMode) || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
+
+    // ---------- Desktop Mode where the programs have the real controller (Xbox mode, or a Steam that has it) ----------
+
+    // Then a game would get the controller besides the mouse, and most games put the pointer away again at once. So for as
+    // long as Desktop Mode is on, the controller is taken from everybody but Sidebar, as Handheld Companion does it: hidden,
+    // and plugged out and in again by Windows, because a program keeps what it has open. Only its Xbox part (XUSB), which
+    // the games use; its HID part stays, Sidebar reads that in Xbox mode.
+    private volatile bool _mouseOnly;
+    private bool _mouseFailed;      // Sidebar got nothing itself: undone, not tried again until Desktop Mode is switched on anew
+    private long _mouseSince, _reportsBefore;
+    private readonly object _mouseGate = new();
+
+    private void CheckMouse()
+    {
+        var want = CursorOn && _leftAlone;
+        if (!CursorOn) _mouseFailed = false;
+        if (want && !_mouseOnly && !_mouseFailed) OnlyMouse(true);
+        else if (!want && _mouseOnly) OnlyMouse(false);
+        else if (_mouseOnly && _mouseSince != 0)
+        {
+            var arrives = _xboxMode ? RawPad.Reports > _reportsBefore : RealSlot(-1) is not null;
+            if (arrives) { _mouseSince = 0; Log.Info("[controller] Desktop Mode: only Sidebar has the controller, and it gets its input"); }
+            else if (Environment.TickCount64 - _mouseSince > 15_000)
+            {
+                Log.Info("[controller] Desktop Mode: nothing came from the hidden controller for 15 s: shown again to all");
+                _mouseFailed = true;
+                OnlyMouse(false);
+            }
+        }
+    }
+
+    private void OnlyMouse(bool on)
+    {
+        lock (_mouseGate)
+        {
+            if (on == _mouseOnly) return;
+            var pads = new List<PnPDevice>();
+            for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) if (!device.IsVirtual()) pads.Add(device);
+            if (on)
+            {
+                if (pads.Count == 0) return;
+                foreach (var id in pads.Select(p => p.InstanceId))
+                {
+                    if (_hidHide!.BlockedInstanceIds.Contains(id, StringComparer.OrdinalIgnoreCase)) continue; // the user's own entry
+                    _hidHide.AddBlockedInstanceId(id);
+                    _hidden.Add(id);
+                }
+            }
+            else
+            {
+                foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
+                _hidden.Clear();
+            }
+            SaveState();
+            _mouseOnly = on;
+            var again = 0;
+            foreach (var pad in pads)
+                try { pad.ToUsbPnPDevice().CyclePort(); again++; }
+                catch (Exception ex) { Log.Error("[controller] could not be plugged in again by Windows", ex); }
+            _reportsBefore = RawPad.Reports;
+            _mouseSince = on ? Environment.TickCount64 : 0;
+            Log.Info($"[controller] Desktop Mode {(on ? "on: hidden from all other programs" : "off: shown to all programs again")}, {again} of {pads.Count} plugged in again");
+            if (on && again == 0) { _mouseFailed = true; OnlyMouse(false); }
+        }
+    }
 
     /// <summary>A real controller is there, and this program gets its input whenever it is in front.</summary>
     public bool Reaches(uint pid)
@@ -241,6 +307,7 @@ internal sealed class ControllerBridge : IDisposable
             if (leave && _lastText != LeftAloneText) { _lastText = LeftAloneText; Log.Info(LeftAloneText); }
             return;
         }
+        if (_mouseOnly) OnlyMouse(false);
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         _knownReal.Clear();
         _leftAlone = leave;
@@ -338,7 +405,12 @@ internal sealed class ControllerBridge : IDisposable
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
                 try { CheckMode(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); }
-                if (_leftAlone) { Thread.Sleep(100); continue; }
+                try { CheckMouse(); } catch (Exception ex) { Log.Error("[controller] Desktop Mode: the controller could not be hidden", ex); _mouseFailed = true; }
+                if (_leftAlone)
+                {
+                    Thread.Sleep(100);
+                    continue;
+                }
                 var open = PanelOpen || CursorOn;
                 for (var slot = 0; slot < 4; slot++)
                 {
@@ -722,6 +794,7 @@ internal sealed class ControllerBridge : IDisposable
     {
         _running = false;
         _thread?.Join(500);
+        if (_mouseOnly) try { OnlyMouse(false); } catch (Exception ex) { Log.Error("[controller] Desktop Mode could not be undone", ex); }
         SystemEvents.PowerModeChanged -= OnPower;
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         try { _client?.Dispose(); } catch { }

@@ -29,6 +29,10 @@ internal static class RawPad
         }
     }
 
+    private static long _reports;
+    /// <summary>How many reports of an Xbox controller have come so far.</summary>
+    public static long Reports => Interlocked.Read(ref _reports);
+
     private static ushort _page;
     private static long _pageUntil;
 
@@ -72,6 +76,7 @@ internal static class RawPad
         if (GetRawInputData(handle, 0x10000003, buffer, ref size, header) != size || BitConverter.ToInt32(buffer, 0) != 2 /* HID */) return;
         var description = DescriptionOf((IntPtr)BitConverter.ToInt64(buffer, 8));
         if (description == IntPtr.Zero) return;
+        Interlocked.Increment(ref _reports);
         var length = BitConverter.ToInt32(buffer, header);
         var count = BitConverter.ToInt32(buffer, header + 4);
         if (length <= 0 || count <= 0 || data + (long)length * count > size) return;
