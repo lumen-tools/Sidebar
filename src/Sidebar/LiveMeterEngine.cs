@@ -34,6 +34,8 @@ internal sealed class LiveMeterEngine : IEngine, IDisposable, IDesktopCounterpar
     private volatile string[] _hidden = [];
     private (int Mode, uint Pid)? _told;
 
+    private int? _toldSize;
+
     private void Tell(GameInfo? game, PanelSettings settings)
     {
         if (!Active) return;
@@ -41,10 +43,13 @@ internal sealed class LiveMeterEngine : IEngine, IDisposable, IDesktopCounterpar
         var pid = game is null || mode == 0 ? 0 : Native.PidOf(game.Window);
         var hidden = game is not null && _hidden.Contains(game.Exe, StringComparer.OrdinalIgnoreCase);
         if (hidden != (mode == 2)) pid = 0; // in games: the one it shows in; always: the one it does not show in
-        if (_told == (mode, pid)) return;
+        var size = settings.LiveMeterSize;
+        if (_told == (mode, pid) && _toldSize == size) return;
         var window = FindWindow(WindowClass, null);
         for (var i = 0; i < 50 && window == IntPtr.Zero && Active; i++) { Thread.Sleep(40); window = FindWindow(WindowClass, null); }
         if (window == IntPtr.Zero) { Log.Once("live-meter", "[live-meter] its window was not found"); return; }
+        if (_toldSize != size) PostMessage(window, 0x8000 + 11 /* embeddedSizeMessage */, new IntPtr(size), IntPtr.Zero);
+        _toldSize = size;
         PostMessage(window, 0x8000 + 10 /* embeddedMessage */, new IntPtr(mode), new IntPtr(pid));
         _told = (mode, pid);
     }
@@ -52,6 +57,7 @@ internal sealed class LiveMeterEngine : IEngine, IDisposable, IDesktopCounterpar
     private void Start()
     {
         _told = null;
+        _toldSize = null;
         if (!File.Exists(_exe)) { Log.Once("live-meter", $"[live-meter] missing: {_exe}"); return; }
         try
         {

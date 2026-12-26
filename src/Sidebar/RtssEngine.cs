@@ -48,7 +48,7 @@ internal sealed class RtssEngine : IEngine, IDisposable, IDesktopCounterpart
         if (!(settings.OverlayOn && settings.OverlayEngine == "rtss")) _checkedWindow = IntPtr.Zero;
         if (!_startedEarly) { _startedEarly = true; if (InstalledRtssDir() is not null || Directory.Exists(_copyDir)) EnsureRunning(); }
         ApplyOverlay(game, settings);
-        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout);
+        Meter?.Show(_wantOsd && settings.OverlayLiveMeter && !(game is not null && _hiddenApps.Contains(game.Exe, StringComparer.OrdinalIgnoreCase)) ? game : null, _loadedLayout ?? _wantLayout, settings.LiveMeterSize);
         if (shownFrames && game is not null) WatchFrames();
         if (game is null) return; // the limit is per game executable
 

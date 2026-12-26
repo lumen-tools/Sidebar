@@ -1,8 +1,8 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 602d1d4..a3d5ccb 100644
+index 602d1d4..f63348f 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -50,6 +50,21 @@ struct Settings
+@@ -50,6 +50,22 @@ struct Settings
  };
  
  Settings settings;
@@ -12,6 +12,7 @@ index 602d1d4..a3d5ccb 100644
 +// 2 always, except while the program lParam is in front.
 +bool embedded = false;
 +constexpr UINT embeddedMessage = WM_APP + 10;
++constexpr UINT embeddedSizeMessage = WM_APP + 11; // wParam: the size (0 small, 1 medium, 2 large)
 +int embeddedMode = -1; // nothing told yet: hidden
 +DWORD embeddedPid = 0;
 +HWND mangoHud()
@@ -24,7 +25,7 @@ index 602d1d4..a3d5ccb 100644
  std::wstring iniPath;
  bool firstStart = false;
  
-@@ -663,7 +678,12 @@ void placeOverlay()
+@@ -663,7 +679,12 @@ void placeOverlay()
      // At the top a little lower, below a bar overlay at the screen edge (e.g. LT MangoHud): two
      // overlays that overlap keep pushing each other to the front.
      const int topOffset = (int) std::lround (40 * scale);
@@ -38,7 +39,7 @@ index 602d1d4..a3d5ccb 100644
  
      RECT current;
      GetWindowRect (overlayWindow, &current);
-@@ -840,15 +860,102 @@ bool drawInRtss()
+@@ -840,15 +861,102 @@ bool drawInRtss()
      return rtss::draw (meter, pid, client.right, client.bottom) != rtss::Result::notThere;
  }
  
@@ -142,7 +143,7 @@ index 602d1d4..a3d5ccb 100644
      if (window == (IsWindowVisible (overlayWindow) != FALSE))
          return;
      if (window)
-@@ -960,12 +1067,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+@@ -960,12 +1068,26 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
              showTrayMenu();
          return 0;
      }
@@ -151,6 +152,13 @@ index 602d1d4..a3d5ccb 100644
 +        embeddedMode = (int) wParam;
 +        embeddedPid = (DWORD) lParam;
 +        updateOverlayPlace();
++        return 0;
++    }
++    if (msg == embeddedSizeMessage && embedded && wParam <= 2)
++    {
++        settings.size = (int) wParam;
++        placeOverlay();
++        InvalidateRect (overlayWindow, nullptr, FALSE);
 +        return 0;
 +    }
      if (msg == showSettingsMessage)
@@ -163,7 +171,7 @@ index 602d1d4..a3d5ccb 100644
      {
          addTrayIcon(); // Explorer restarted
          return 0;
-@@ -1217,6 +1331,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
+@@ -1217,6 +1339,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
  
  int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
  {
@@ -177,7 +185,7 @@ index 602d1d4..a3d5ccb 100644
     #ifndef LM_UIACCESS
      // Installed with the Windows setup, LiveMeterUIAccess.exe sits next to this program: the same meter with
      // UIAccess, the band above all normal windows (as the on-screen keyboard), so the overlay shows above fullscreen
-@@ -1237,10 +1358,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1237,10 +1366,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      }
     #endif
      // One running copy: a second start opens the settings of the first one.
@@ -190,7 +198,7 @@ index 602d1d4..a3d5ccb 100644
              PostMessageW (other, showSettingsMessage, 0, 0);
          return 0;
      }
-@@ -1259,16 +1380,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1259,16 +1388,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, sizeof (metrics), &metrics, 0);
      uiFont = CreateFontIndirectW (&metrics.lfMessageFont);
  
@@ -212,7 +220,7 @@ index 602d1d4..a3d5ccb 100644
  
      // The overlay: on top, click-through, never focused, not in the taskbar or Alt+Tab.
      overlayWindow = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-@@ -1278,8 +1401,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1278,8 +1409,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SetTimer (overlayWindow, 1, 33, nullptr);    // levels, ~30 times per second
      SetTimer (overlayWindow, 2, 1000, nullptr);  // position and staying on top
  

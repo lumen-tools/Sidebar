@@ -17,6 +17,7 @@ public sealed class PanelSettings
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
     public bool OverlayGeneratedFrames { get; set; }    // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
     public bool OverlayLiveMeter { get; set; }          // Live Meter at the top right (LT MangoHud: the program itself; RTSS: drawn in the game)
+    public string OverlayLiveMeterSize { get; set; } = "2"; // Live Meter's own sizes: 1 small, 2 medium, 3 large
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
@@ -109,6 +110,9 @@ public sealed class PanelSettings
     public int FpsLimitFor(IntPtr window) =>
         int.TryParse(FpsLimit, out var fps) && fps > 0 ? fps : global::Sidebar.FrameGen.Presenter.RefreshRate(window);
 
+    /// <summary>Live Meter's size as it counts them itself: 0 small, 1 medium, 2 large.</summary>
+    [JsonIgnore] public int LiveMeterSize => OverlayLiveMeterSize switch { "1" => 0, "3" => 2, _ => 1 };
+
     public PanelSettings Clone()
     {
         var copy = (PanelSettings)MemberwiseClone();
@@ -152,6 +156,8 @@ public sealed class PanelSettings
                 OverlayGeneratedFrames = value.GetBoolean(); return true;
             case "overlayLiveMeter" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlayLiveMeter = value.GetBoolean(); return true;
+            case "overlayLiveMeterSize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "1", "2", "3"):
+                OverlayLiveMeterSize = value.GetString()!; return true;
             case "overlaySmoothLs" when value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                 OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
