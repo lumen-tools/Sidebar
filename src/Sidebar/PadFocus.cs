@@ -93,14 +93,24 @@ internal sealed class PadFocus : IDisposable
         // Never with a button held: the game would take it for a press.
         if (buttons || now - _missingSince < 100 || now - _renewedAt < 400 || _tries >= MaxTries) return;
         _tries++;
-        Log.Info("[controller] Xbox mode: Windows had left the controller with the game: taken again");
-        Renew();
+        Log.Info("[controller] Xbox mode: Windows had left the controller with the game: taken again" + (_tries > 1 ? $" ({_tries})" : ""));
+        Renew(slowly: _tries % 2 == 0);
     }
 
     /// <summary>The focus goes to the game's own window for a moment and comes back.</summary>
-    private void Renew()
+    private void Renew(bool slowly = false)
     {
         var game = _game;
+        if (slowly)
+        {
+            // The same, but with one single change of the focus and more time for it.
+            SetFocus(game);
+            Thread.Sleep(120);
+            if (Wanted && Native.GetForegroundWindow() == game) SetFocus(_child);
+            _renewedAt = Environment.TickCount64;
+            _missingSince = 0;
+            return;
+        }
         Release(quiet: true);
         Thread.Sleep(40); // Windows looks at it a moment later
         if (Wanted && Native.GetForegroundWindow() == game && !IsHungAppWindow(game)) Take(game, quiet: true);
