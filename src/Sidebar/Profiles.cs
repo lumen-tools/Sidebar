@@ -20,7 +20,7 @@ public sealed class PanelSettings
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
     public string OverlayEngine { get; set; } = "rtss"; // ltmh (LT MangoHud Windows), rtss (RTSS with the MangoHud RTSS overlays)
     public bool FpsLimitOn { get; set; }                 // the FPS limit plugin's switch
-    public string FpsLimit { get; set; } = "60";        // 10 up to the monitor's refresh rate (kept while the limit is off)
+    public string FpsLimit { get; set; } = "0";         // 10 up to the monitor's refresh rate; 0 (default): that refresh rate itself (kept while the limit is off)
     public bool TdpOn { get; set; }                     // the TDP plugin's switch (off: the device's own software decides)
     public string TdpWatts { get; set; } = "0";         // power limit in watts (0: what the device itself is set to)
     // Lossless Scaling engine (Frame Gen and scaling)
@@ -105,6 +105,10 @@ public sealed class PanelSettings
     public string ShaderFps { get; set; } = "1";            // 1 = 100% (VSync), n = 1/n
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset; "#2-NAME": only in pass 2
 
+    /// <summary>The FPS limit in frames per second; at its maximum (the default) the refresh rate of the window's monitor, as on SteamOS.</summary>
+    public int FpsLimitFor(IntPtr window) =>
+        int.TryParse(FpsLimit, out var fps) && fps > 0 ? fps : global::Sidebar.FrameGen.Presenter.RefreshRate(window);
+
     public PanelSettings Clone()
     {
         var copy = (PanelSettings)MemberwiseClone();
@@ -152,7 +156,7 @@ public sealed class PanelSettings
                 OverlaySmoothLs = value.GetBoolean(); return true;
             case "overlaySize" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "linux", "screen"):
                 OverlaySize = value.GetString()!; return true;
-            case "fpsLimit" when value.ValueKind == JsonValueKind.String && InRange(value.GetString(), 10, 1000):
+            case "fpsLimit" when value.ValueKind == JsonValueKind.String && (value.GetString() == "0" || InRange(value.GetString(), 10, 1000)):
                 FpsLimit = value.GetString()!; return true;
             case "frameGen" when value.ValueKind == JsonValueKind.String &&
                 (Allowed(value.GetString(), "off", "fractional", "adaptive") || (value.GetString()!.StartsWith('x') && InRange(value.GetString()![1..], 2, 20))):
@@ -484,7 +488,7 @@ public sealed class ProfileStore
                     settings.OldOverlayOn = settings.Overlay != "off";
                     if (settings.Overlay == "off") settings.Overlay = "1";
                     settings.FpsLimitOn = settings.FpsLimit != "off";
-                    if (settings.FpsLimit == "off") settings.FpsLimit = "60";
+                    if (settings.FpsLimit == "off") settings.FpsLimit = "0";
                 }
             }
             if (loaded.Version < 5)

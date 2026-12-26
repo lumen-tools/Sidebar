@@ -91,10 +91,10 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
             // the nearest whole multiplier.
             frameGen = "LSFG3";
             var fraction = double.TryParse(s.FgFraction, System.Globalization.NumberStyles.Float, inv, out var f) ? f : 2;
-            if (s.FpsLimitOn && int.TryParse(s.FpsLimit, out var limit) && limit > 0)
+            if (s.FpsLimitOn)
             {
                 mode = "ADAPTIVE";
-                target = (int)Math.Round(limit * fraction);
+                target = (int)Math.Round(s.FpsLimitFor(game?.Window ?? IntPtr.Zero) * fraction);
             }
             else multiplier = Math.Max(2, (int)Math.Round(fraction));
         }

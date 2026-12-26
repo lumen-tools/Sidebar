@@ -34,7 +34,7 @@ let state = {
   perGame: false,
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
-    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "60", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
+    fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "0", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Ctrl + Alt + P",
   status: {},
@@ -166,7 +166,7 @@ function homeRows() {
       value: state.perGame, disabled: !state.game, set: (v) => send({ type: "perGame", value: v }) },
     { heading: "Plugins" },
     plugin("overlay", "Overlay", s.overlayEngine === "rtss" && missing("rtss") ? "RTSS is not installed \u00b7 choose the LT MangoHud engine" : overlaySub(s)),
-    plugin("fps", "FPS limit", missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${s.fpsLimit} fps` : "Off")),
+    plugin("fps", "FPS limit", missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || (s.fpsLimitOn ? `${fpsLimit(s)} fps` : "Off")),
     plugin("tdp", "TDP", (state.status || {}).tdp ? "\u26a0 " + state.status.tdp : s.tdpOn ? `${tdpWatts(s)} W` : "Off"),
     plugin("lossless", "Lossless Scaling", s.lsEnabled ? ls.sub : "Off"),
     plugin("shader", "Shader", s.shader ? shaderSub(s) : "Off"),
@@ -483,7 +483,7 @@ function fpsRows() {
     { kind: "switch", id: "fpsLimitOn", label: "FPS limit", value: !!s.fpsLimitOn, disabled: missing("rtss") && !s.fpsLimitOn,
       sub: missing("rtss") ? NEEDS.rtss : (state.status || {}).fpsLimit || "RTSS \u00b7 Sidebar's own copy" },
     { kind: "slider", id: "fpsLimit", label: "Limit", editable: true, zeroIsValue: true, unit: "fps",
-      min: 10, max: hz(), step: 1, value: Math.min(hz(), parseInt(s.fpsLimit, 10) || 60), toValue: String, format: (n) => `${n} fps` },
+      min: 10, max: hz(), step: 1, value: Math.min(hz(), fpsLimit(s)), toValue: (n) => (n >= hz() ? "0" : String(n)), format: (n) => `${n} fps` },
     { kind: "note", text: "Caps the game's real frame rate. With Lossless Scaling, frame generation multiplies the frames that are left." },
   ];
 }
@@ -1115,6 +1115,8 @@ function setSetting(key, value) {
 const SCALING_OPTIONS = [["none", "Off"], ["ls1", "LS1"], ["fsr", "AMD FSR"], ["nis", "NVIDIA NIS"], ["sgsr", "Snapdragon GSR"],
   ["bicubic", "Bicubic"], ["sharpbilinear", "Sharp bilinear"], ["bilinear", "Bilinear"], ["integer", "Integer"], ["nearest", "Nearest neighbor"]];
 
+// The FPS limit; "0": at its maximum, the monitor's refresh rate.
+function fpsLimit(s) { return parseInt(s.fpsLimit, 10) || hz(); }
 function hz() { return Math.max(30, state.refreshRate || 60); }
 
 // The shader and Frame Gen / scaling each show the game in a window of their own: only one at a time.
