@@ -73,7 +73,7 @@ public sealed class ControllerService : IDisposable
             held |= all;
             if (_capture is { } capture)
             {
-                if (capture[i].Feed(all) is { } result) { _capture = null; _quiet = true; Captured?.Invoke(result); }
+                if (capture[i].Feed(all) is { } chord) { _capture = null; _quiet = true; Captured?.Invoke(chord); }
                 continue;
             }
             if (_quiet) continue;
