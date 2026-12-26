@@ -148,7 +148,7 @@ public sealed class PanelWindow : Window
     {
         if (look == _look) return;
         _look = look;
-        var (r, g, b) = look switch { "crate" => ((byte)0x0c, (byte)0x0f, (byte)0x0c), "tower" => ((byte)0x12, (byte)0x0f, (byte)0x26), _ => ((byte)0x10, (byte)0x17, (byte)0x1f) };
+        var (r, g, b) = look switch { "box" => ((byte)0x0c, (byte)0x0f, (byte)0x0c), "cube" => ((byte)0x12, (byte)0x0f, (byte)0x26), _ => ((byte)0x10, (byte)0x17, (byte)0x1f) };
         Background = new SolidColorBrush(Color.FromRgb(r, g, b));
         _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(r, g, b);
     }

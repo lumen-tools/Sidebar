@@ -20,7 +20,7 @@
   --quiet: #8fa5ba;
   --seg-text: #c3d2e0;
 }
-:root[data-look="crate"] {
+:root[data-look="box"] {
   --page: linear-gradient(180deg,#16301a 0,#121912 32%,#0c0f0c 100%);
   --art: linear-gradient(140deg,#6fd36a,#0c6312);
   --sheet: #172017;
@@ -41,7 +41,7 @@
   --quiet: #95a395;
   --seg-text: #ccd8cc;
 }
-:root[data-look="tower"] {
+:root[data-look="cube"] {
   --page: linear-gradient(180deg,#37276b 0,#1e1840 34%,#120f26 100%);
   --art: linear-gradient(140deg,#c3a4ff,#5a37b8);
   --sheet: #221b45;

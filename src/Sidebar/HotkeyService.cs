@@ -43,7 +43,7 @@ public sealed class HotkeyService : IDisposable
         return string.Join(" + ", parts);
     }
 
-    /// <summary>The panel's shortcut as text: "Backspace + P".</summary>
+    /// <summary>The panel's shortcut as text: "Insert".</summary>
     public static string Describe(IEnumerable<uint> keys) => string.Join(" + ", keys.Select(NameOf));
 
     private static string NameOf(uint key) => key switch

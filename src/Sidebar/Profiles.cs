@@ -392,8 +392,8 @@ public sealed class ProfileStore
         set { if (!KeyChord.Allowed(value)) return; _model.PanelKeys = value.SequenceEqual(KeyChord.Default) ? null : value; Save(); }
     }
 
-    /// <summary>The panel's colours: vapor (blue), crate (green), tower (violet).</summary>
-    public static readonly string[] Looks = ["vapor", "crate", "tower"];
+    /// <summary>The panel's colours: vapor (blue), box (green), cube (violet).</summary>
+    public static readonly string[] Looks = ["vapor", "box", "cube"];
     public string Look
     {
         get => Looks.Contains(_model.Look) ? _model.Look : Looks[0];

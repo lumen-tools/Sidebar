@@ -5,7 +5,7 @@ using System.Windows;
 namespace Sidebar;
 
 /// <summary>
-/// Runs in the background with no window of its own. Opens the panel on Ctrl+Alt+P or Xbox + Y,
+/// Runs in the background with no window of its own. Opens the panel on Insert or View + Y,
 /// keeps track of the game in the foreground and applies its profile to the engines.
 /// </summary>
 public sealed class App : Application
