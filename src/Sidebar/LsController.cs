@@ -260,16 +260,19 @@ internal sealed class LsController : IDisposable
             {
                 var game = _bringBack;
                 _bringBack = IntPtr.Zero;
-                // It can go down only now, with Lossless Scaling's picture gone. Not if the user leaves it.
-                for (var i = 0; i < 40 && !PanelIsOpen && !_stopping && !Native.IsIconic(game) && Native.IsWindow(game); i++)
+                // It can go down only now, with Lossless Scaling's picture gone, or be left with no window in front at all
+                // (Windows throws an exclusive game out when a window comes up over it). Not if the user leaves it.
+                var nobody = 0; // checks in a row without a window in front
+                bool Lost() => Native.IsIconic(game) || (nobody = GetForegroundWindow() == IntPtr.Zero ? nobody + 1 : 0) >= 5;
+                for (var i = 0; i < 40 && !PanelIsOpen && !_stopping && Native.IsWindow(game) && !Lost(); i++)
                 {
                     if (new[] { 0x12 /* Alt */, 0x5B, 0x5C /* Windows */ }.Any(IsDown)) return;
                     Thread.Sleep(50);
                 }
-                for (var attempt = 0; attempt < 3 && !PanelIsOpen && !_stopping && Native.IsIconic(game); attempt++)
+                for (var attempt = 0; attempt < 3 && !PanelIsOpen && !_stopping && Native.IsWindow(game) && (Native.IsIconic(game) || GetForegroundWindow() == IntPtr.Zero); attempt++)
                 {
                     Log.Info("[lossless] the game is brought back, without Lossless Scaling");
-                    Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
+                    if (Native.IsIconic(game)) Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
                     SetForegroundWindow(game);
                     for (var i = 0; i < 20 && !Native.InFront(Native.PidOf(game)); i++) Thread.Sleep(50);
                     Thread.Sleep(500);
