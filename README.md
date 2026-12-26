@@ -260,9 +260,18 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 While **RetroBat** runs, View + Y stays RetroBat's (it loads the save state): open the panel with **Insert** there, for example
 on a macro or back button. In every other game the Y of View + Y does not reach the game.
 
-The panel has three looks, chosen under *Settings*: **Vapor** (blue), **Box** (green) and **Cube** (violet). They change colours only. The panel opens on an overview of its seven plugins, as in Decky: Overlay, FPS limit, TDP, Lossless Scaling, Shader, Sound and Desktop Mode. A plugin that cannot do anything on this PC is greyed out and says why. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all except Desktop Mode.
+The panel opens on an overview of its seven plugins, as in Decky: Overlay, FPS limit, TDP, Lossless Scaling, Shader, Sound and Desktop Mode. A plugin that cannot do anything on this PC is greyed out and says why. The overview shows what each one is doing; a plugin is opened with A or a click and switched on or off on its own page (Sound's switch is Surround: sound itself is always there). The per-game profile at the top applies to all except Desktop Mode.
 
 The panel can also be opened from the Start menu: **Open Sidebar** (it can be pinned to Start or the taskbar).
+
+### Three looks
+
+**Vapor** (blue, the default), **Box** (green) and **Cube** (violet), chosen under *Settings*. They change the colours only:
+every page, size and position is the same.
+
+<p align="center">
+  <img src="docs/images/looks.png" width="750" alt="The overview in the three looks Vapor, Box and Cube">
+</p>
 
 ## Surround
 
