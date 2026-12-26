@@ -43,4 +43,4 @@
     
   </ItemGroup>
 
-<ItemGroup><Compile Include="..\Sidebar\**\*.cs" Exclude="..\Sidebar\obj\**;..\Sidebar\bin\**" /><Compile Include="Test.cs" /></ItemGroup></Project>
+<ItemGroup><Compile Include="..\Sidebar\**\*.cs" Exclude="..\Sidebar\obj\**;..\Sidebar\bin\**" /><Compile Include="Test.cs" /><Compile Include="Excl.cs" /></ItemGroup></Project>
