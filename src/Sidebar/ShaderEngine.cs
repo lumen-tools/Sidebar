@@ -188,19 +188,21 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             Log.Info($"[shader] {Describe(target)}: {settings.ShaderPreset}, {string.Join(", ", look)}, {settings.ShaderParams.Count} changed parameters");
             if (global) SetDesktopShading(true);
 
-            // WinGlass shows its window when it starts: give the focus back (to the game, or to what had it before),
-            // and put the panel back above WinGlass's window.
+            // WinGlass is built not to take the focus. Should it get it while it starts, it goes back at once to the window
+            // that had it, wherever the user is by then. And the panel is put back above WinGlass's window.
             var process = _process;
+            var taken = false;
+            new Thread(() => FocusKeeper.Watch(process, "shader", TimeSpan.FromSeconds(30), () => Volatile.Write(ref taken, true))) { IsBackground = true, Name = "WinGlass focus" }.Start();
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Thread.Sleep(1500);
-                if (focus != IntPtr.Zero) Native.SetForegroundWindow(focus);
                 if (global && process == _process) DesktopShadingChanged?.Invoke(true);
                 // Some games minimize themselves when WinGlass's window takes the focus for a moment; the shader then
-                // shows the last picture, frozen. Such a game is brought back for the first seconds.
+                // shows the last picture, frozen. Such a game is brought back for the first seconds. (Not one that the user
+                // left: only if WinGlass had the focus.)
                 for (var i = 0; i < 12 && focus != IntPtr.Zero && process == _process; i++)
                 {
-                    if (IsIconic(focus))
+                    if (Volatile.Read(ref taken) && IsIconic(focus))
                     {
                         ShowWindow(focus, 9 /* SW_RESTORE */);
                         Native.SetForegroundWindow(focus);

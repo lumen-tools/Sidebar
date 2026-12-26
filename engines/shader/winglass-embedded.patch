@@ -78,7 +78,7 @@ index 0000000..8e78739
 +}
 +} // namespace Embedded
 diff --git a/ShaderGlass/ShaderWindow.cpp b/ShaderGlass/ShaderWindow.cpp
-index 1eb4e45..5c38503 100644
+index 1eb4e45..9d9f729 100644
 --- a/ShaderGlass/ShaderWindow.cpp
 +++ b/ShaderGlass/ShaderWindow.cpp
 @@ -9,6 +9,8 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
@@ -121,19 +121,22 @@ index 1eb4e45..5c38503 100644
          EnableWindow(m_mainWindow, false);
          if(!m_compileEvent)
          {
-@@ -1279,6 +1294,11 @@ BOOL ShaderWindow::InitInstance(HINSTANCE hInstance, int nCmdShow)
+@@ -1279,7 +1294,13 @@ BOOL ShaderWindow::InitInstance(HINSTANCE hInstance, int nCmdShow)
  
      m_mainWindow = hWnd;
      m_dpi        = GetDpiForWindow(hWnd);
+-    ShowWindow(hWnd, nCmdShow);
 +    if(Embedded::active)
 +        // No taskbar button: set before the window is seen for the first time. Set later, the button that Windows had
 +        // made already stayed behind, empty, after WinGlass had ended.
-+        SetWindowLongPtr(hWnd, GWL_EXSTYLE, (GetWindowLongPtr(hWnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
++        // And never the window in front: the game keeps the keyboard and the controller.
++        SetWindowLongPtr(hWnd, GWL_EXSTYLE, (GetWindowLongPtr(hWnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
 +
-     ShowWindow(hWnd, nCmdShow);
++    ShowWindow(hWnd, Embedded::active ? SW_SHOWNOACTIVATE : nCmdShow);
      UpdateWindow(hWnd);
  
-@@ -1413,7 +1433,11 @@ void ShaderWindow::AdjustWindowSize(HWND hWnd)
+     return TRUE;
+@@ -1413,7 +1434,11 @@ void ShaderWindow::AdjustWindowSize(HWND hWnd)
  void ShaderWindow::UpdateWindowState()
  {
      // always topmost when processing
@@ -146,7 +149,7 @@ index 1eb4e45..5c38503 100644
          SetWindowPos(m_mainWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
      else
          SetWindowPos(m_mainWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1524,6 +1548,163 @@ LRESULT CALLBACK ShaderWindow::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
+@@ -1524,6 +1549,163 @@ LRESULT CALLBACK ShaderWindow::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
  {
      switch(message)
      {
@@ -310,7 +313,16 @@ index 1eb4e45..5c38503 100644
      case WM_COMMAND: {
          UINT wmId = LOWORD(wParam);
          switch(wmId)
-@@ -2777,7 +2958,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+@@ -2592,7 +2774,7 @@ void ShaderWindow::ToggleBorderless(HWND hWnd)
+         AdjustWindowRect(&clientRect, GetWindowLong(hWnd, GWL_STYLE), GetMenu(hWnd) != 0);
+ 
+         GetWindowRect(hWnd, &m_lastPosition);
+-        SetWindowPos(hWnd, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.top, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top, 0);
++        SetWindowPos(hWnd, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.top, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top, Embedded::active ? SWP_NOACTIVATE : 0);
+     }
+     else
+     {
+@@ -2777,7 +2959,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -319,7 +331,7 @@ index 1eb4e45..5c38503 100644
      {
          DWORD size  = sizeof(DWORD);
          DWORD value = state ? 1 : 0;
-@@ -2789,7 +2970,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+@@ -2789,7 +2971,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
  bool ShaderWindow::GetRegistryOption(const wchar_t* name, bool default)
  {
      HKEY hKey;
@@ -328,7 +340,7 @@ index 1eb4e45..5c38503 100644
      {
          DWORD value = (default ? 1 : 0);
          DWORD size  = sizeof(DWORD);
-@@ -2805,7 +2986,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
+@@ -2805,7 +2987,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -337,7 +349,7 @@ index 1eb4e45..5c38503 100644
      {
          DWORD size   = sizeof(DWORD);
          DWORD dvalue = value;
-@@ -2818,7 +2999,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+@@ -2818,7 +3000,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -346,7 +358,7 @@ index 1eb4e45..5c38503 100644
      {
          RegDeleteValue(hkey, name);
          RegCloseKey(hkey);
-@@ -2828,7 +3009,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+@@ -2828,7 +3010,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
  int ShaderWindow::GetRegistryInt(const wchar_t* name, int default)
  {
      HKEY hKey;
@@ -355,7 +367,7 @@ index 1eb4e45..5c38503 100644
      {
          DWORD dvalue = default;
          DWORD size   = sizeof(DWORD);
-@@ -2911,7 +3092,7 @@ void ShaderWindow::LoadRecentProfiles()
+@@ -2911,7 +3093,7 @@ void ShaderWindow::LoadRecentProfiles()
      m_recentProfiles.clear();
  
      HKEY hKey;
@@ -364,7 +376,7 @@ index 1eb4e45..5c38503 100644
      {
          for(int p = 0; p < MAX_RECENT_PROFILES; p++)
          {
-@@ -2944,7 +3125,7 @@ void ShaderWindow::SaveRecentProfiles()
+@@ -2944,7 +3126,7 @@ void ShaderWindow::SaveRecentProfiles()
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -373,7 +385,7 @@ index 1eb4e45..5c38503 100644
      {
          for(int p = 0; p < MAX_RECENT_PROFILES; p++)
          {
-@@ -3006,7 +3187,7 @@ void ShaderWindow::LoadRecentImports()
+@@ -3006,7 +3188,7 @@ void ShaderWindow::LoadRecentImports()
      m_recentImports.clear();
  
      HKEY hKey;
@@ -382,7 +394,7 @@ index 1eb4e45..5c38503 100644
      {
          for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
          {
-@@ -3039,7 +3220,7 @@ void ShaderWindow::SaveRecentImports()
+@@ -3039,7 +3221,7 @@ void ShaderWindow::SaveRecentImports()
  {
      HKEY  hkey;
      DWORD dwDisposition;
@@ -391,7 +403,7 @@ index 1eb4e45..5c38503 100644
      {
          for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
          {
-@@ -3104,6 +3285,8 @@ void ShaderWindow::UpdateGPUName()
+@@ -3104,6 +3286,8 @@ void ShaderWindow::UpdateGPUName()
  std::wstring ShaderWindow::GetDefaultPath() const
  {
      wchar_t* path;
@@ -400,7 +412,7 @@ index 1eb4e45..5c38503 100644
      if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, NULL, &path)))
      {
          return std::wstring(path) + L"\\WinGlassDefault.sgp";
-@@ -3252,7 +3435,24 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
+@@ -3252,7 +3436,24 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
  
          for(int a = 1; a < numArgs; a++)
          {
