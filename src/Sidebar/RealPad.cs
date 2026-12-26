@@ -9,11 +9,15 @@ internal static class RealPad
     private static long _modeAsked = -10_000;
     private static volatile bool _xbox;
 
+    /// <summary>For tests on a Windows without Xbox mode.</summary>
+    public static bool Always { get; set; }
+
     /// <summary>Xbox mode, asked of Windows twice a second.</summary>
     public static bool InXboxMode
     {
         get
         {
+            if (Always) return true;
             var now = Environment.TickCount64;
             if (now - _modeAsked >= 500) { _modeAsked = now; _xbox = XboxMode.Active; }
             return _xbox;
