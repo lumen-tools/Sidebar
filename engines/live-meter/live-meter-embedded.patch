@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index fbe0e9e..7e4c33f 100644
+index 602d1d4..a3d5ccb 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -50,6 +50,21 @@ struct Settings
@@ -24,7 +24,7 @@ index fbe0e9e..7e4c33f 100644
  std::wstring iniPath;
  bool firstStart = false;
  
-@@ -644,7 +659,12 @@ void placeOverlay()
+@@ -663,7 +678,12 @@ void placeOverlay()
      // At the top a little lower, below a bar overlay at the screen edge (e.g. LT MangoHud): two
      // overlays that overlap keep pushing each other to the front.
      const int topOffset = (int) std::lround (40 * scale);
@@ -38,7 +38,7 @@ index fbe0e9e..7e4c33f 100644
  
      RECT current;
      GetWindowRect (overlayWindow, &current);
-@@ -823,6 +843,50 @@ bool drawInRtss()
+@@ -840,15 +860,102 @@ bool drawInRtss()
      return rtss::draw (meter, pid, client.right, client.bottom) != rtss::Result::notThere;
  }
  
@@ -86,10 +86,54 @@ index fbe0e9e..7e4c33f 100644
 +    return visible;
 +}
 +
++// Embedded: while Sidebar's shader (WinGlass) covers this screen, the meter stays out of screen capture, as Sidebar's
++// LT MangoHud does. Otherwise the shader takes it too, and its shaded copy shines through the meter's see-through
++// background. Only then, so screenshots and recordings still show it.
++BOOL CALLBACK findShader (HWND hwnd, LPARAM found)
++{
++    RECT r;
++    if (! IsWindowVisible (hwnd) || ! GetWindowRect (hwnd, &r))
++        return TRUE;
++    MONITORINFO m { sizeof (m) };
++    if (! GetMonitorInfoW (MonitorFromWindow (overlayWindow, MONITOR_DEFAULTTOPRIMARY), &m)
++        || r.left > m.rcMonitor.left || r.top > m.rcMonitor.top || r.right < m.rcMonitor.right || r.bottom < m.rcMonitor.bottom)
++        return TRUE;
++    DWORD pid = 0;
++    GetWindowThreadProcessId (hwnd, &pid);
++    HANDLE process = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
++    if (process == nullptr)
++        return TRUE;
++    wchar_t path[MAX_PATH] {};
++    DWORD size = MAX_PATH;
++    const bool known = QueryFullProcessImageNameW (process, 0, path, &size) != FALSE;
++    CloseHandle (process);
++    const std::wstring exe (path, known ? size : 0);
++    if (CompareStringOrdinal (exe.substr (exe.find_last_of (L"\\/") + 1).c_str(), -1, L"WinGlass.exe", -1, TRUE) != CSTR_EQUAL)
++        return TRUE;
++    *reinterpret_cast<bool*> (found) = true;
++    return FALSE;
++}
++
++void stayOutOfShader()
++{
++    static ULONGLONG checked = 0;
++    static bool out = false;
++    if (GetTickCount64() - checked < 100)
++        return;
++    checked = GetTickCount64();
++    bool shader = false;
++    EnumWindows (findShader, (LPARAM) &shader);
++    if (shader != out && SetWindowDisplayAffinity (overlayWindow, shader ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : WDA_NONE))
++        out = shader;
++}
++
  // Overlay window or RTSS: called with every update of the levels, and when a setting changes.
  void updateOverlayPlace()
  {
-@@ -831,7 +895,7 @@ void updateOverlayPlace()
++    if (embedded)
++        stayOutOfShader();
+     // Also with the window hidden: then the meter is only in RTSS.
+     const bool inRtss = settings.showInRtss && drawInRtss();
      if (shownInRtss && ! inRtss)
          rtss::clear();
      shownInRtss = inRtss;
@@ -98,7 +142,7 @@ index fbe0e9e..7e4c33f 100644
      if (window == (IsWindowVisible (overlayWindow) != FALSE))
          return;
      if (window)
-@@ -943,12 +1007,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+@@ -960,12 +1067,19 @@ LRESULT CALLBACK mainProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
              showTrayMenu();
          return 0;
      }
@@ -119,7 +163,7 @@ index fbe0e9e..7e4c33f 100644
      {
          addTrayIcon(); // Explorer restarted
          return 0;
-@@ -1200,6 +1271,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
+@@ -1217,6 +1331,13 @@ void registerClass (const wchar_t* name, WNDPROC proc, HBRUSH brush)
  
  int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
  {
@@ -133,7 +177,7 @@ index fbe0e9e..7e4c33f 100644
     #ifndef LM_UIACCESS
      // Installed with the Windows setup, LiveMeterUIAccess.exe sits next to this program: the same meter with
      // UIAccess, the band above all normal windows (as the on-screen keyboard), so the overlay shows above fullscreen
-@@ -1220,10 +1298,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1237,10 +1358,10 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      }
     #endif
      // One running copy: a second start opens the settings of the first one.
@@ -146,7 +190,7 @@ index fbe0e9e..7e4c33f 100644
              PostMessageW (other, showSettingsMessage, 0, 0);
          return 0;
      }
-@@ -1242,16 +1320,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1259,16 +1380,18 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SystemParametersInfoW (SPI_GETNONCLIENTMETRICS, sizeof (metrics), &metrics, 0);
      uiFont = CreateFontIndirectW (&metrics.lfMessageFont);
  
@@ -168,7 +212,7 @@ index fbe0e9e..7e4c33f 100644
  
      // The overlay: on top, click-through, never focused, not in the taskbar or Alt+Tab.
      overlayWindow = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-@@ -1261,8 +1341,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
+@@ -1278,8 +1401,11 @@ int WINAPI wWinMain (HINSTANCE hInstance, HINSTANCE, PWSTR, int)
      SetTimer (overlayWindow, 1, 33, nullptr);    // levels, ~30 times per second
      SetTimer (overlayWindow, 2, 1000, nullptr);  // position and staying on top
  

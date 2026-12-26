@@ -99,7 +99,7 @@ jobs:
         id: cache
         with:
           path: package
-          key: live-meter-${{ env.LIVE_METER_COMMIT }}-${{ hashFiles('engines/live-meter/**') }}
+          key: live-meter-${{ env.LIVE_METER_COMMIT }}-${{ hashFiles('engines/live-meter/live-meter-embedded.patch') }}
 
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
@@ -202,6 +202,12 @@ jobs:
         with:
           name: shader-engine
           path: src/Sidebar/engines/shader
+
+      # The shader must not take Live Meter into its picture.
+      - name: Test Live Meter with the shader
+        shell: pwsh
+        timeout-minutes: 3
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File engines/live-meter/test-shader.ps1 "$PWD\src\Sidebar\engines\live-meter\LiveMeter.exe" "$PWD\src\Sidebar\engines\shader\WinGlass.exe"
 
       - name: Room presets (from Decky Headphone Surround)
         shell: bash

@@ -1,0 +1,30 @@
+# Live Meter stays out of screen capture while Sidebar's shader covers the screen, and only then. Run by the build:
+# test-shader.ps1 <LiveMeter.exe> <WinGlass.exe>
+param([string]$Meter, [string]$Shader)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class L {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
+}
+"@
+$data = Join-Path $env:TEMP "lm-wg"; New-Item -ItemType Directory -Force $data | Out-Null
+$screen = [Windows.Forms.Screen]::PrimaryScreen.DeviceName
+[IO.File]::WriteAllText("$data\s.sgp", "ProfileVersion `"1.1`"`r`nPixelSize `"1`"`r`nShaderCategory `"general`"`r`nShaderName `"none`"`r`nTransparent `"1`"`r`nCaptureDesktop `"$($screen.Replace('\','\\'))`"`r`n")
+$lm = Start-Process $Meter -ArgumentList "--embedded" -PassThru; Start-Sleep 4
+[L]::PostMessageW([L]::FindWindowW("SidebarLiveMeter", $null), 0x800A, [IntPtr]2, [IntPtr]::Zero) | Out-Null
+function Check([uint32]$expected, $step) {
+  Start-Sleep 3
+  $a = [uint32]99; $w = [L]::FindWindowW("LiveMeterOverlay", $null)
+  if ($w -eq [IntPtr]::Zero -or -not [L]::GetWindowDisplayAffinity($w, [ref]$a)) { throw "no Live Meter window: $step" }
+  Write-Host "$step -> $a"; if ($a -ne $expected) { throw "wrong: $step, expected $expected" }
+}
+Check 0 "without the shader"
+$wg = Start-Process $Shader -ArgumentList "-embedded `"$data`" -monitor `"$screen`" -fullscreen `"$data\s.sgp`"" -PassThru; Start-Sleep 10
+Check 0x11 "with the shader"
+$wg.Kill(); $wg.WaitForExit()
+Check 0 "after the shader"
+$lm.Kill()
