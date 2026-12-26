@@ -6,7 +6,7 @@ static class U {
 }
 static class PanelTest {
  static Application app0()=>Application.Current;
- static string F=>Path.Combine(Path.GetTempPath(),"game.txt"); static int[] G()=>File.ReadAllText(F).Split(' ').Select(int.Parse).ToArray();
+ static string RF(){for(var i=0;;i++)try{return File.ReadAllText(F);}catch when(i<40){Thread.Sleep(5);}} static string F=>Path.Combine(Path.GetTempPath(),"game.txt"); static int[] G()=>RF().Split(' ').Select(int.Parse).ToArray();
  static void Game(){ var lastPos=IntPtr.Zero; int raw=0,msg=0,deact=0,mins=0,rest=0; var w=new Window{Title="game",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,WindowState=WindowState.Maximized,Topmost=true,Background=System.Windows.Media.Brushes.Navy};
   w.SourceInitialized+=(_,_)=>{var h=new WindowInteropHelper(w).Handle;U.RegisterRawInputDevices(new[]{new U.RID{page=1,usage=2,hwnd=h},new U.RID{page=1,usage=6,hwnd=h}},2,Marshal.SizeOf<U.RID>());
    HwndSource.FromHwnd(h)!.AddHook((IntPtr a,int m,IntPtr wp,IntPtr lp,ref bool hd)=>{if(m==0xFF)raw++;if(m==0x200){if(lp!=lastPos)msg++;lastPos=lp;} if(m is 0x201 or 0x100 or 0x20A)msg++;if(m==0x1C&&wp==IntPtr.Zero)deact++;return IntPtr.Zero;});};
