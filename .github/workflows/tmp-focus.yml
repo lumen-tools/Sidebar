@@ -3,10 +3,19 @@ on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - run: dotnet run --project src/PanelTest -c Release
+      - run: dotnet build src/PanelTest -c Release -v q -o out
+      - shell: powershell
+        run: |
+          $p = Start-Process out\PanelTest.exe -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(110000)) { "T TIMEOUT"
+            Add-Type -AssemblyName System.Drawing,System.Windows.Forms;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save("$PWD\hang.png")
+            Get-Process | Where-Object MainWindowTitle | ForEach-Object { "T WIN $($_.ProcessName) '$($_.MainWindowTitle)'" }
+            Get-Process PanelTest | Stop-Process -Force }
+          Get-Content o.txt; Get-Content e.txt | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: shot, path: shot.png }
+        with: { name: shot, path: "*.png" }
