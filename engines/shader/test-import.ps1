@@ -20,6 +20,8 @@ public static class T {
     EnumWindows((h, l) => { uint o; GetWindowThreadProcessId(h, out o); if (o == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLongW(h, -20) & 0x80) == 0) found = true; return true; }, IntPtr.Zero);
     return found;
   }
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static bool InFront(uint pid) { uint o; GetWindowThreadProcessId(GetForegroundWindow(), out o); return o == pid; }
   public static void Send(uint pid, string text) {
     var b = Encoding.UTF8.GetBytes(text); var m = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, m, b.Length);
     var c = new C { d = new IntPtr(0x53424152), n = b.Length, p = m };
@@ -110,8 +112,9 @@ $library = (Get-Content -Raw (Profile "a" "1" "")) -replace 'ShaderPath "[^"]*"'
 [IO.File]::WriteAllText("$data\l.sgp", $library)
 $run = Start-Process $Exe -ArgumentList "-embedded `"$data`" -fullscreen `"$data\l.sgp`"" -PassThru; $null = $run.Handle
 $since = [Diagnostics.Stopwatch]::StartNew()
-while ($since.Elapsed.TotalSeconds -lt 12) { if ([T]::InTaskbar($run.Id)) { throw "WinGlass gets a taskbar button ($($since.ElapsedMilliseconds) ms after its start)" } }
-Write-Host "panel after its start -> no taskbar button"
+while ($since.Elapsed.TotalSeconds -lt 12) { if ([T]::InTaskbar($run.Id)) { throw "WinGlass gets a taskbar button ($($since.ElapsedMilliseconds) ms after its start)" }
+  if ([T]::InFront($run.Id)) { throw "WinGlass takes the focus ($($since.ElapsedMilliseconds) ms after its start)" } }
+Write-Host "panel after its start -> no taskbar button, focus not taken"
 Set-PixelSizes "library"
 $run.Kill(); Start-Sleep 2
 $a = Profile "a" "1" 'Param-0-RED "1"'

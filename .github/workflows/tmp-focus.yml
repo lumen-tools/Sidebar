@@ -5,4 +5,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: dotnet run --project focustest -c Release
+      - shell: bash
+        run: |
+          git init winglass; git -C winglass remote add origin https://github.com/lumen-tools/WinGlass
+          git -C winglass fetch --depth 1 origin 87f1ca755bdf5fd54b46491628e3e289b494e373; git -C winglass checkout FETCH_HEAD
+          git -C winglass apply --whitespace=nowarn "$GITHUB_WORKSPACE/diag.patch"
+      - uses: microsoft/setup-msbuild@v2
+      - working-directory: winglass
+        run: msbuild /m /v:m /p:Configuration=Release /p:Platform=x64 ShaderGlass.sln
+      - shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 8
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File engines/shader/test-import.ps1 "$PWD\winglass\x64\Release\WinGlass.exe"
+      - shell: pwsh
+        run: Start-Sleep 3; Get-Content "$env:TEMP\wg-data\trace.txt" -ErrorAction Continue

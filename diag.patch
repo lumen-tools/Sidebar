@@ -1,0 +1,660 @@
+diff --git a/ShaderGlass/BrowserWindow.cpp b/ShaderGlass/BrowserWindow.cpp
+index efd4a8d..9048cb7 100644
+--- a/ShaderGlass/BrowserWindow.cpp
++++ b/ShaderGlass/BrowserWindow.cpp
+@@ -9,6 +9,7 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ */
+ 
+ #include "pch.h"
++#include "Embedded.h"
+ 
+ #include "resource.h"
+ #include "BrowserWindow.h"
+@@ -103,7 +104,7 @@ BOOL BrowserWindow::InitInstance(HINSTANCE hInstance, int nCmdShow)
+     {
+         rect.right *= m_dpiScale;
+         rect.bottom *= m_dpiScale;
+-        SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE);
++        SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | (Embedded::active ? SWP_NOACTIVATE : 0));
+     }
+ 
+     NONCLIENTMETRICS metrics = {};
+@@ -634,7 +635,7 @@ void BrowserWindow::LoadPersonal()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Personal"), 0, NULL, 0, KEY_READ | KEY_QUERY_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyPersonal(), 0, NULL, 0, KEY_READ | KEY_QUERY_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD   index = 0;
+         auto    done  = false;
+@@ -734,12 +735,12 @@ void BrowserWindow::SavePersonal()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         RegDeleteKey(hkey, L"Personal");
+     }
+ 
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Personal"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyPersonal(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         int index = 0;
+         try
+diff --git a/ShaderGlass/Embedded.h b/ShaderGlass/Embedded.h
+new file mode 100644
+index 0000000..8e78739
+--- /dev/null
++++ b/ShaderGlass/Embedded.h
+@@ -0,0 +1,37 @@
++/*
++Embedded mode for Sidebar (https://github.com/lumen-tools/Sidebar), added by lumen-tools, 2026.
++With -embedded <dir>, WinGlass runs as Sidebar's own shader engine: its own registry key and default
++profile, no taskbar button and no Alt+Tab entry, so it never touches a desktop WinGlass installation.
++*/
++#pragma once
++#include <deque>
++#include <string>
++
++#define WM_EMBEDDED (WM_APP + 0x53) // a command from Sidebar
++
++namespace Embedded
++{
++inline bool         active = false;
++inline std::wstring dataDir;
++
++inline std::deque<std::string> commands; // from Sidebar, not carried out yet
++
++inline const wchar_t* RegKey()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader" : L"Software\\WinGlass";
++}
++
++inline const wchar_t* RegKeyPersonal()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Personal" : L"Software\\WinGlass\\Personal";
++}
++inline const wchar_t* RegKeyRecent()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Recent" : L"Software\\WinGlass\\Recent";
++}
++
++inline const wchar_t* RegKeyImports()
++{
++    return active ? L"Software\\lumen-tools\\Sidebar\\Shader\\Imports" : L"Software\\WinGlass\\Imports";
++}
++} // namespace Embedded
+diff --git a/ShaderGlass/ParamsWindow.cpp b/ShaderGlass/ParamsWindow.cpp
+index bcb34d6..fd0700b 100644
+--- a/ShaderGlass/ParamsWindow.cpp
++++ b/ShaderGlass/ParamsWindow.cpp
+@@ -6,6 +6,7 @@ GNU General Public License v3.0
+ */
+ 
+ #include "pch.h"
++#include "Embedded.h"
+ 
+ #include "resource.h"
+ #include "ParamsWindow.h"
+@@ -97,7 +98,7 @@ BOOL ParamsWindow::InitInstance(HINSTANCE hInstance, int nCmdShow)
+     {
+         rect.right *= m_dpiScale;
+         rect.bottom *= m_dpiScale;
+-        SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE);
++        SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | (Embedded::active ? SWP_NOACTIVATE : 0));
+     }
+ 
+     NONCLIENTMETRICS metrics = {};
+diff --git a/ShaderGlass/ShaderWindow.cpp b/ShaderGlass/ShaderWindow.cpp
+index 1eb4e45..9d9f729 100644
+--- a/ShaderGlass/ShaderWindow.cpp
++++ b/ShaderGlass/ShaderWindow.cpp
+@@ -9,6 +9,8 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ */
+ 
+ #include "pch.h"
++#include "Embedded.h"
++#include <sstream>
+ 
+ #include "resource.h"
+ #include "ShaderWindow.h"
+@@ -738,7 +740,19 @@ void ShaderWindow::CompileThreadFunc()
+         ShowWindow(m_compileWindow, SW_HIDE);
+         m_importPath = std::filesystem::path();
+ 
+-        if(errorMsg.size())
++        if(Embedded::active)
++        {
++            // No message box over the game (Sidebar compiled the file before and told the user if it failed).
++            // The window was hidden while there was nothing to show yet.
++            if(errorMsg.size())
++            {
++                m_forceStart = false;
++                std::ofstream(std::filesystem::path(Embedded::dataDir + L"\\import-error.txt")) << errorMsg;
++                continue;
++            }
++            SetWindowPos(m_mainWindow, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
++        }
++        else if(errorMsg.size())
+         {
+             MessageBox(m_mainWindow, convertCharArrayToLPCWSTR(errorMsg.c_str()), L"WinGlass", MB_OK);
+         }
+@@ -777,7 +791,8 @@ bool ShaderWindow::ImportShader(const std::wstring& fileName, bool forceStart)
+                      0, // Ignores size arguments.
+                      SWP_NOSIZE);
+ 
+-        ShowWindow(m_compileWindow, SW_SHOW);
++        if(!Embedded::active)
++            ShowWindow(m_compileWindow, SW_SHOW);
+         EnableWindow(m_mainWindow, false);
+         if(!m_compileEvent)
+         {
+@@ -1279,7 +1294,13 @@ BOOL ShaderWindow::InitInstance(HINSTANCE hInstance, int nCmdShow)
+ 
+     m_mainWindow = hWnd;
+     m_dpi        = GetDpiForWindow(hWnd);
+-    ShowWindow(hWnd, nCmdShow);
++    if(Embedded::active)
++        // No taskbar button: set before the window is seen for the first time. Set later, the button that Windows had
++        // made already stayed behind, empty, after WinGlass had ended.
++        // And never the window in front: the game keeps the keyboard and the controller.
++        SetWindowLongPtr(hWnd, GWL_EXSTYLE, (GetWindowLongPtr(hWnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
++
++    ShowWindow(hWnd, Embedded::active ? SW_SHOWNOACTIVATE : nCmdShow);
+     UpdateWindow(hWnd);
+ 
+     return TRUE;
+@@ -1413,7 +1434,11 @@ void ShaderWindow::AdjustWindowSize(HWND hWnd)
+ void ShaderWindow::UpdateWindowState()
+ {
+     // always topmost when processing
+-    if(m_captureManager.IsActive() && !m_inDialog && !m_captureManager.WaitingOnFirstFrame())
++    // Embedded: once is enough. Set again (for each new pixel size) the window would come to lie over Sidebar's panel.
++    if(m_captureManager.IsActive() && !m_inDialog && !m_captureManager.WaitingOnFirstFrame() && Embedded::active &&
++       (GetWindowLong(m_mainWindow, GWL_EXSTYLE) & WS_EX_TOPMOST))
++        ;
++    else if(m_captureManager.IsActive() && !m_inDialog && !m_captureManager.WaitingOnFirstFrame())
+         SetWindowPos(m_mainWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+     else
+         SetWindowPos(m_mainWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+@@ -1524,6 +1549,163 @@ LRESULT CALLBACK ShaderWindow::WndProc(HWND hWnd, UINT message, WPARAM wParam, L
+ {
+     switch(message)
+     {
++    case WM_COPYDATA: {
++        // Embedded mode (Sidebar) sends commands. They are carried out after this message: Windows allows no calls to
++        // the screen capture while a window still answers another program.
++        auto cds = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
++        if(!Embedded::active || !cds || cds->dwData != 0x53424152 || !cds->lpData || cds->cbData == 0 || cds->cbData > 65536)
++            break;
++        Embedded::commands.emplace_back(static_cast<const char*>(cds->lpData), cds->cbData);
++        PostMessage(hWnd, WM_EMBEDDED, 0, 0);
++        return TRUE;
++    }
++    case WM_EMBEDDED: {
++        // "profile <path>" loads a profile, "param <name> <value>" changes a parameter live, "pixelsize <value>" and
++        // "bilinear <0 or 1>" do what WinGlass's own menu does.
++        if(Embedded::commands.empty())
++            break;
++        const std::string text = Embedded::commands.front();
++        Embedded::commands.pop_front();
++        std::istringstream lines(text);
++        std::string line;
++        bool changed = false;
++        while(std::getline(lines, line))
++        {
++            if(!line.empty() && line.back() == '\r')
++                line.pop_back();
++            if(line.rfind("profile ", 0) == 0)
++            {
++                int  n = MultiByteToWideChar(CP_UTF8, 0, line.c_str() + 8, -1, NULL, 0);
++                std::wstring path(n > 0 ? n - 1 : 0, L'\0');
++                if(n > 0)
++                    MultiByteToWideChar(CP_UTF8, 0, line.c_str() + 8, -1, path.data(), n);
++                LoadProfile(path, true, L"");
++            }
++            else if(line.rfind("pixelsize ", 0) == 0)
++            {
++                float value = (float)atof(line.c_str() + 10);
++                if(value >= 1.0f && value <= 20.0f)
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_PIXELSIZE_CUSTOM, (LPARAM)roundf(value * CUSTOM_PARAM_SCALE));
++            }
++            else if(line.rfind("bilinear ", 0) == 0)
++                ApplyBilinearState(line[9] == '1');
++            else if(line.rfind("dpi ", 0) == 0)
++            {
++                if(m_dpiScale != 1.0f && (m_captureOptions.dpiScale != 1.0f) != (line[4] == '1'))
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_PIXELSIZE_DPI, 0);
++            }
++            else if(line.rfind("aspect ", 0) == 0)
++            {
++                const auto value = line.substr(7);
++                bool       found = false;
++                for(const auto& p : aspectRatios)
++                    if(value == p.second.mnemonic)
++                    {
++                        SendMessage(m_mainWindow, WM_COMMAND, p.first, 0);
++                        found = true;
++                        break;
++                    }
++                const float custom = (float)atof(value.c_str());
++                if(!found && custom > 0)
++                    for(const auto& p : aspectRatios)
++                        if(strcmp(p.second.mnemonic, CUSTOM_MNEMONIC) == 0)
++                        {
++                            SendMessage(m_mainWindow, WM_COMMAND, p.first, (LPARAM)roundf(custom * CUSTOM_PARAM_SCALE));
++                            break;
++                        }
++            }
++            else if(line.rfind("scale ", 0) == 0)
++            {
++                const auto value = line.substr(6);
++                if(value == "Free")
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_OUTPUT_FREESCALE, 0);
++                for(const auto& p : outputScales)
++                    if(value == p.second.mnemonic)
++                        SendMessage(m_mainWindow, WM_COMMAND, p.first, 0);
++            }
++            else if(line.rfind("fps ", 0) == 0)
++            {
++                const auto value = line.substr(4);
++                for(const auto& p : frameSkips)
++                    if(value == p.second.mnemonic)
++                        SendMessage(m_mainWindow, WM_COMMAND, p.first, 0);
++            }
++            else if(line.rfind("fliph ", 0) == 0)
++            {
++                if(m_captureOptions.flipHorizontal != (line[6] == '1'))
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_FLIP_HORIZONTAL, 0);
++            }
++            else if(line.rfind("flipv ", 0) == 0)
++            {
++                if(m_captureOptions.flipVertical != (line[6] == '1'))
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_FLIP_VERTICAL, 0);
++            }
++            else if(line.rfind("vertical ", 0) == 0)
++            {
++                if(m_captureOptions.vertical != (line[9] == '1'))
++                    SendMessage(m_mainWindow, WM_COMMAND, line[9] == '1' ? ID_ORIENTATION_VERTICAL : ID_ORIENTATION_HORIZONTAL, 0);
++            }
++            else if(line.rfind("cursor ", 0) == 0)
++            {
++                if(m_captureOptions.captureCursor != (line[7] == '1'))
++                    SendMessage(m_mainWindow, WM_COMMAND, IDM_INPUT_CAPTURECURSOR, 0);
++            }
++            else if(line.rfind("crop ", 0) == 0)
++            {
++                RECT               r {0, 0, 0, 0};
++                std::istringstream numbers(line.substr(5));
++                numbers >> r.left >> r.top >> r.right >> r.bottom;
++                m_captureOptions.croppedArea = r;
++                m_captureManager.UpdateCroppedArea();
++            }
++            else if(line.rfind("snapshot ", 0) == 0)
++            {
++                // "Take Snapshot..." without its dialog: Sidebar names the file.
++                int          n = MultiByteToWideChar(CP_UTF8, 0, line.c_str() + 9, -1, NULL, 0);
++                std::wstring path(n > 0 ? n : 1, L'\0');
++                MultiByteToWideChar(CP_UTF8, 0, line.c_str() + 9, -1, path.data(), n);
++                m_captureManager.GrabOutput();
++                m_captureManager.SaveOutput(path.data());
++            }
++            else if(line.rfind("param ", 0) == 0)
++            {
++                auto split = line.find(' ', 6);
++                if(split == std::string::npos)
++                    continue;
++                auto name = line.substr(6, split - 6);
++                try
++                {
++                    // "#2-NAME": only in pass 2, otherwise in every pass that has it
++                    int pass = -1;
++                    if(name.size() > 3 && name[0] == '#')
++                    {
++                        auto dash = name.find('-');
++                        if(dash == std::string::npos)
++                            continue;
++                        pass = std::stoi(name.substr(1, dash - 1));
++                        name = name.substr(dash + 1);
++                    }
++                    float value = std::stof(line.substr(split + 1));
++                    for(const auto& pt : m_captureManager.Params())
++                    {
++                        auto p = std::get<1>(pt);
++                        if(p->name == name && (pass < 0 || pass == std::get<0>(pt)))
++                        {
++                            p->currentValue = value;
++                            changed = true;
++                        }
++                    }
++                }
++                catch(std::exception&)
++                {
++                    // ignored
++                }
++            }
++        }
++        if(changed)
++            m_captureManager.UpdateParams();
++        return TRUE;
++    }
+     case WM_COMMAND: {
+         UINT wmId = LOWORD(wParam);
+         switch(wmId)
+@@ -2592,7 +2774,7 @@ void ShaderWindow::ToggleBorderless(HWND hWnd)
+         AdjustWindowRect(&clientRect, GetWindowLong(hWnd, GWL_STYLE), GetMenu(hWnd) != 0);
+ 
+         GetWindowRect(hWnd, &m_lastPosition);
+-        SetWindowPos(hWnd, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.top, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top, 0);
++        SetWindowPos(hWnd, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.top, clientRect.right - clientRect.left, clientRect.bottom - clientRect.top, Embedded::active ? SWP_NOACTIVATE : 0);
+     }
+     else
+     {
+@@ -2777,7 +2959,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD size  = sizeof(DWORD);
+         DWORD value = state ? 1 : 0;
+@@ -2789,7 +2971,7 @@ void ShaderWindow::SaveRegistryOption(const wchar_t* name, bool state)
+ bool ShaderWindow::GetRegistryOption(const wchar_t* name, bool default)
+ {
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         DWORD value = (default ? 1 : 0);
+         DWORD size  = sizeof(DWORD);
+@@ -2805,7 +2987,7 @@ void ShaderWindow::SaveRegistryInt(const wchar_t* name, int value)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         DWORD size   = sizeof(DWORD);
+         DWORD dvalue = value;
+@@ -2818,7 +3000,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, NULL, 0, KEY_WRITE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, NULL, 0, KEY_WRITE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         RegDeleteValue(hkey, name);
+         RegCloseKey(hkey);
+@@ -2828,7 +3010,7 @@ void ShaderWindow::DeleteRegistry(const wchar_t* name)
+ int ShaderWindow::GetRegistryInt(const wchar_t* name, int default)
+ {
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKey(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         DWORD dvalue = default;
+         DWORD size   = sizeof(DWORD);
+@@ -2911,7 +3093,7 @@ void ShaderWindow::LoadRecentProfiles()
+     m_recentProfiles.clear();
+ 
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Recent"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyRecent(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_PROFILES; p++)
+         {
+@@ -2944,7 +3126,7 @@ void ShaderWindow::SaveRecentProfiles()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Recent"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyRecent(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_PROFILES; p++)
+         {
+@@ -3006,7 +3188,7 @@ void ShaderWindow::LoadRecentImports()
+     m_recentImports.clear();
+ 
+     HKEY hKey;
+-    if(RegOpenKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Imports"), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
++    if(RegOpenKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyImports(), 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
+         {
+@@ -3039,7 +3221,7 @@ void ShaderWindow::SaveRecentImports()
+ {
+     HKEY  hkey;
+     DWORD dwDisposition;
+-    if(RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Software\\WinGlass\\Imports"), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
++    if(RegCreateKeyEx(HKEY_CURRENT_USER, Embedded::RegKeyImports(), 0, NULL, 0, KEY_WRITE | KEY_SET_VALUE, NULL, &hkey, &dwDisposition) == ERROR_SUCCESS)
+     {
+         for(int p = 0; p < MAX_RECENT_IMPORTS; p++)
+         {
+@@ -3104,6 +3286,8 @@ void ShaderWindow::UpdateGPUName()
+ std::wstring ShaderWindow::GetDefaultPath() const
+ {
+     wchar_t* path;
++    if(Embedded::active)
++        return Embedded::dataDir + L"\\WinGlassDefault.sgp";
+     if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, NULL, &path)))
+     {
+         return std::wstring(path) + L"\\WinGlassDefault.sgp";
+@@ -3252,7 +3436,24 @@ void ShaderWindow::Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserW
+ 
+         for(int a = 1; a < numArgs; a++)
+         {
+-            if(wcscmp(args[a], L"-paused") == 0 || wcscmp(args[a], L"-p") == 0)
++            if(wcscmp(args[a], L"-embedded") == 0)
++                a++; // its folder was read in wWinMain
++            else if(Embedded::active && wcscmp(args[a], L"-monitor") == 0 && a < numArgs - 1)
++            {
++                // the screen to show the picture on, by its name in Windows (\\.\DISPLAY2)
++                const std::wstring wanted(args[++a]);
++                for(const auto& d : m_captureDisplays)
++                {
++                    MONITORINFO info;
++                    info.cbSize = sizeof(info);
++                    if(d.monitor != NULL && std::wstring(d.name.begin(), d.name.end()) == wanted && GetMonitorInfo(d.monitor, &info))
++                    {
++                        SetWindowPos(m_mainWindow, NULL, info.rcWork.left, info.rcWork.top, 0, 0, SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
++                        break;
++                    }
++                }
++            }
++            else if(wcscmp(args[a], L"-paused") == 0 || wcscmp(args[a], L"-p") == 0)
+                 autoStart = false;
+             else if(wcscmp(args[a], L"-fullscreen") == 0 || wcscmp(args[a], L"-f") == 0)
+                 fullScreen = true;
+diff --git a/ShaderGlass/ShaderWindow.h b/ShaderGlass/ShaderWindow.h
+index cdd65ea..9dbee1f 100644
+--- a/ShaderGlass/ShaderWindow.h
++++ b/ShaderGlass/ShaderWindow.h
+@@ -29,6 +29,7 @@ public:
+     bool Create(_In_ HINSTANCE hInstance, _In_ int nCmdShow);
+     void Start(_In_ LPWSTR lpCmdLine, HWND paramsWindow, HWND browserWindow, HWND compileWindow);
+     void CompileThreadFunc();
++    bool Importing() const { return m_forceStart; } // Embedded: a shader file is still being compiled
+     HWND m_mainWindow {nullptr};
+ 
+ private:
+diff --git a/ShaderGlass/WinMain.cpp b/ShaderGlass/WinMain.cpp
+index 44252e0..82d29ef 100644
+--- a/ShaderGlass/WinMain.cpp
++++ b/ShaderGlass/WinMain.cpp
+@@ -15,17 +15,146 @@ WinGlass is an unofficial fork of ShaderGlass: https://github.com/lumen-tools/Wi
+ #include "ParamsWindow.h"
+ #include "BrowserWindow.h"
+ #include "CompileWindow.h"
++#include "Embedded.h"
++#include "ShaderGC.h"
++
++extern std::vector<CachedShader> RetroArchCachedShaders();
+ 
+ #pragma comment(                                                                                                                                                                   \
+     linker,                                                                                                                                                                        \
+     "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='amd64' publicKeyToken='6595b64144ccf1df' language='*'\"")
+ 
++namespace
++{
++std::string JsonText(const std::string& s)
++{
++    std::string out = "\"";
++    for(unsigned char c : s)
++    {
++        if(c == '"' || c == '\\')
++            out += std::string("\\") + (char)c;
++        else if(c == '\n')
++            out += "\\n";
++        else if(c >= 0x20)
++            out += (char)c;
++    }
++    return out + "\"";
++}
++
++std::string ToUtf8(const std::string& ansi)
++{
++    int          n = MultiByteToWideChar(CP_ACP, 0, ansi.c_str(), -1, NULL, 0);
++    std::wstring wide(n > 0 ? n : 1, L'\0');
++    MultiByteToWideChar(CP_ACP, 0, ansi.c_str(), -1, wide.data(), n);
++    n = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, NULL, 0, NULL, NULL);
++    std::string utf(n > 0 ? n : 1, '\0');
++    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, utf.data(), n, NULL, NULL);
++    return utf.c_str();
++}
++
++// Embedded: -describe <shader file> <out.json> compiles a .slangp or .slang exactly as "Import custom..." does and
++// writes its adjustable parameters ([pass, name, description, min, max, default, step]) or why it failed. No window.
++int Describe(const std::filesystem::path& source, const std::filesystem::path& target)
++{
++    std::string json;
++    try
++    {
++        ShaderCache cache;
++        cache.m_cachedShaders = RetroArchCachedShaders();
++        std::ofstream log;
++        bool          warn   = false;
++        auto          preset = ShaderGC::CompilePreset(source, log, warn, cache);
++        if(preset == nullptr || preset->ShaderDefs.empty())
++            throw std::runtime_error("There is no shader in this file.");
++        std::ostringstream params;
++        for(size_t pass = 0; pass < preset->ShaderDefs.size(); pass++)
++            for(const auto& p : preset->ShaderDefs[pass].Params)
++            {
++                // the same ones WinGlass's own parameter window has
++                if(p.size != 4 || p.name == "FrameCount" || !(p.maxValue > p.minValue))
++                    continue;
++                float value = p.defaultValue;
++                for(const auto& o : preset->Overrides)
++                    if(o.name == p.name)
++                        value = o.value;
++                float step = p.stepValue > 0 ? p.stepValue : (p.maxValue - p.minValue) / 10;
++                params << (params.tellp() > 0 ? "," : "") << "[" << pass << "," << JsonText(p.name) << "," << JsonText(p.description) << "," << p.minValue << "," << p.maxValue
++                       << "," << value << "," << step << "]";
++            }
++        json = "{\"params\":[" + params.str() + "]}";
++    }
++    catch(file_error& ex)
++    {
++        json = "{\"error\":" + JsonText(ToUtf8(ex.what())) + ",\"missing\":true}";
++    }
++    catch(std::bad_alloc&)
++    {
++        json = "{\"error\":\"A picture this preset uses is missing.\",\"missing\":true}";
++    }
++    catch(std::exception& ex)
++    {
++        json = "{\"error\":" + JsonText(ToUtf8(ex.what())) + "}";
++    }
++    std::ofstream out(target, std::ios::binary);
++    out << json;
++    out.close();
++    return 0;
++}
++} // namespace
++
++#include <dbghelp.h>
++#include <fstream>
++#pragma comment(lib, "dbghelp.lib")
++static LRESULT CALLBACK DiagHook(int code, WPARAM w, LPARAM l)
++{
++    if(code == HCBT_ACTIVATE)
++    {
++        std::ofstream f(Embedded::dataDir + L"\\trace.txt", std::ios::app);
++        char cls[100] = "";
++        GetClassNameA((HWND)w, cls, 100);
++        f << "ACTIVATE " << cls << " style " << std::hex << GetWindowLongA((HWND)w, GWL_STYLE) << " ex " << GetWindowLongA((HWND)w, GWL_EXSTYLE) << "\n";
++        void* st[40];
++        auto n = CaptureStackBackTrace(1, 40, st, NULL);
++        static bool init = SymInitialize(GetCurrentProcess(), NULL, TRUE);
++        for(int i = 0; i < n; i++)
++        {
++            char buf[sizeof(SYMBOL_INFO) + 300] = {};
++            auto si = (SYMBOL_INFO*)buf;
++            si->SizeOfStruct = sizeof(SYMBOL_INFO);
++            si->MaxNameLen = 299;
++            IMAGEHLP_LINE64 li = {sizeof(li)};
++            DWORD d = 0;
++            if(SymFromAddr(GetCurrentProcess(), (DWORD64)st[i], NULL, si)) f << "   " << si->Name;
++            if(SymGetLineFromAddr64(GetCurrentProcess(), (DWORD64)st[i], &d, &li)) f << "  " << li.FileName << ":" << std::dec << li.LineNumber;
++            f << "\n";
++        }
++    }
++    return CallNextHookEx(NULL, code, w, l);
++}
+ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR lpCmdLine, _In_ int nCmdShow)
+ {
+     UNREFERENCED_PARAMETER(hPrevInstance);
+     UNREFERENCED_PARAMETER(lpCmdLine);
+ 
+-    if(!HasCaptureAPI() && !HasCaptureLib())
++    {
++        int  numArgs;
++        auto args = CommandLineToArgvW(GetCommandLineW(), &numArgs);
++        for(int a = 1; args && a < numArgs - 1; a++)
++            if(wcscmp(args[a], L"-embedded") == 0)
++            {
++                Embedded::active  = true;
++                Embedded::dataDir = args[a + 1];
++                CreateDirectoryW(Embedded::dataDir.c_str(), NULL);
++            }
++        if(args && Embedded::active)
++            for(int a = 1; a < numArgs - 2; a++)
++                if(wcscmp(args[a], L"-describe") == 0)
++                    return Describe(args[a + 1], args[a + 2]);
++        if(args)
++            LocalFree(args);
++    }
++
++    if(!Embedded::active && !HasCaptureAPI() && !HasCaptureLib())
+     {
+         MessageBox(NULL, L"No Capture API not present! Only file input will be possible.", L"WinGlass", MB_OK | MB_ICONERROR);
+     }
+@@ -40,6 +169,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
+     ccs.dwSize = sizeof(ccs);
+     InitCommonControlsEx(&ccs);
+ 
++    if(Embedded::active) SetWindowsHookEx(WH_CBT, DiagHook, NULL, GetCurrentThreadId());
+     CaptureManager captureManager(hInstance);
+     ShaderWindow   shaderWindow(captureManager);
+     if(!shaderWindow.Create(hInstance, nCmdShow))
+@@ -67,6 +197,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
+ 
+     shaderWindow.Start(lpCmdLine, paramsWindow.m_mainWindow, browserWindow.m_mainWindow, compileWindow.m_mainWindow);
+ 
++    if(Embedded::active)
++    {
++        // A shader file is still being compiled: nothing in front of the game until it is ready.
++        if(shaderWindow.Importing())
++            ShowWindow(shaderWindow.m_mainWindow, SW_HIDE);
++        // No taskbar button and no Alt+Tab entry: only the shaded picture is visible.
++        auto ex = GetWindowLongPtr(shaderWindow.m_mainWindow, GWL_EXSTYLE);
++        SetWindowLongPtr(shaderWindow.m_mainWindow, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
++        SetWindowPos(shaderWindow.m_mainWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
++    }
++
+     while(GetMessage(&msg, nullptr, 0, 0))
+     {
+         if(browserWindow.m_searching || !TranslateAccelerator(msg.hwnd, hAccelTable, &msg))
