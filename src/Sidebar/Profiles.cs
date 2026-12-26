@@ -92,10 +92,10 @@ public sealed class PanelSettings
     public string ShaderAspect { get; set; } = "1";         // Aspect Ratio Correction (pixel height); 0: Stretch
     public bool ShaderKeepAwake { get; set; }               // Keep PC Awake
     public int ShaderKeyActive { get; set; }                // Global Hotkeys > Shader Active: Windows' modifiers * 256 + key, 0: none
-    public string ShaderPreset { get; set; } = "crt-vibe/notexture-any-game"; // WinGlass category/name
-    public string ShaderSource { get; set; } = "native";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
-    public string ShaderPixelSize { get; set; } = "1";     // manual pixel size 1–20
-    public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down (Decky Glass)
+    public string ShaderPreset { get; set; } = "crt/newpixie-crt"; // category/name; this, the pixel size and the filter are WinGlass's defaults
+    public string ShaderSource { get; set; } = "manual";   // native (pixel size 1), 240p, 480p, 144p, 160p, 192p, manual
+    public string ShaderPixelSize { get; set; } = "3";     // manual pixel size 1–20
+    public bool ShaderBilinear { get; set; } = true;       // average each source pixel when scaling down
     // WinGlass's presentation options (its "Advanced" and "FPS" menus), with WinGlass's defaults; changing one restarts
     // the shader.
     public bool ShaderFlipMode { get; set; }

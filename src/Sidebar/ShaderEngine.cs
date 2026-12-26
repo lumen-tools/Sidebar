@@ -238,7 +238,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
         _sentParams = new Dictionary<string, double>(settings.ShaderParams);
     }
 
-    /// <summary>The settings as Sidebar's WinGlass gets them: bilinear (on by default) only matters when the picture is scaled down.</summary>
+    /// <summary>The settings as Sidebar's WinGlass gets them: bilinear only matters when the picture is scaled down.</summary>
     private static PanelSettings ForEngine(PanelSettings settings)
     {
         var s = settings.Clone();
