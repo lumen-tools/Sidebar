@@ -96,7 +96,8 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   is minimized, Sidebar waits; leaving the game during the countdown cancels it, and it counts again when you come back.
 - **One try:** if Lossless Scaling cannot scale a game (mostly because it runs in exclusive fullscreen), Sidebar brings the game back if it
   was minimised and switches Lossless Scaling off for this game, also for its next starts. The Lossless Scaling page then asks whether the
-  game is not in exclusive fullscreen; *Yes, activate Lossless Scaling again* tries once more, as often as you like. The same if the
+  game is not in exclusive fullscreen; *Yes, activate Lossless Scaling again* tries once more, as often as you like. The question
+  stays until the game is scaled or you switch Lossless Scaling off. The same if the
   game is changed to exclusive fullscreen while it is scaled, or scaling stops by itself.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
   white in a dark square at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it

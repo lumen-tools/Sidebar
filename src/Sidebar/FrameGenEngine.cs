@@ -16,12 +16,16 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     public Func<string, bool> IsOff { get; set; } = _ => false;
     /// <summary>The one try with this game did not work.</summary>
     public event Action<string>? CouldNotScale;
-    private volatile GameInfo? _game;
+    /// <summary>It scales this game (its file name).</summary>
+    public event Action<string>? Scaled;
+    // Kept by the running program: the game can have made a new window, or be gone from the front, when the answer comes.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> _exeOf = new();
 
-    public FrameGenEngine() => _ls.CouldNotScale += pid =>
+    public FrameGenEngine()
     {
-        if (_game is { } game && Native.PidOf(game.Window) == pid) CouldNotScale?.Invoke(game.Exe);
-    };
+        _ls.CouldNotScale += pid => { if (_exeOf.TryGetValue(pid, out var exe)) CouldNotScale?.Invoke(exe); };
+        _ls.Scaled += pid => { if (_exeOf.TryGetValue(pid, out var exe)) Scaled?.Invoke(exe); };
+    }
 
     public string Name => "frame-gen";
     public bool Active => _ls.Active;
@@ -50,7 +54,7 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         // type off: Auto + Aspect ratio then shows the window full screen without upscaling (borderless). Sidebar used
         // to skip that case as "nothing to do".
         _notice = "";
-        _game = game;
+        if (game is not null && Native.PidOf(game.Window) is var pid and not 0) _exeOf[pid] = game.Exe;
         // Scaling mode Manual: the window in front once Lossless Scaling has counted down, a game or not.
         var manual = settings.ScaleStart == "manual";
         var active = settings.LsEnabled && (manual || (game is not null && !IsOff(game.Exe) && Native.IsWindow(game.Window) && !string.IsNullOrEmpty(game.Path)));

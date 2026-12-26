@@ -110,6 +110,8 @@ internal sealed class LsController : IDisposable
     /// can tell for certain, so it is not guessed: Lossless Scaling is off for the game until the user says so.
     /// </summary>
     public event Action<uint>? CouldNotScale;
+    /// <summary>It scales this running game (pid): its picture has stayed.</summary>
+    public event Action<uint>? Scaled;
     private IntPtr _bringBack;   // minimized itself because of Lossless Scaling: up again once that is closed
     private bool _saysExclusive; // what the game took itself for right before the start: then the first minimizing is the end of the try
 
@@ -491,6 +493,7 @@ internal sealed class LsController : IDisposable
                     Interlocked.Exchange(ref _scalingSince, now.Ticks);
                     Log.Info("[lossless] scaling");
                     SetFailed("");
+                    Scaled?.Invoke(gamePid);
                 }
                 continue;
             }
