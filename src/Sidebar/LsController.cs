@@ -106,25 +106,27 @@ internal sealed class LsController : IDisposable
         for (var i = 0; i < 130 && _ours; i++) await Task.Delay(50);
     }
 
-    // Exclusive full screen: Lossless Scaling is made for windowed and borderless games. It gets its one try there too (many
-    // games only call themselves exclusive). If that fails, the reason is known, and the next try comes when the game has
-    // left exclusive full screen, not with every opening of the panel.
+    // Exclusive full screen: Lossless Scaling is made for windowed and borderless games, and its start takes the focus for a
+    // moment, which such a game answers by minimizing itself. So it is not started there, whether the game really has the
+    // screen or only calls itself exclusive, and starts by itself once the game has left it. Asked is Windows' own state,
+    // seldom, and nothing that touches the screen or the game. (Exclusive games Windows does not know as such, some with
+    // Vulkan or OpenGL, get one try.)
     private volatile bool _exclusive; // as last seen with the game in front
     private uint _lookedAt;
     private volatile uint _blockedFor;
     private DateTime? _freeSince;
-    private bool _away;                // the game was minimized: it gets longer to settle
     private IntPtr _bringBack;         // minimized itself because of Lossless Scaling: up again once that is closed
 
-    private void LookAtGame(IntPtr window, uint pid)
+    private long _lookedWhen;
+    private void LookAtGame(uint pid, bool fresh = false)
     {
-        if (pid == 0) { _lookedAt = 0; _exclusive = false; _away = false; return; }
-        if (!Native.InFront(pid)) { if (Native.IsIconic(window)) _away = true; return; }
-        var seems = FullScreen.SeemsExclusive();
-        var owned = FullScreen.Owned(ShaderInput.DisplayOf(GetForegroundWindow()));
-        var now = seems || owned == true;
+        if (pid == 0) { _lookedAt = 0; _exclusive = false; return; }
+        if (!Native.InFront(pid)) return;
+        if (!fresh && pid == _lookedAt && Environment.TickCount64 - _lookedWhen < 1900) return;
+        _lookedWhen = Environment.TickCount64;
+        var now = FullScreen.SeemsExclusive();
         if (now != _exclusive || pid != _lookedAt)
-            Log.Info($"[lossless] the game {(now ? "is in exclusive full screen" : "is not in exclusive full screen")} (says so {seems}, owns the screen {(owned is null ? "unknown" : owned)}, Lossless Scaling runs {_ours})");
+            Log.Info($"[lossless] the game {(now ? "is in exclusive full screen" : "is not in exclusive full screen")}{(_ours ? ", Lossless Scaling runs" : "")}");
         _exclusive = now;
         _lookedAt = pid;
     }
@@ -145,7 +147,7 @@ internal sealed class LsController : IDisposable
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
             lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
                 manual = _manual; pressed = _pressed; }
-            try { LookAtGame(window, pid); if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
+            try { LookAtGame(pid); if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }
     }
@@ -270,6 +272,13 @@ internal sealed class LsController : IDisposable
             }
         }
         else _freeSince = null;
+        if (_ours && !panelOpen && _exclusive && _lookedAt == gamePid && _blockedFor != gamePid)
+        {
+            // Changed to exclusive full screen while it scales: closed at once, and the game is up afterwards in any case.
+            Log.Info("[lossless] the game went to exclusive full screen: closed until it runs in Borderless");
+            _bringBack = window;
+            Block(gamePid);
+        }
         var done = gamePid != 0 && _doneFor == gamePid;
         var wanted = profile is not null && exe is not null && !panelOpen && !done;
         var running = _ours && Process.GetProcessesByName(ProcessName).Length > 0;
@@ -318,8 +327,16 @@ internal sealed class LsController : IDisposable
             _waiting = true; _frontSince = null;
             return;
         }
-        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(_away || _exclusive ? 3000 : 700)) { _waiting = true; return; }
-        _waiting = false; _frontSince = null; _away = false;
+        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromSeconds(3)) { _waiting = true; return; }
+        LookAtGame(gamePid, fresh: true);
+        if (_exclusive)
+        {
+            _waiting = false; _frontSince = null;
+            Log.Info("[lossless] not started: the game is in exclusive full screen");
+            Block(gamePid);
+            return;
+        }
+        _waiting = false; _frontSince = null;
 
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
         if (File.Exists(SettingsFile)) CloseAll(); // not one that the user is opening for the first time
@@ -514,6 +531,12 @@ internal sealed class LsController : IDisposable
             Finish(gamePid, generation, "Could not scale");
             return;
         }
+    }
+
+    private void Block(uint gamePid)
+    {
+        _blockedFor = _doneFor = gamePid;
+        SetFailed("The game must run in Borderless");
     }
 
     private void Finish(uint gamePid, int generation, string text)
