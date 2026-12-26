@@ -7,8 +7,11 @@ namespace Sidebar;
 public static class KeyChord
 {
     public const uint Back = 0x08, Escape = 0x1B, Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Win = 0x5B;
-    /// <summary>Backspace + P (P as in panel): on every keyboard, hardly ever used by games, and without Ctrl, Shift or Alt, which games react to.</summary>
-    public static readonly uint[] Default = [Back, 0x50];
+    /// <summary>Insert: one key, hardly ever used by games or for writing. (Ctrl, Shift and Alt make characters in games react.)</summary>
+    public static readonly uint[] Default = [0x2D];
+
+    /// <summary>With Num Lock off the number pad sends Insert, Delete, Home ... too. Flags are the keyboard hook's: 1 the key itself, 0x10 sent by a program.</summary>
+    public static bool OnNumberPad(uint key, uint flags) => (key is >= 0x21 and <= 0x28 or 0x2D or 0x2E) && (flags & 0x11) == 0;
 
     public static uint Plain(uint key) => key switch { 0xA0 or 0xA1 => Shift, 0xA2 or 0xA3 => Ctrl, 0xA4 or 0xA5 => Alt, 0x5C => Win, _ => key };
     public static bool IsModifier(uint key) => key is Shift or Ctrl or Alt or Win;

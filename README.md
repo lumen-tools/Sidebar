@@ -1,7 +1,7 @@
 # Sidebar
 
 A SteamOS-style quick access menu for Windows that works over any game, from any launcher.
-Press **Backspace + P** or **View + Y** on the controller and the panel slides in from the right.
+Press **Insert** or **View + Y** on the controller and the panel slides in from the right.
 
 <p align="center">
   <img src="docs/images/screenshot.png" width="1000" alt="Sidebar: overview, Overlay, Lossless Scaling and Sound pages">
@@ -44,7 +44,7 @@ Sidebar shows it with both overlay engines, on laptops and handhelds running on 
    **HWiNFO** for the battery in the RTSS overlay, **PawnIO** for the CPU temperature in LT MangoHud,
    **VB-Audio HiFi-Cable** for surround (restart afterwards), **Lossless Scaling** (Steam, start it once) for frame
    generation. Press **Done**.
-3. Start a game and press **Backspace + P** or **View + Y**. The panel shows seven plugins; open one with **A** or a
+3. Start a game and press **Insert** or **View + Y**. The panel shows seven plugins; open one with **A** or a
    click.
 4. Want settings for this game only? Turn on **Per-game profile** at the top of the panel.
 5. Surround: open **Sound**, pick the **Output** (headphones, speakers or an ASIO interface), then the **Mode**
@@ -250,7 +250,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | View + Y | Backspace + P (hold Backspace, press P); another one under *Settings* |
+| Open / close | View + Y | Insert; other keys under *Settings* |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |

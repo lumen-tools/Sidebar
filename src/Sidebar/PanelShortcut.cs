@@ -48,7 +48,7 @@ public sealed class PanelShortcut : IDisposable
         {
             var key = KeyChord.Plain((uint)Marshal.ReadInt32(data));
             var down = message.ToInt32() is 0x0100 or 0x0104; // WM_KEYDOWN, WM_SYSKEYDOWN
-            if (OnKey(key, down)) return 1;
+            if (!KeyChord.OnNumberPad(key, (uint)Marshal.ReadInt32(data, 8)) && OnKey(key, down)) return 1;
         }
         return CallNextHookEx(IntPtr.Zero, code, message, data);
     }
