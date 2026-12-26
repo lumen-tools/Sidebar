@@ -333,6 +333,7 @@ public sealed class App : Application
     private void TogglePanel(string why)
     {
         if (_panel is null) return;
+        if (_panel.IgnoresPress()) return;
         // Presses that pile up while Sidebar is busy arrive together: they count as one, so the panel does not open and
         // close again at once (which looks like nothing happened).
         var now = DateTime.UtcNow;

@@ -59,6 +59,21 @@ public sealed class PanelWindow : Window
     }
 
     private bool _ownsScreen;       // the game really is in exclusive full screen
+    private bool _restoring;        // it is on its way back
+    private long _pressedAt = long.MinValue / 2, _settledAt = long.MinValue / 2;
+
+    /// <summary>
+    /// A press of the shortcut that must not count: while a game minimizes or comes back, people press again and again.
+    /// All of that is one wish to open the panel. Also right after it, until the pressing has stopped for a moment.
+    /// </summary>
+    public bool IgnoresPress()
+    {
+        var now = Environment.TickCount64;
+        var ignored = _minimizing || _restoring || now - _settledAt < 5000 && now - Math.Max(_pressedAt, _settledAt) < 800;
+        if (ignored) _pressedAt = now;
+        return ignored;
+    }
+
     private bool _minimizing;       // it was asked to minimize itself, the panel comes when it has
     private IntPtr _minimizedGame;  // minimized by the panel in an orderly way: restored once when it closes
 
@@ -82,20 +97,26 @@ public sealed class PanelWindow : Window
         }
         finally { _minimizing = false; }
         Open(game, screenIsFree: true);
+        _settledAt = Environment.TickCount64;
     }
 
     /// <summary>The panel is gone: the game comes back once. If it did not, once more, and then it is left alone.</summary>
     private async void RestoreMinimized(IntPtr game)
     {
         _keepGeneration++; // nobody else pulls at the focus meanwhile
+        _restoring = true;
         await Task.Delay(SlideMs + 150);
         for (var attempt = 1; attempt <= 2 && !_open && Native.IsWindow(game) && Native.IsIconic(game); attempt++)
         {
             Log.Info($"[panel] the game is restored{(attempt > 1 ? " (once more)" : "")}");
             Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
             Native.SetForegroundWindow(game);
-            await Task.Delay(3000);
+            var since = Environment.TickCount64;
+            while (Environment.TickCount64 - since < 3000 && Native.IsIconic(game)) await Task.Delay(50);
         }
+        await Task.Delay(300);
+        _restoring = false;
+        _settledAt = Environment.TickCount64;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
