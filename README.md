@@ -200,7 +200,7 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 ## Shader settings
 
-The Shader page is divided into submenus like WinGlass's menu, with the same names. What WinGlass saves in its profiles can be set per game; what it keeps for the whole program (*Advanced*, Keep PC Awake, the hotkey) is the same everywhere:
+The Shader page is divided into submenus like WinGlass's menu, with the same names. All of them are saved in the global or the per-game profile, like everything else in Sidebar:
 
 - **Input:** Desktop (any screen) or the game; Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
 - **Processing:** Bilinear Filter, FPS, Keep PC Awake, the global hotkey *Shader Active*; under *Advanced* Use Flip Mode, Allow Tearing, Max Capture Rate and Use HDR.
@@ -211,7 +211,7 @@ Not there, because they belong to a desktop program or do not work over a game: 
 
 ## Shader profiles
 
-**Shader › Profiles** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
+**Shader › Profiles** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. They hold what WinGlass saves in them; *Advanced*, Keep PC Awake and the hotkey are not part of them and stay as they are. A loaded profile goes into the settings in use: the game's own with *Per-game profile* on, otherwise the global ones. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
 
 **Backup:** profiles saved by name are in `Documents\Sidebar\Profiles`. Copy the folder somewhere safe; WinGlass profiles put into it appear on the page. The save states of earlier versions become profiles by themselves; the old files stay in `Documents\Sidebar\Save States`. A profile with an imported shader needs that shader file in the same place.
 

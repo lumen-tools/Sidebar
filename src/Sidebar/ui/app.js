@@ -1055,7 +1055,7 @@ function shaderAdvancedRows() {
     { kind: "switch", id: "shaderMaxCaptureRate", label: "Max Capture Rate", value: !!s.shaderMaxCaptureRate,
       sub: "Captures the game as often as it draws" },
     { kind: "switch", id: "shaderHdr", label: "Use HDR", value: !!s.shaderHdr, sub: "Turns Flip Mode on" },
-    { kind: "note", text: "The same for every game and profile, as in WinGlass. Changing one starts the shader again." },
+    { kind: "note", text: "Not part of WinGlass's profiles: loading one leaves these as they are. Changing one starts the shader again." },
   ];
 }
 
