@@ -143,13 +143,6 @@ public sealed class App : Application
             (_countdown ??= new CountdownWindow()).ShowNumber(number, game);
         });
         _panel.GameWindow = () => _games?.Current?.Window ?? IntPtr.Zero;
-        _panel.MinimizesItself = _ => _profiles.MinimizesItself(_games?.Current?.Exe);
-        _panel.MinimizedItself += _ =>
-        {
-            if (_games?.Current is not { } game) return;
-            Log.Info($"[panel] {game.Exe} minimized itself although a window can be seen above it: from now on the panel opens there without the focus");
-            _profiles.SetMinimizesItself(game.Exe);
-        };
         _panel.ShortcutKey = key => _shortcut?.Keys.Contains(key) == true;
         await _panel.InitializeAsync();
 

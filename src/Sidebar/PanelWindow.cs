@@ -32,30 +32,24 @@ public sealed class PanelWindow : Window
 
     // The panel lies over a full screen game without becoming the active window: the game would minimize itself.
     private PanelInput? _input;
-    /// <summary>A game that minimized itself when the panel took the focus, although another window can be seen above it (by its window).</summary>
-    public Func<IntPtr, bool>? MinimizesItself { get; set; }
-    public event Action<IntPtr>? MinimizedItself;
     /// <summary>Keys the panel's own shortcut needs.</summary>
     public Func<uint, bool>? ShortcutKey { get; set; }
-    private bool _seenAbove; // when it opened, a window could be seen above the game
 
     /// <summary>
-    /// Whether the panel opens without taking the focus: over a game that takes itself for exclusive full screen (or is
-    /// known to minimize itself), as long as the panel can be seen there. A game that really owns the screen would hide
-    /// it: there the panel takes the focus as ever, and the game gives the screen free by minimizing itself.
+    /// Whether the panel opens without taking the focus: over every game that fills the screen, whatever it calls that
+    /// (borderless, full screen, exclusive), as long as the panel can be seen there. Only a game that really owns the
+    /// screen would hide it: that one is minimized first (MinimizeThenOpen). In doubt the panel takes the focus.
     /// </summary>
     private bool WithoutFocus(IntPtr game, Native.RECT screen)
     {
-        _seenAbove = _ownsScreen = false;
+        _ownsScreen = false;
         if (!_openedOverGame || !Native.GetWindowRect(game, out var r)) return false;
         if (r.Left > screen.Left || r.Top > screen.Top || r.Right < screen.Right || r.Bottom < screen.Bottom) return false;
         var seems = FullScreen.SeemsExclusive();
         var owned = FullScreen.Owned(ShaderInput.DisplayOf(game));
-        _seenAbove = owned == false;
         _ownsScreen = owned == true;
-        var known = MinimizesItself?.Invoke(game) == true;
-        Log.Info($"[panel] full screen game: takes itself for exclusive {seems}, really owns the screen {(owned is null ? "unknown" : owned)} (0x{FullScreen.LastStatus:X8}), known to minimize itself {known}");
-        return _seenAbove && (seems || known);
+        Log.Info($"[panel] full screen game: takes itself for exclusive {seems}, really owns the screen {(owned is null ? "unknown" : owned)} (0x{FullScreen.LastStatus:X8})");
+        return owned == false;
     }
 
     private bool _ownsScreen;       // the game really is in exclusive full screen
@@ -462,8 +456,9 @@ public sealed class PanelWindow : Window
         if (quiet)
         {
             SetNoActivate(true);
-            _input = new PanelInput(_web, anchor, _width, _height, scale * zoom, Send, key => ShortcutKey?.Invoke(key) == true,
-                () => { if (_open && _input is not null) { Log.Info($"[panel] closed: the focus went to {ForegroundName()}"); Close(returnFocus: false); } });
+            _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
+                () => { if (_open && _input is not null) { Log.Info($"[panel] closed: the focus went to {ForegroundName()}"); Close(returnFocus: false); } },
+                () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } });
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
         }
         else
@@ -621,11 +616,6 @@ public sealed class PanelWindow : Window
     {
         if (!_open) { _outsideWatch?.Stop(); return; }
         RaiseIfCovered();
-        if (_seenAbove && _input is null && _openedOverGame && Native.IsIconic(_returnFocusTo))
-        {
-            _seenAbove = false; // told once
-            MinimizedItself?.Invoke(_returnFocusTo);
-        }
         var front = Native.GetForegroundWindow();
         if (front == _lastFront) return;
         _lastFront = front;

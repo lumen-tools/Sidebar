@@ -173,7 +173,7 @@ internal sealed class InputGuard : IDisposable
 
     // The pointer itself stays where the game has it, and nobody else sees the buttons.
     private IntPtr OnMouse(int code, IntPtr message, IntPtr data) =>
-        code == 0 && _captured && !_stop ? 1 : CallNextHookEx(IntPtr.Zero, code, message, data);
+        code == 0 && _captured ? 1 : CallNextHookEx(IntPtr.Zero, code, message, data);
 
     private IntPtr OnKey(int code, IntPtr message, IntPtr data)
     {
