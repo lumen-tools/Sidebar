@@ -190,6 +190,7 @@ public sealed class App : Application
             _bridge.PanelOpen = open;
             if (_cursor is not null) _cursor.PanelOpen = open;
             UpdateCursor();
+            _padFocus?.PanelChanged();
             if (open) ControllerBridge.LogRumble();
             _panel.Send(new { type = "pad", on = open && RealPad.InXboxMode });
             _engines.PanelChanged(open);
