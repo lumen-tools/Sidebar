@@ -138,6 +138,8 @@ public sealed class EngineHost : IDisposable
     public Task CloseScalingForPanel() => _frameGen.CloseForPanel();
     public bool ManualScaling => _frameGen.ManualScaling;
     public void ScaleNow() => _frameGen.ScaleNow();
+    public Func<string, bool> ScalingIsOff { set => _frameGen.IsOff = value; }
+    public event Action<string>? CouldNotScale { add => _frameGen.CouldNotScale += value; remove => _frameGen.CouldNotScale -= value; }
     public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>

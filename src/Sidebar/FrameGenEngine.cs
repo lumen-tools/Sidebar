@@ -12,6 +12,17 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
     // exactly Lossless Scaling's. Sidebar's own frame generation (Sidebar.exe --framegen) is no longer started.
     private readonly LsController _ls = new();
 
+    /// <summary>Lossless Scaling is off for this game (its file name): it could not scale it, and the user has not switched it on again.</summary>
+    public Func<string, bool> IsOff { get; set; } = _ => false;
+    /// <summary>The one try with this game did not work.</summary>
+    public event Action<string>? CouldNotScale;
+    private volatile GameInfo? _game;
+
+    public FrameGenEngine() => _ls.CouldNotScale += pid =>
+    {
+        if (_game is { } game && Native.PidOf(game.Window) == pid) CouldNotScale?.Invoke(game.Exe);
+    };
+
     public string Name => "frame-gen";
     public bool Active => _ls.Active;
     /// <summary>The last scaling did not work (for a few seconds in the panel).</summary>
@@ -39,9 +50,10 @@ internal sealed class FrameGenEngine : IEngine, IDisposable
         // type off: Auto + Aspect ratio then shows the window full screen without upscaling (borderless). Sidebar used
         // to skip that case as "nothing to do".
         _notice = "";
+        _game = game;
         // Scaling mode Manual: the window in front once Lossless Scaling has counted down, a game or not.
         var manual = settings.ScaleStart == "manual";
-        var active = settings.LsEnabled && (manual || (game is not null && Native.IsWindow(game.Window) && !string.IsNullOrEmpty(game.Path)));
+        var active = settings.LsEnabled && (manual || (game is not null && !IsOff(game.Exe) && Native.IsWindow(game.Window) && !string.IsNullOrEmpty(game.Path)));
         if (!active)
         {
             _ls.Want(null, IntPtr.Zero, null);

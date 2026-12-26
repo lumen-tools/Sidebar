@@ -74,8 +74,6 @@ internal sealed class LsController : IDisposable
         var pid = Native.PidOf(gameWindow);
         lock (_gate)
         {
-            // Switched off, or other settings: that may be tried again.
-            if (_blockedFor != 0 && (profile is null || _profile is null || !profile.OrderBy(p => p.Key).SequenceEqual(_profile.OrderBy(p => p.Key)))) { _blockedFor = 0; _doneFor = 0; }
             _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile; _manual = manual;
             if (pid != 0 || gameWindow == IntPtr.Zero) _gamePid = pid;
         }
@@ -89,7 +87,7 @@ internal sealed class LsController : IDisposable
             _panelOpen = open;
             if (open) _pressed = false;
         }
-        if (open && _blockedFor == 0)
+        if (open)
         {
             _doneFor = 0; // opening the panel is a fresh start
             // What went wrong last time is shown for a few seconds, then the settings again.
@@ -106,30 +104,13 @@ internal sealed class LsController : IDisposable
         for (var i = 0; i < 130 && _ours; i++) await Task.Delay(50);
     }
 
-    // Exclusive full screen: Lossless Scaling is made for windowed and borderless games, and its start takes the focus for a
-    // moment, which such a game answers by minimizing itself. So it is not started there, whether the game really has the
-    // screen or only calls itself exclusive, and starts by itself once the game has left it. Asked is Windows' own state,
-    // seldom, and nothing that touches the screen or the game. (Exclusive games Windows does not know as such, some with
-    // Vulkan or OpenGL, get one try.)
-    private volatile bool _exclusive; // as last seen with the game in front
-    private uint _lookedAt;
-    private volatile uint _blockedFor;
-    private DateTime? _freeSince;
-    private IntPtr _bringBack;         // minimized itself because of Lossless Scaling: up again once that is closed
-
-    private long _lookedWhen;
-    private void LookAtGame(uint pid, bool fresh = false)
-    {
-        if (pid == 0) { _lookedAt = 0; _exclusive = false; return; }
-        if (!Native.InFront(pid)) return;
-        if (!fresh && pid == _lookedAt && Environment.TickCount64 - _lookedWhen < 1900) return;
-        _lookedWhen = Environment.TickCount64;
-        var now = FullScreen.SeemsExclusive();
-        if (now != _exclusive || pid != _lookedAt)
-            Log.Info($"[lossless] the game {(now ? "is in exclusive full screen" : "is not in exclusive full screen")}{(_ours ? ", Lossless Scaling runs" : "")}");
-        _exclusive = now;
-        _lookedAt = pid;
-    }
+    /// <summary>
+    /// The one try with this running game (pid) did not work. Whether that was exclusive full screen, or something else, nobody
+    /// can tell for certain, so it is not guessed: Lossless Scaling is off for the game until the user says so.
+    /// </summary>
+    public event Action<uint>? CouldNotScale;
+    private IntPtr _bringBack;   // minimized itself because of Lossless Scaling: up again once that is closed
+    private bool _saysExclusive; // what the game took itself for right before the start: then the first minimizing is the end of the try
 
     /// <summary>The Scale button in the panel, which closes right after it.</summary>
     public void ScaleNow()
@@ -142,12 +123,12 @@ internal sealed class LsController : IDisposable
     {
         while (!_stopping)
         {
-            _wake.WaitOne(_waiting ? 200 : _blockedFor != 0 ? 1000 : 2000);
+            _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
             lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
                 manual = _manual; pressed = _pressed; }
-            try { LookAtGame(pid); if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
+            try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }
     }
@@ -262,23 +243,6 @@ internal sealed class LsController : IDisposable
 
     private void Sync(string? exe, Dictionary<string, string>? profile, IntPtr window, uint gamePid, bool panelOpen)
     {
-        if (_blockedFor != 0 && _blockedFor == gamePid && !panelOpen && !_exclusive && Native.InFront(gamePid))
-        {
-            if (DateTime.UtcNow - (_freeSince ??= DateTime.UtcNow) >= TimeSpan.FromSeconds(3))
-            {
-                Log.Info("[lossless] the game has left exclusive full screen: tried again");
-                _blockedFor = 0; _doneFor = 0; _freeSince = null;
-                SetFailed("");
-            }
-        }
-        else _freeSince = null;
-        if (_ours && !panelOpen && _exclusive && _lookedAt == gamePid && _blockedFor != gamePid)
-        {
-            // Changed to exclusive full screen while it scales: closed at once, and the game is up afterwards in any case.
-            Log.Info("[lossless] the game went to exclusive full screen: closed until it runs in Borderless");
-            _bringBack = window;
-            Block(gamePid);
-        }
         var done = gamePid != 0 && _doneFor == gamePid;
         var wanted = profile is not null && exe is not null && !panelOpen && !done;
         var running = _ours && Process.GetProcessesByName(ProcessName).Length > 0;
@@ -295,11 +259,13 @@ internal sealed class LsController : IDisposable
             {
                 var game = _bringBack;
                 _bringBack = IntPtr.Zero;
-                if (!panelOpen && Native.IsIconic(game))
+                for (var attempt = 0; attempt < 3 && !PanelIsOpen && !_stopping && Native.IsIconic(game); attempt++)
                 {
                     Log.Info("[lossless] the game is brought back, without Lossless Scaling");
                     Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
                     SetForegroundWindow(game);
+                    for (var i = 0; i < 20 && !Native.InFront(Native.PidOf(game)); i++) Thread.Sleep(50);
+                    Thread.Sleep(500);
                 }
             }
             return;
@@ -327,15 +293,7 @@ internal sealed class LsController : IDisposable
             _waiting = true; _frontSince = null;
             return;
         }
-        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromSeconds(3)) { _waiting = true; return; }
-        LookAtGame(gamePid, fresh: true);
-        if (_exclusive)
-        {
-            _waiting = false; _frontSince = null;
-            Log.Info("[lossless] not started: the game is in exclusive full screen");
-            Block(gamePid);
-            return;
-        }
+        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(700)) { _waiting = true; return; }
         _waiting = false; _frontSince = null;
 
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
@@ -347,6 +305,7 @@ internal sealed class LsController : IDisposable
         {
             // Always LosslessScaling.exe itself, never through Steam. Sidebar gives it 20 seconds to come up before it
             // checks again (1.4.3/1.4.4 checked every 2 seconds and started it again while it was still starting).
+            _saysExclusive = FullScreen.SeemsExclusive();
             StartWithoutFocus(exe!);
             _startedAt = DateTime.UtcNow;
             _ours = true;
@@ -452,7 +411,12 @@ internal sealed class LsController : IDisposable
             try
             {
                 foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
-                if (!p.WaitForExit(4000)) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] did not close; ended it"); }
+                // One that is only just starting has no window to be closed yet: asked again, and not waited for so long. Left alone,
+                // its window would come up over the game a moment later.
+                var starting = _ours && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(4);
+                for (var i = 0; starting && i < 5 && !p.WaitForExit(200); i++)
+                    foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+                if (!p.WaitForExit(starting ? 1 : 4000)) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] did not close; ended it"); }
             }
             catch { }
             finally { p.Dispose(); }
@@ -528,24 +492,18 @@ internal sealed class LsController : IDisposable
                 continue;
             }
             Log.Info($"[lossless] could not scale the game {LsCountdown.Message(ProcessName)}");
-            Finish(gamePid, generation, "Could not scale");
+            Finish(gamePid, generation, "Could not scale", never: true);
             return;
         }
     }
 
-    private void Block(uint gamePid)
-    {
-        _blockedFor = _doneFor = gamePid;
-        SetFailed("The game must run in Borderless");
-    }
-
-    private void Finish(uint gamePid, int generation, string text)
+    private void Finish(uint gamePid, int generation, string text, bool never = false)
     {
         if (generation != _generation) return;
-        if (_exclusive) _blockedFor = gamePid;
-        SetFailed(_exclusive ? "The game must run in Borderless" : text);
+        SetFailed(text);
         _doneFor = gamePid;
         _wake.Set();
+        if (never) CouldNotScale?.Invoke(gamePid);
     }
 
     private static bool IsDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
@@ -663,11 +621,11 @@ internal sealed class LsController : IDisposable
             if (Native.IsIconic(game))
             {
                 // It was in front a moment ago. In exclusive full screen it would go down again and again: that was the try.
-                if (!Manual && (_exclusive || restored >= times))
+                if (!Manual && (_saysExclusive || restored >= times))
                 {
-                    Log.Info($"[lossless] the game has minimized itself{(_exclusive ? " (exclusive full screen)" : "")}: Lossless Scaling is closed");
+                    Log.Info($"[lossless] the game has minimized itself{(_saysExclusive ? " (exclusive full screen)" : "")}: Lossless Scaling is closed");
                     _bringBack = game;
-                    Finish(gamePid, generation, "Could not scale");
+                    Finish(gamePid, generation, "Could not scale", never: true);
                     return;
                 }
                 if (restored++ >= times) return;

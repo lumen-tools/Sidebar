@@ -46,6 +46,10 @@ internal sealed class PadFocus : IDisposable
     {
         var front = Native.GetForegroundWindow();
         var game = Wanted && (Always || RealPad.InXboxMode) ? Game() : 0;
+        // Another program is in front for a moment (Lossless Scaling while it starts): the place in the game is kept, so nothing
+        // changes hands twice.
+        if (game != 0 && _child != IntPtr.Zero && Native.IsWindow(_child) && Native.PidOf(_game) == game && !Native.IsIconic(_game)
+            && (front == IntPtr.Zero || Native.PidOf(front) != game)) return;
         if (game == 0 || front == IntPtr.Zero || Native.PidOf(front) != game || Native.IsIconic(front) || IsHungAppWindow(front)) { Release(); return; }
         if (front != _game || !Native.IsWindow(_child)) { Release(); Take(front); }
         if (_child == IntPtr.Zero) return;
