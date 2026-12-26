@@ -47,10 +47,76 @@ public sealed class PanelWindow : Window
         if (r.Left > screen.Left || r.Top > screen.Top || r.Right < screen.Right || r.Bottom < screen.Bottom) return false;
         var seems = FullScreen.SeemsExclusive();
         var owned = FullScreen.Owned(ShaderInput.DisplayOf(game));
-        _ownsScreen = owned == true;
+        // It has minimized itself under the panel before, or Windows does not say: the orderly way, never by surprise.
+        _ownsScreen = owned == true || seems && (owned is null || _wentDown == Native.PidOf(game));
         Log.Info($"[panel] full screen game: takes itself for exclusive {seems}, really owns the screen {(owned is null ? "unknown" : owned)} (0x{FullScreen.LastStatus:X8})");
-        return owned == false;
+        return owned == false && !_ownsScreen;
     }
+
+    private uint _wentDown; // the running game (pid) that minimized itself although the panel did not take the focus
+
+    /// <summary>Lossless Scaling's picture lies over the game (or is about to). Closed by CloseScaling, which waits for it.</summary>
+    public Func<bool>? Scaling { get; set; }
+    public Func<Task>? CloseScaling { get; set; }
+
+    /// <summary>
+    /// With Lossless Scaling's picture over it, nobody can tell whether the game owns the screen, and the game takes it (or
+    /// minimizes itself) the moment that picture goes. So that goes first, and the panel decides once things have settled.
+    /// </summary>
+    private async void ClearThenOpen(IntPtr game)
+    {
+        _minimizing = true;
+        try
+        {
+            Log.Info("[panel] exclusive full screen with Lossless Scaling over it: that is closed first");
+            if (CloseScaling is not null) await CloseScaling();
+            var since = Environment.TickCount64;
+            while (Environment.TickCount64 - since < 700 && !Native.IsIconic(game) && FullScreen.Owned(ShaderInput.DisplayOf(game)) != true) await Task.Delay(50);
+        }
+        catch (Exception ex) { Log.Error("[panel] Lossless Scaling could not be closed first", ex); }
+        finally { _minimizing = false; }
+        if (Native.IsWindow(game) && Native.IsIconic(game))
+        {
+            Log.Info("[panel] the game has minimized itself meanwhile");
+            _minimizedGame = game;
+            Open(game, screenIsFree: true);
+        }
+        else Open(game, screenIsFree: false, cleared: true);
+        _settledAt = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// The game lost the focus, or is minimized, although the panel did not take it. Left with Alt + Tab or the Windows
+    /// key: the panel closes. Gone by itself: the panel stays, now as a normal window, and brings it back when it closes.
+    /// </summary>
+    private async void GameWentAway()
+    {
+        if (_handlingAway) return;
+        _handlingAway = true;
+        try
+        {
+            var leaves = _input?.UserLeaves == true;
+            // The focus goes first, the window a moment later.
+            for (var i = 0; i < 12 && !leaves && _open && !Native.IsIconic(_returnFocusTo) && Native.IsWindow(_returnFocusTo); i++) await Task.Delay(50);
+            if (!_open || _input is null) return;
+            if (leaves || !Native.IsIconic(_returnFocusTo))
+            {
+                Log.Info($"[panel] closed: the focus went to {ForegroundName()}");
+                Close(returnFocus: false);
+                return;
+            }
+            Log.Info("[panel] the game has minimized itself: it comes back when the panel closes");
+            _minimizedGame = _returnFocusTo;
+            _wentDown = Native.PidOf(_returnFocusTo);
+            EndInput();
+            _graceUntil = DateTime.UtcNow + TimeSpan.FromSeconds(1); // Windows still picks the next window
+            TakeFocus();
+            _web.Focus();
+            _lastFront = Native.GetForegroundWindow();
+        }
+        finally { _handlingAway = false; }
+    }
+    private bool _handlingAway;
 
     private bool _ownsScreen;       // the game really is in exclusive full screen
     private bool _restoring;        // it is on its way back
@@ -95,22 +161,55 @@ public sealed class PanelWindow : Window
     }
 
     /// <summary>The panel is gone: the game comes back once. If it did not, once more, and then it is left alone.</summary>
-    private async void RestoreMinimized(IntPtr game)
+    private async void RestoreMinimized(IntPtr game, bool unlessElsewhere)
     {
         _keepGeneration++; // nobody else pulls at the focus meanwhile
         _restoring = true;
         await Task.Delay(SlideMs + 150);
+        if (unlessElsewhere && UserIsElsewhere())
+        {
+            Log.Info($"[panel] the game stays minimized: {ForegroundName()} is in front");
+            _restoring = false;
+            return;
+        }
         for (var attempt = 1; attempt <= 2 && !_open && Native.IsWindow(game) && Native.IsIconic(game); attempt++)
         {
             Log.Info($"[panel] the game is restored{(attempt > 1 ? " (once more)" : "")}");
+            Native.AllowSetForegroundWindow((int)Native.PidOf(game));
             Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
             Native.SetForegroundWindow(game);
             var since = Environment.TickCount64;
             while (Environment.TickCount64 - since < 3000 && Native.IsIconic(game)) await Task.Delay(50);
+            if (!Native.IsIconic(game) && Native.GetForegroundWindow() != game) Native.SetForegroundWindow(game);
+            // Down again right away, and not by the user: that is what the second try is for.
+            for (var i = 0; i < 20 && !_open && !Native.IsIconic(game); i++) await Task.Delay(50);
+            if (Leaving()) break;
         }
+        Log.Info($"[panel] the game is {(Native.IsWindow(game) && Native.IsIconic(game) ? "still minimized" : "back")}, in front: {ForegroundName()}");
         await Task.Delay(300);
         _restoring = false;
         _settledAt = Environment.TickCount64;
+    }
+
+    /// <summary>The game kept the focus, the panel is gone: if the game is down (or goes down now) without the user, it comes back.</summary>
+    private async void SeeThatGameIsUp(IntPtr game)
+    {
+        for (var i = 0; i < 12 && !_open; i++)
+        {
+            if (Leaving() || !Native.IsWindow(game)) return;
+            if (Native.IsIconic(game)) { RestoreMinimized(game, unlessElsewhere: true); return; }
+            await Task.Delay(50);
+        }
+    }
+
+    private static bool Leaving() => ((GetAsyncKeyState(0x12) | GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+    /// <summary>The user has gone to another program (or the taskbar). The bare desktop does not count, nor Sidebar's own helpers.</summary>
+    private static bool UserIsElsewhere()
+    {
+        var front = Native.GetForegroundWindow();
+        return front != IntPtr.Zero && Native.PidOf(front) != (uint)Environment.ProcessId && Native.ClassOf(front) is not ("Progman" or "WorkerW") && HelperInFront() is null;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -404,7 +503,7 @@ public sealed class PanelWindow : Window
     /// <summary>Slides the panel in on the monitor that shows the given window (the game), or the foreground one.</summary>
     public void Open(IntPtr gameWindow) => Open(gameWindow, screenIsFree: false);
 
-    private void Open(IntPtr gameWindow, bool screenIsFree)
+    private void Open(IntPtr gameWindow, bool screenIsFree, bool cleared = false)
     {
         if (_open || _minimizing) return;
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
@@ -417,6 +516,8 @@ public sealed class PanelWindow : Window
             _openedOverGame = true;
         }
         var anchor = gameWindow != IntPtr.Zero ? gameWindow : _returnFocusTo;
+
+        if (!screenIsFree && !cleared && _openedOverGame && Scaling?.Invoke() == true && FullScreen.SeemsExclusive()) { ClearThenOpen(anchor); return; }
 
         var monitor = Native.MonitorOf(anchor);
         var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
@@ -457,7 +558,7 @@ public sealed class PanelWindow : Window
         {
             SetNoActivate(true);
             _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
-                () => { if (_open && _input is not null) { Log.Info($"[panel] closed: the focus went to {ForegroundName()}"); Close(returnFocus: false); } },
+                () => { if (_open && _input is not null) GameWentAway(); },
                 () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } });
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
         }
@@ -616,6 +717,7 @@ public sealed class PanelWindow : Window
     {
         if (!_open) { _outsideWatch?.Stop(); return; }
         RaiseIfCovered();
+        if (_input is not null && Native.IsIconic(_returnFocusTo)) { GameWentAway(); return; }
         var front = Native.GetForegroundWindow();
         if (front == _lastFront) return;
         _lastFront = front;
@@ -636,16 +738,19 @@ public sealed class PanelWindow : Window
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
         var kept = _input is not null; // the game had the focus all the time
+        var leaves = _input?.UserLeaves == true;
         EndInput();
         StartSlide();
-        if (kept) return;
-        if (_minimizedGame != IntPtr.Zero)
+        // The game is brought back whenever it is down, whoever minimized it. Only if the user has gone to another program
+        // (Alt + Tab, a click there), it stays down.
+        var down = _minimizedGame != IntPtr.Zero ? _minimizedGame : _openedOverGame && Native.IsIconic(_returnFocusTo) ? _returnFocusTo : IntPtr.Zero;
+        _minimizedGame = IntPtr.Zero;
+        if (down != IntPtr.Zero)
         {
-            var game = _minimizedGame;
-            _minimizedGame = IntPtr.Zero;
-            if (returnFocus) RestoreMinimized(game); // a click elsewhere leaves it minimized
+            if (!leaves) RestoreMinimized(down, unlessElsewhere: !returnFocus);
             return;
         }
+        if (kept) { if (!leaves) SeeThatGameIsUp(_returnFocusTo); return; }
         if (!returnFocus)
         {
             // Closed by a click into the game: a helper that is still starting (HWiNFO needs some seconds) must not take
@@ -664,8 +769,7 @@ public sealed class PanelWindow : Window
 
     /// <summary>
     /// A game in exclusive full screen minimizes itself when the panel takes the focus. Closed with the hotkey, B or the
-    /// panel's button, the panel brings it back, so it need not be opened from the taskbar. A click on the desktop or
-    /// another program (no returnFocus) leaves it minimized.
+    /// panel's button, the panel brings it back, so it need not be opened from the taskbar.
     /// </summary>
     private static bool RestoreGame(IntPtr game)
     {

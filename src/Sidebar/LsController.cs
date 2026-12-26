@@ -74,6 +74,8 @@ internal sealed class LsController : IDisposable
         var pid = Native.PidOf(gameWindow);
         lock (_gate)
         {
+            // Switched off, or other settings: that may be tried again.
+            if (_blockedFor != 0 && (profile is null || _profile is null || !profile.OrderBy(p => p.Key).SequenceEqual(_profile.OrderBy(p => p.Key)))) { _blockedFor = 0; _doneFor = 0; }
             _lsExe = lsExe; _gameWindow = gameWindow; _profile = profile; _manual = manual;
             if (pid != 0 || gameWindow == IntPtr.Zero) _gamePid = pid;
         }
@@ -87,7 +89,7 @@ internal sealed class LsController : IDisposable
             _panelOpen = open;
             if (open) _pressed = false;
         }
-        if (open)
+        if (open && _blockedFor == 0)
         {
             _doneFor = 0; // opening the panel is a fresh start
             // What went wrong last time is shown for a few seconds, then the settings again.
@@ -95,6 +97,36 @@ internal sealed class LsController : IDisposable
                 _forget = new Timer(_ => { if (Failed == shown) SetFailed(""); }, null, 8000, Timeout.Infinite);
         }
         _wake.Set();
+    }
+
+    /// <summary>As PanelChanged(true), and done once Lossless Scaling is gone.</summary>
+    public async Task CloseForPanel()
+    {
+        PanelChanged(true);
+        for (var i = 0; i < 130 && _ours; i++) await Task.Delay(50);
+    }
+
+    // Exclusive full screen: Lossless Scaling is made for windowed and borderless games. It gets its one try there too (many
+    // games only call themselves exclusive). If that fails, the reason is known, and the next try comes when the game has
+    // left exclusive full screen, not with every opening of the panel.
+    private volatile bool _exclusive; // as last seen with the game in front
+    private uint _lookedAt;
+    private volatile uint _blockedFor;
+    private DateTime? _freeSince;
+    private bool _away;                // the game was minimized: it gets longer to settle
+    private IntPtr _bringBack;         // minimized itself because of Lossless Scaling: up again once that is closed
+
+    private void LookAtGame(IntPtr window, uint pid)
+    {
+        if (pid == 0) { _lookedAt = 0; _exclusive = false; _away = false; return; }
+        if (!Native.InFront(pid)) { if (Native.IsIconic(window)) _away = true; return; }
+        var seems = FullScreen.SeemsExclusive();
+        var owned = FullScreen.Owned(ShaderInput.DisplayOf(GetForegroundWindow()));
+        var now = seems || owned == true;
+        if (now != _exclusive || pid != _lookedAt)
+            Log.Info($"[lossless] the game {(now ? "is in exclusive full screen" : "is not in exclusive full screen")} (says so {seems}, owns the screen {(owned is null ? "unknown" : owned)}, Lossless Scaling runs {_ours})");
+        _exclusive = now;
+        _lookedAt = pid;
     }
 
     /// <summary>The Scale button in the panel, which closes right after it.</summary>
@@ -108,12 +140,12 @@ internal sealed class LsController : IDisposable
     {
         while (!_stopping)
         {
-            _wake.WaitOne(_waiting ? 200 : 2000);
+            _wake.WaitOne(_waiting ? 200 : _blockedFor != 0 ? 1000 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
             lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
                 manual = _manual; pressed = _pressed; }
-            try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
+            try { LookAtGame(window, pid); if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
         }
     }
@@ -228,6 +260,16 @@ internal sealed class LsController : IDisposable
 
     private void Sync(string? exe, Dictionary<string, string>? profile, IntPtr window, uint gamePid, bool panelOpen)
     {
+        if (_blockedFor != 0 && _blockedFor == gamePid && !panelOpen && !_exclusive && Native.InFront(gamePid))
+        {
+            if (DateTime.UtcNow - (_freeSince ??= DateTime.UtcNow) >= TimeSpan.FromSeconds(3))
+            {
+                Log.Info("[lossless] the game has left exclusive full screen: tried again");
+                _blockedFor = 0; _doneFor = 0; _freeSince = null;
+                SetFailed("");
+            }
+        }
+        else _freeSince = null;
         var done = gamePid != 0 && _doneFor == gamePid;
         var wanted = profile is not null && exe is not null && !panelOpen && !done;
         var running = _ours && Process.GetProcessesByName(ProcessName).Length > 0;
@@ -239,6 +281,17 @@ internal sealed class LsController : IDisposable
                 Log.Info(done && !panelOpen ? "[lossless] closed until the panel is opened" : panelOpen && profile is not null ? "[lossless] closed while Sidebar's panel is out" : "[lossless] off: closed");
                 CloseAll();
                 _ours = false;
+            }
+            if (_bringBack != IntPtr.Zero)
+            {
+                var game = _bringBack;
+                _bringBack = IntPtr.Zero;
+                if (!panelOpen && Native.IsIconic(game))
+                {
+                    Log.Info("[lossless] the game is brought back, without Lossless Scaling");
+                    Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);
+                    SetForegroundWindow(game);
+                }
             }
             return;
         }
@@ -265,8 +318,8 @@ internal sealed class LsController : IDisposable
             _waiting = true; _frontSince = null;
             return;
         }
-        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(700)) { _waiting = true; return; }
-        _waiting = false; _frontSince = null;
+        if (DateTime.UtcNow - (_frontSince ??= DateTime.UtcNow) < TimeSpan.FromMilliseconds(_away || _exclusive ? 3000 : 700)) { _waiting = true; return; }
+        _waiting = false; _frontSince = null; _away = false;
 
         // Settings change, panel gone, or Lossless Scaling ended: close, write, start again.
         if (File.Exists(SettingsFile)) CloseAll(); // not one that the user is opening for the first time
@@ -466,7 +519,8 @@ internal sealed class LsController : IDisposable
     private void Finish(uint gamePid, int generation, string text)
     {
         if (generation != _generation) return;
-        SetFailed(text);
+        if (_exclusive) _blockedFor = gamePid;
+        SetFailed(_exclusive ? "The game must run in Borderless" : text);
         _doneFor = gamePid;
         _wake.Set();
     }
@@ -585,7 +639,14 @@ internal sealed class LsController : IDisposable
                 if (GetAsyncKeyState(key) != 0) return;
             if (Native.IsIconic(game))
             {
-                // It was in front a moment ago.
+                // It was in front a moment ago. In exclusive full screen it would go down again and again: that was the try.
+                if (!Manual && (_exclusive || restored >= times))
+                {
+                    Log.Info($"[lossless] the game has minimized itself{(_exclusive ? " (exclusive full screen)" : "")}: Lossless Scaling is closed");
+                    _bringBack = game;
+                    Finish(gamePid, generation, "Could not scale");
+                    return;
+                }
                 if (restored++ >= times) return;
                 Log.Info("[lossless] the game had minimized itself: brought back");
                 Native.ShowWindowAsync(game, 9 /* SW_RESTORE */);

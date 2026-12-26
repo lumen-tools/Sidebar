@@ -37,6 +37,10 @@ internal sealed class InputGuard : IDisposable
     private double _restX, _restY;
     private double _speed = 1;
     private volatile bool _stop;
+    private long _leftAt = long.MinValue / 2;
+
+    /// <summary>Alt or the Windows key was pressed a moment ago: the user goes elsewhere, the game did not go by itself.</summary>
+    public bool UserLeaves => Environment.TickCount64 - Interlocked.Read(ref _leftAt) < 4000;
 
     public InputGuard(IntPtr game, Func<uint, bool> leaveToOthers)
     {
@@ -185,6 +189,7 @@ internal sealed class InputGuard : IDisposable
         var plain = KeyChord.Plain(key);
         if (plain == KeyChord.Shift) _shift = down;
         if (plain == KeyChord.Ctrl) _ctrl = down;
+        if (plain is KeyChord.Alt or KeyChord.Win) Interlocked.Exchange(ref _leftAt, Environment.TickCount64);
         if (!down)
         {
             if (!_swallowed.Remove(key)) return IntPtr.Zero; // the game saw it go down

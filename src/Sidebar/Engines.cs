@@ -134,6 +134,8 @@ public sealed class EngineHost : IDisposable
     private volatile bool _panelOpen;
 
     public bool FrameGenActive => _frameGen.Active;
+    /// <summary>Closes Lossless Scaling for the panel that is about to open, and waits until it is gone.</summary>
+    public Task CloseScalingForPanel() => _frameGen.CloseForPanel();
     public bool ManualScaling => _frameGen.ManualScaling;
     public void ScaleNow() => _frameGen.ScaleNow();
     public event Action<int?>? ScalingCountdown { add => _frameGen.Countdown += value; remove => _frameGen.Countdown -= value; }

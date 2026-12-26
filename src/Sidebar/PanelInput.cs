@@ -47,6 +47,8 @@ internal sealed class PanelInput : IDisposable
         _guard.Lost += () => _dispatcher.BeginInvoke(lost);
     }
 
+    public bool UserLeaves => _guard.UserLeaves;
+
     private (double X, double Y) At() { lock (_gate) return (_x / _scale, _y / _scale); }
 
     private void Move(int dx, int dy)
