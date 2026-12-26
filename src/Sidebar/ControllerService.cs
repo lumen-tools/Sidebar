@@ -23,6 +23,8 @@ public sealed class ControllerService : IDisposable
     public event Action? ToggleRequested;
     public event Action<string>? Navigate;   // up, down, left, right, a, b, lb, rb
     public volatile bool PanelOpen;
+    /// <summary>False: the user switched View + Y off; then it is the game's alone.</summary>
+    public static volatile bool ShortcutOn = true;
 
     public ControllerService()
     {
@@ -56,7 +58,7 @@ public sealed class ControllerService : IDisposable
             combined |= buttons;
 
             // View + Y: Y pressed while View is held.
-            if ((pressed & Y) != 0 && (buttons & View) != 0)
+            if (ShortcutOn && (pressed & Y) != 0 && (buttons & View) != 0)
             {
                 if (!PanelOpen && RetroBat.Running) { Log.Info("[controller] View+Y left to RetroBat (it loads the save state)"); continue; }
                 Log.Info($"[controller] View+Y on slot {i + 1}");

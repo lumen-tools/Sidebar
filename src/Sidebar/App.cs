@@ -161,6 +161,7 @@ public sealed class App : Application
         });
         _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
+        ControllerService.ShortcutOn = _profiles.PadShortcut;
         _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
@@ -426,6 +427,11 @@ public sealed class App : Application
                 _profiles.Look = look.GetString()!;
                 PushState();
                 break;
+            case "padShortcut" when msg.TryGetProperty("value", out var pad) && pad.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                _profiles.PadShortcut = ControllerService.ShortcutOn = msg.GetProperty("value").GetBoolean();
+                Log.Info($"[controller] View+Y {(_profiles.PadShortcut ? "on" : "off")}");
+                PushState();
+                break;
             case "panelKeys" when msg.TryGetProperty("value", out var ask):
                 _shortcutNote = ask.ValueKind == JsonValueKind.True ? "asking" : "";
                 _shortcut?.Capture(_shortcutNote == "asking");
@@ -609,6 +615,7 @@ public sealed class App : Application
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
                 _profiles.ResetAll();
                 if (_shortcut is not null) _shortcut.Keys = _profiles.PanelKeys;
+                ControllerService.ShortcutOn = _profiles.PadShortcut;
                 _engines.ResetSettings();
                 ApplyCurrent();
                 PushState();
@@ -886,6 +893,7 @@ public sealed class App : Application
             autostart = _autostartOn,
             hotkey = HotkeyService.Describe(_profiles.PanelKeys),
             hotkeyNote = _shortcutNote,
+            padShortcut = _profiles.PadShortcut,
             version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.

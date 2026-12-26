@@ -250,7 +250,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | View + Y (not while RetroBat runs, see below) | Insert; other keys under *Settings* |
+| Open / close | View + Y (not while RetroBat runs, see below; can be switched off under *Settings*) | Insert; other keys under *Settings* |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |

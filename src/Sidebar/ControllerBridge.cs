@@ -381,7 +381,7 @@ internal sealed class ControllerBridge : IDisposable
                             continue;
                         }
                     }
-                    state.Gamepad.wButtons = _shortcut[slot].ForGame(state.Gamepad.wButtons, open, static () => !RetroBat.Running);
+                    state.Gamepad.wButtons = _shortcut[slot].ForGame(state.Gamepad.wButtons, open, static () => ControllerService.ShortcutOn && !RetroBat.Running);
                     if (open)
                     {
                         if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed

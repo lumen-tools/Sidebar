@@ -383,8 +383,11 @@ public sealed class ProfileStore
         public uint ResetPctKey { get; set; }
         // The keys that open the panel (virtual key codes, the last one is pressed while the others are held); null: the default.
         public uint[]? PanelKeys { get; set; }
+        public bool PadShortcut { get; set; } = true; // View + Y on the controller opens the panel
         public string Look { get; set; } = "vapor"; // the panel's colours, the same for every game
     }
+
+    public bool PadShortcut { get => _model.PadShortcut; set { _model.PadShortcut = value; Save(); } }
 
     public uint[] PanelKeys
     {
