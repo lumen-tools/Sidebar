@@ -260,6 +260,12 @@ internal sealed class LsController : IDisposable
             {
                 var game = _bringBack;
                 _bringBack = IntPtr.Zero;
+                // It can go down only now, with Lossless Scaling's picture gone. Not if the user leaves it.
+                for (var i = 0; i < 40 && !PanelIsOpen && !_stopping && !Native.IsIconic(game) && Native.IsWindow(game); i++)
+                {
+                    if (new[] { 0x12 /* Alt */, 0x5B, 0x5C /* Windows */ }.Any(IsDown)) return;
+                    Thread.Sleep(50);
+                }
                 for (var attempt = 0; attempt < 3 && !PanelIsOpen && !_stopping && Native.IsIconic(game); attempt++)
                 {
                     Log.Info("[lossless] the game is brought back, without Lossless Scaling");
@@ -277,11 +283,12 @@ internal sealed class LsController : IDisposable
         if (_ours && text == _written && (running || DateTime.UtcNow < _startedAt.AddSeconds(20))) return; // still starting (Steam)
         if (_ours && text == _written)
         {
-            // Lossless Scaling has ended by itself (closed by the user, crashed): not started over and over either.
+            // Lossless Scaling has ended by itself: it crashes when the game changes to exclusive full screen under it.
             Log.Info("[lossless] has ended by itself");
+            _bringBack = window;
+            Finish(gamePid, _generation, "Scaling stopped", never: true);
+            CloseAll(); // its picture and countdown are over as well
             _ours = false;
-            _doneFor = gamePid;
-            SetFailed("Scaling stopped");
             return;
         }
 
@@ -313,7 +320,7 @@ internal sealed class LsController : IDisposable
             SetStatus("");
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
             var generation = ++_generation;
-            new Thread(() => Supervise(gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
+            new Thread(() => Supervise(window, gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
             new Thread(() => WatchCountdown(window, gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
             KeepGameUp(window, gamePid, generation, seconds: 4, times: 2);
         }
@@ -427,14 +434,27 @@ internal sealed class LsController : IDisposable
     private volatile int _generation; // a new start or a close ends the watch of the one before
 
     /// <summary>
+    /// The game was changed to exclusive full screen after this start. Lossless Scaling cannot follow it there: closed at
+    /// once, before the two fight for the screen, and the game is up afterwards in any case.
+    /// </summary>
+    private bool WentExclusive(IntPtr window, uint gamePid, int generation)
+    {
+        if (_saysExclusive || Manual || generation != _generation || !Native.InFront(gamePid) || !FullScreen.SeemsExclusive()) return false;
+        Log.Info("[lossless] the game went to exclusive full screen: closed");
+        _bringBack = window;
+        Finish(gamePid, generation, "Could not scale", never: true);
+        return true;
+    }
+
+    /// <summary>
     /// Watches over the scaling as long as this Lossless Scaling runs. Only the time with the game in front counts.
     /// - It scales once its picture has stayed for two seconds (in exclusive full screen it only flashes up).
     /// - No picture some seconds after its countdown, or the picture is gone although the game is in front (Lossless
-    ///   Scaling gives up when the game's window changes): that was it. It is shown in the panel, and nothing is tried
-    ///   again until the panel is opened and closed.
+    ///   Scaling gives up when the game's window changes), or the game has gone to exclusive full screen meanwhile: that
+    ///   was it. It is off for this game until the user says so in the panel.
     /// A user who switches scaling off with Lossless Scaling's own hotkey is left alone.
     /// </summary>
-    private void Supervise(uint gamePid, int generation)
+    private void Supervise(IntPtr window, uint gamePid, int generation)
     {
         var hotkey = ReadHotkey(out var key, out var modifiers);
         var pressed = DateTime.MinValue; // Sidebar's own press of it
@@ -447,6 +467,7 @@ internal sealed class LsController : IDisposable
             {
                 Thread.Sleep(50);
                 if (generation != _generation || !_ours || _stopping) return;
+                if (i % 5 == 0 && WentExclusive(window, gamePid, generation)) return;
                 if (hotkey && DateTime.UtcNow - pressed > TimeSpan.FromSeconds(1) && IsDown(key) && modifiers.All(m => IsDown(m)))
                 {
                     Log.Info("[lossless] its own hotkey was pressed: left to the user");
@@ -477,7 +498,8 @@ internal sealed class LsController : IDisposable
                 if (now - gone < TimeSpan.FromSeconds(back ? 8 : 2)) continue;
                 var lasted = gone.Value - scaledAt.Value;
                 Log.Info($"[lossless] stopped scaling after {lasted.TotalSeconds:0} s {LsCountdown.Message(ProcessName)}");
-                Finish(gamePid, generation, "Scaling stopped");
+                _bringBack = window;
+                Finish(gamePid, generation, "Scaling stopped", never: true);
                 return;
             }
             var counted = _countedFor == generation;
@@ -619,6 +641,7 @@ internal sealed class LsController : IDisposable
             // The user leaving the game (Alt+Tab, the Windows key) is not undone.
             foreach (var key in new[] { 0x12 /* Alt */, 0x5B, 0x5C /* Windows */ })
                 if (GetAsyncKeyState(key) != 0) return;
+            if (WentExclusive(game, gamePid, generation)) return;
             if (Native.IsIconic(game))
             {
                 // It was in front a moment ago. In exclusive full screen it would go down again and again: that was the try.
