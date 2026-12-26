@@ -15,10 +15,11 @@ $data = Join-Path $env:TEMP "lm-wg"; New-Item -ItemType Directory -Force $data |
 $screen = [Windows.Forms.Screen]::PrimaryScreen.DeviceName
 [IO.File]::WriteAllText("$data\s.sgp", "ProfileVersion `"1.1`"`r`nPixelSize `"1`"`r`nShaderCategory `"general`"`r`nShaderName `"none`"`r`nTransparent `"1`"`r`nCaptureDesktop `"$($screen.Replace('\','\\'))`"`r`n")
 $lm = Start-Process $Meter -ArgumentList "--embedded" -PassThru; Start-Sleep 4
-[L]::PostMessageW([L]::FindWindowW("SidebarLiveMeter", $null), 0x800A, [IntPtr]2, [IntPtr]::Zero) | Out-Null
+[L]::PostMessageW([L]::FindWindowW("SidebarLiveMeter", [NullString]::Value), 0x800A, [IntPtr]2, [IntPtr]::Zero) | Out-Null
 function Check([uint32]$expected, $step) {
   Start-Sleep 3
-  $a = [uint32]99; $w = [L]::FindWindowW("LiveMeterOverlay", $null)
+  $a = [uint32]99; $w = [L]::FindWindowW("LiveMeterOverlay", [NullString]::Value)
+  $lm.Refresh(); if ($lm.HasExited) { throw "Live Meter ended (code $($lm.ExitCode)): $step" }
   if ($w -eq [IntPtr]::Zero -or -not [L]::GetWindowDisplayAffinity($w, [ref]$a)) { throw "no Live Meter window: $step" }
   Write-Host "$step -> $a"; if ($a -ne $expected) { throw "wrong: $step, expected $expected" }
 }
