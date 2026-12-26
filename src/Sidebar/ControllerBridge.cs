@@ -210,6 +210,18 @@ internal sealed class ControllerBridge : IDisposable
     public bool VisibleToProgramFrom(DateTime startedUtc) =>
         _leftAlone || RealPad.InXboxMode || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
 
+    /// <summary>A real controller is there, and this program gets its input whatever Sidebar does (in Xbox mode PadFocus keeps it away).</summary>
+    public bool Reaches(uint pid)
+    {
+        if (RealPad.InXboxMode) return false;
+        var connected = false;
+        for (var slot = 0; slot < 4 && !connected; slot++) connected = !IsVirtual(slot) && RealPad.Read((uint)slot, out _) == 0;
+        if (!connected) return false;
+        var started = DateTime.MaxValue;
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); started = p.StartTime.ToUniversalTime(); } catch { }
+        return VisibleToProgramFrom(started);
+    }
+
     /// <summary>
     /// In Xbox mode Windows gives a controller's input only to the program in front. A virtual controller fed by Sidebar
     /// stayed empty there, so nothing is passed on: games have the real controller, with everything on it. Not

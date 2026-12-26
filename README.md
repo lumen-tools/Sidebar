@@ -128,8 +128,8 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 A plugin that makes the controller a mouse (off by default): **right stick** mouse, **left stick** wheel,
 **right trigger** left click, **left trigger** right click. It can be switched on at any time, also in a game and in Xbox
-mode, and stays on until it is switched off. On the desktop, games and Steam get nothing from the controller meanwhile;
-in Xbox mode the program in front gets it too. Windows' prompt for administrator rights (the dark screen) takes no input
+mode, and stays on until it is switched off. Switching it on closes the panel. Games and other programs get nothing from the
+controller meanwhile, in Xbox mode too. Windows' prompt for administrator rights (the dark screen) takes no input
 from any program.
 
 Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
@@ -382,6 +382,8 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
   (its fullscreen optimizations). A game that really owns the screen would hide the panel: Sidebar asks it to minimise, opens
   when it has (after 4 seconds in any case) and brings it back when the panel closes. If you have gone to another program
   meanwhile, it stays minimised.
+- **Controller and a Steam that was started before Sidebar** (desktop): the game in front gets the controller too. So the panel takes the
+  focus there: a borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
 - **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. Sidebar tries once; if that
   fails, it tries again when the game has left exclusive fullscreen (or its settings change).

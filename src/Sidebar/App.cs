@@ -50,6 +50,7 @@ public sealed class App : Application
     private ControllerBridge? _bridge;
     private SteamInput? _steamInput;
     private GamepadCursor? _cursor;
+    private PadFocus? _padFocus;
     private GameTracker? _games;
     private readonly ProfileStore _profiles = new();
     private readonly EngineHost _engines = new();
@@ -101,6 +102,7 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
+        _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -189,6 +191,8 @@ public sealed class App : Application
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
             if (!open) { _meterTimer.Stop(); _loopback.Stop(); }
         };
+        _panel.PadReachesGame = game => _bridge?.Reaches(Native.PidOf(game)) == true;
+        if (_cursor is not null) _cursor.InGame = () => _games?.Current is { } g && Native.InFront(Native.PidOf(g.Window));
         _panel.Scaling = () => _engines.FrameGenActive;
         _panel.CloseScaling = () => _engines.CloseScalingForPanel();
         _panel.SlideInFinished += () =>
@@ -216,7 +220,7 @@ public sealed class App : Application
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
-        _controller.Navigate += key => Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "nav", key }));
+        _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);
         ApplyCurrent();
@@ -254,6 +258,7 @@ public sealed class App : Application
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
+        if (_padFocus is not null) _padFocus.Wanted = mouse || _panel?.IsOpen == true;
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
     }
 
@@ -698,6 +703,8 @@ public sealed class App : Application
                 break;
             case "cursor" when msg.TryGetProperty("value", out var cu):
                 SetCursor(cu.ValueKind == JsonValueKind.True);
+                // Switched on to be used now: while the panel is out the controller moves in the panel.
+                if (cu.ValueKind == JsonValueKind.True && _panel?.IsOpen == true) ClosePanel();
                 PushState();
                 break;
             case "autostart" when msg.TryGetProperty("value", out var a):
@@ -1102,6 +1109,7 @@ public sealed class App : Application
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _cursor?.Dispose();
+        _padFocus?.Dispose();
         _controller?.Dispose();
         _steamInput?.Dispose();
         _bridge?.Dispose();

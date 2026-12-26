@@ -1508,6 +1508,15 @@ function mouseMoved(e) {
   return !!from && Math.abs(from.x - e.screenX) + Math.abs(from.y - e.screenY) > 0;
 }
 
+// The pointer is seen only while the mouse is used: not when the panel opens over it, and not with controller or keys.
+let pointerAt = null;
+const showPointer = (on) => { document.documentElement.classList.toggle("no-pointer", !on); if (!on) pointerAt = null; };
+document.addEventListener("mousemove", (e) => {
+  if (pointerAt && (pointerAt.x !== e.screenX || pointerAt.y !== e.screenY)) showPointer(true);
+  pointerAt = { x: e.screenX, y: e.screenY };
+}, true);
+document.addEventListener("keydown", () => showPointer(false), true);
+
 // The panel opens where it was closed in a plugin (page, selection and scroll height), as long as nothing changed around
 // it: with another game, back on the desktop or after a restart it starts with the overview from the top.
 const PLUGIN_PAGES = [...PLUGINS, ...Object.keys(SUBMENUS), "overlayHidden", "autoeq", "channels"];
@@ -1813,8 +1822,10 @@ if (host) {
       rememberPlace();
       if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
     } else if (msg.type === "nav") {
+      showPointer(false);
       nav(msg.key);
     } else if (msg.type === "shown") {
+      showPointer(false);
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
       else { send({ type: "components" }); reopen(); }
       // Tell the app once the new content is on screen: then it slides the panel in.
