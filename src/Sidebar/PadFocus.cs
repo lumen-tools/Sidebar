@@ -22,6 +22,7 @@ internal sealed class PadFocus : IDisposable
     private volatile bool _running = true;
     private IntPtr _game, _child;
     private uint _attached;
+    private bool _elsewhere; // the game is not in front at the moment
 
     public PadFocus()
     {
@@ -36,7 +37,7 @@ internal sealed class PadFocus : IDisposable
             try { Step(); }
             catch (Exception ex) { Log.Once("pad-focus", "[controller] keyboard focus: " + ex.Message); }
             // The window inside the game belongs to this thread: its messages are answered here, always.
-            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child != IntPtr.Zero ? 30u : 60u, 0x04FF /* QS_ALLINPUT */);
+            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child == IntPtr.Zero ? 60u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
             while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1 /* PM_REMOVE */)) DispatchMessageW(ref msg);
         }
         Release();
@@ -46,6 +47,11 @@ internal sealed class PadFocus : IDisposable
     {
         var front = Native.GetForegroundWindow();
         var game = Wanted && (Always || RealPad.InXboxMode) ? Game() : 0;
+        // Another program is in front for a moment (Lossless Scaling while it starts): the place in the game is kept, and looked
+        // at more often. A game that sees the stick move for only a moment goes over to the controller and puts its pointer away.
+        _elsewhere = false;
+        if (game != 0 && _child != IntPtr.Zero && Native.IsWindow(_child) && Native.PidOf(_game) == game && !Native.IsIconic(_game)
+            && (front == IntPtr.Zero || Native.PidOf(front) != game)) { _elsewhere = true; return; }
         if (game == 0 || front == IntPtr.Zero || Native.PidOf(front) != game || Native.IsIconic(front) || IsHungAppWindow(front)) { Release(); return; }
         if (front != _game || !Native.IsWindow(_child)) { Release(); Take(front); }
         if (_child == IntPtr.Zero) return;

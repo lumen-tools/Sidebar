@@ -87,16 +87,17 @@ pacing and the FPS counter are exactly Lossless Scaling's.
 - **Out of sight:** while Sidebar runs, Lossless Scaling's own windows and its tray icon are hidden; only the scaled
   picture and its FPS counter are shown.
 - **Off while the panel is out:** opening the panel closes Lossless Scaling (no Frame Gen, no scaling, the game window has
-  its own size); closing the panel starts it again, and it scales the game a few seconds later. If that did not work,
-  the panel says *Could not scale* for a few seconds the next time it is opened.
+  its own size); closing the panel starts it again, and it scales the game a few seconds later.
 - **Scaling mode Auto (the default) or Manual:** Auto scales the game whenever the panel closes; the points below are about
   Auto. Manual works like Lossless Scaling's own Scale button: nothing happens when the panel closes. Press *Scale* on the
   Lossless Scaling page: the panel closes, the countdown runs over whatever is in front, and at the end the window in front
   is scaled, a game or not. Until then you can switch to another window. It tries once; opening the panel ends it.
 - **Only over the game:** Lossless Scaling is started once the game is really in front. On the desktop, or while the game
   is minimized, Sidebar waits; leaving the game during the countdown cancels it, and it counts again when you come back.
-- **One try:** if it cannot scale, or scaling stops because the game changes (another resolution, full screen, a window),
-  Sidebar does not start it again by itself. Open and close the panel for a new try.
+- **One try:** if Lossless Scaling cannot scale a game (mostly because it runs in exclusive fullscreen), Sidebar brings the game back if it
+  was minimised and switches Lossless Scaling off for this game, also for its next starts. The Lossless Scaling page then asks whether the
+  game is not in exclusive fullscreen; *Yes, activate Lossless Scaling again* tries once more, as often as you like. Scaling that worked and
+  stopped because the game changed (another resolution) starts again after the panel was opened and closed.
 - **Its countdown in the game:** before it scales, Lossless Scaling counts from 5 to 0. Sidebar shows that number small and
   white in a dark square at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.
@@ -385,8 +386,10 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 - **Controller and a Steam that was started before Sidebar** (desktop): the game in front gets the controller too. So the panel takes the
   focus there: a borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
-- **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games, so Sidebar does not start it there. It starts
-  by itself when the game is set to borderless.
+- **Desktop Mode in Xbox mode:** a few games read the mouse in a way that goes with the keyboard focus. Their menus work, looking around
+  with the mouse does not.
+- **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. The one try there can minimise the game for a
+  moment (see *Lossless Scaling*).
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).
 - HidHide's setup puts a shortcut to its configuration app on the desktop; delete it if you do not need it.
 - Lossless Scaling is off while the panel is out and needs a few seconds to scale again after it closes.

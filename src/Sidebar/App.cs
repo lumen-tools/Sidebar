@@ -131,6 +131,9 @@ public sealed class App : Application
             PushState();
         };
 
+        _engines.ScalingIsOff = _profiles.ScalingIsOff;
+        _engines.CouldNotScale += exe => Dispatcher.BeginInvoke(() => { _profiles.SetScalingOff(exe, true); ApplyCurrent(); PushState(); });
+
         _panel = new PanelWindow();
         // Shader over the whole screen: the panel stays out of it (see ShaderEngine).
         ShaderEngine.DesktopShadingChanged += on => Dispatcher.BeginInvoke(() => _panel?.SetCaptureExcluded(on));
@@ -436,6 +439,12 @@ public sealed class App : Application
                 _engines.ScaleNow();
                 ClosePanel();
                 break;
+            case "lsAgain" when _games?.Current is { } tryGame:
+                _profiles.SetScalingOff(tryGame.Exe, false);
+                ApplyCurrent();
+                PushState();
+                ClosePanel(); // it scales with the panel closed
+                break;
             case "overlayResetPct":
                 ClosePanel();
                 _engines.ResetOnePercentLow(fromPanel: true);
@@ -681,6 +690,7 @@ public sealed class App : Application
             case "set" when msg.TryGetProperty("key", out var k) && msg.TryGetProperty("value", out var v):
                 if (_profiles.TrySet(exe, k.GetString() ?? "", v))
                 {
+                    if (k.GetString() == "lsEnabled" && v.ValueKind == JsonValueKind.True && _games?.Current is { } lsGame) _profiles.SetScalingOff(lsGame.Exe, false); // switched on by hand
                     if (k.GetString() is "surround" or "surroundMode" or "surroundDevice" or "surroundAsio" or "surroundRoom")
                         ShowSwitching(); // at once, before the sound engine gets to it
                     ApplyCurrent();
@@ -906,6 +916,7 @@ public sealed class App : Application
             look = _profiles.Look,
             game = game is null ? null : new { name = game.Name, exe = game.Exe },
             overlayHidden = _profiles.OverlayHidden,
+            scalingOff = _profiles.ScalingIsOff(game?.Exe),
             resetPctShortcut = _profiles.ResetPctShortcut is { Key: not 0 } sc ? HotkeyService.Describe(sc.Modifiers, sc.Key) : null,
             resetPctTaken = _resetPctTaken,
             perGame = _profiles.UsesPerGame(game?.Exe),

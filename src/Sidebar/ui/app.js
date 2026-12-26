@@ -1165,6 +1165,9 @@ const NEEDS = {
   lossless: "Lossless Scaling is not installed \u00b7 see Check installed programs",
 };
 
+// Lossless Scaling could not scale this game and is off for it until the user switches it on again.
+function scalingOff(s) { return !!(state.scalingOff && s.lsEnabled && s.scaleStart !== "manual"); }
+
 function lsSwitchRow(s) {
   const parts = [];
   // What is set, always: frame generation (type and mode), then scaling (type and mode).
@@ -1175,7 +1178,7 @@ function lsSwitchRow(s) {
   else parts.push("Scaling off");
   const what = parts.join(" \u00b7 ");
   return { kind: "switch", id: "lsEnabled", label: "Lossless Scaling", value: !!s.lsEnabled,
-    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : ((state.status || {}).scalingFailed ? "\u26a0 " + state.status.scalingFailed : (state.status || {}).frameGen || what) };
+    sub: !s.lsEnabled && s.shader ? "Turn off the shader first" : scalingOff(s) ? "\u26a0 Couldn't scale this game" : ((state.status || {}).scalingFailed ? "\u26a0 " + state.status.scalingFailed : (state.status || {}).frameGen || what) };
 }
 
 
@@ -1195,6 +1198,11 @@ function losslessRows() {
     value: parseInt(s[id], 10) || 0, toValue: String, format: (n) => `${n} px` });
   return [
     lsSwitchRow(s),
+    ...(scalingOff(s)
+      ? [{ kind: "note", tone: "warn", text: "Couldn't scale. Are you sure this game is not in exclusive fullscreen? Set it to Borderless." },
+         { kind: "action", id: "lsAgain", label: "Yes, activate Lossless Scaling again", sub: "Closes the panel and tries once more",
+           run: () => send({ type: "lsAgain" }) }]
+      : []),
     { kind: "seg", id: "scaleStart", label: "Scaling mode", value: manual ? "manual" : "auto",
       sub: manual ? "Scales only when you press Scale" : "Scales by itself when the panel closes",
       options: [["auto", "Auto"], ["manual", "Manual"]] },

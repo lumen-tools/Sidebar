@@ -378,6 +378,8 @@ public sealed class ProfileStore
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
         public List<string> OverlayHidden { get; set; } = new();
+        // Games Lossless Scaling could not scale, by file name: off for them until the user switches it on again.
+        public List<string> CouldNotScale { get; set; } = new();
         // Shortcut for "Reset 1% low", the same for every game: modifiers (MOD_...) and virtual key; key 0: none.
         public uint ResetPctModifiers { get; set; }
         public uint ResetPctKey { get; set; }
@@ -411,6 +413,23 @@ public sealed class ProfileStore
     {
         get => (_model.ResetPctModifiers, _model.ResetPctKey);
         set { (_model.ResetPctModifiers, _model.ResetPctKey) = value; Save(); }
+    }
+
+    private readonly object _scalingGate = new();
+    public bool ScalingIsOff(string? exe)
+    {
+        lock (_scalingGate) return exe is not null && (_model.CouldNotScale ??= new()).Contains(exe, StringComparer.OrdinalIgnoreCase);
+    }
+    public void SetScalingOff(string exe, bool off)
+    {
+        lock (_scalingGate)
+        {
+            if (ScalingIsOff(exe) == off) return;
+            if (off) _model.CouldNotScale.Add(exe);
+            else _model.CouldNotScale.RemoveAll(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase));
+        }
+        Log.Info($"[lossless] {(off ? "off" : "on again")} for {exe}");
+        Save();
     }
 
     public IReadOnlyList<string> OverlayHidden => _model.OverlayHidden ??= new();
