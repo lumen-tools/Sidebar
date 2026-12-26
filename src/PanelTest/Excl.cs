@@ -1,6 +1,6 @@
 using System.IO; using System.Diagnostics; using System.Runtime.InteropServices; using System.Windows; using System.Windows.Threading; using System.Windows.Interop; using Sidebar; using Vortice.Direct3D11; using Vortice.DXGI; using Vortice.Direct3D;
 static class Excl {
- static string Dir=Path.GetTempPath(); static string Cmd=>Path.Combine(Dir,"cmd.txt"), St=>Path.Combine(Dir,"st.txt"), Ls=>Path.Combine(Dir,"ls.txt"), LsN=>Path.Combine(Dir,"lsn.txt");
+ static readonly string Cmd=Path.Combine(Path.GetTempPath(),"cmd.txt"), St=Path.Combine(Path.GetTempPath(),"st.txt"), Ls=Path.Combine(Path.GetTempPath(),"ls.txt"), LsN=Path.Combine(Path.GetTempPath(),"lsn.txt");
  static string R(string f){for(var i=0;i<20;i++){try{using var s=new StreamReader(new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.ReadWrite));return s.ReadToEnd().Trim();}catch{Thread.Sleep(5);}}return "";}
  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int c); [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr h,uint m,IntPtr w,IntPtr l);
  // a game: borderless or exclusive, by command
