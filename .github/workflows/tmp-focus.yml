@@ -14,6 +14,8 @@ jobs:
             Add-Type -AssemblyName System.Drawing,System.Windows.Forms;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save("$PWD\hang.png")
             Get-Process | Where-Object MainWindowTitle | ForEach-Object { "T WIN $($_.ProcessName) '$($_.MainWindowTitle)'" }
             Get-Process PanelTest | Stop-Process -Force }
+          if (Test-Path out\shot.png) { Copy-Item out\shot.png shot.png }
+          if (Test-Path shot.png) { Add-Type -AssemblyName System.Drawing; $m=New-Object IO.MemoryStream; $i=[Drawing.Image]::FromFile("$PWD\shot.png"); $i.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "IMG " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
           Get-Content o.txt; Get-Content e.txt | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" }
       - if: always()
