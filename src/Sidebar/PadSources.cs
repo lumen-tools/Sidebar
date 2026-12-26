@@ -41,9 +41,6 @@ internal static class PadSources
         }
     }
 
-    /// <summary>Raw input goes along with the others.</summary>
-    public static bool RawAlive { get { lock (Gate) return Changed.Max() - Changed[Raw] <= Alive; } }
-
     /// <summary>Which ways something came on since the last time this was asked.</summary>
     public static string TakeSeen()
     {

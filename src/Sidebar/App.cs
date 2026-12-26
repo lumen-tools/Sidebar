@@ -191,7 +191,6 @@ public sealed class App : Application
             if (_cursor is not null) _cursor.PanelOpen = open;
             Linger(open);
             UpdateCursor();
-            _padFocus?.PanelChanged();
             // Always when it is switched on. Later only where nobody sees it: an exclusive game would go down with every closing.
             if (!open && _cursor?.On == true && (_cursorFresh || !FullScreen.SeemsExclusive())) _padFocus?.LeaveAndComeBack();
             if (!open) _cursorFresh = false;

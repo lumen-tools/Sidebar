@@ -45,7 +45,6 @@ internal static class RawPad
         {
             Thread.Sleep(1500); // ControllerBridge shows the controller again first
             var window = CreateWindowExW(0, "STATIC", "Sidebar.RawPad", 0, 0, 0, 0, 0, new IntPtr(-3) /* HWND_MESSAGE */, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            _window = window;
             // Game pad (1/5), also while another program is in front.
             var ask = new RAWINPUTDEVICE[] { new() { UsagePage = 1, Usage = 5, Flags = 0x100 /* RIDEV_INPUTSINK */, Target = window } };
             if (window == IntPtr.Zero || !RegisterRawInputDevices(ask, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
@@ -61,16 +60,6 @@ internal static class RawPad
             }
         }
         catch (Exception ex) { Log.Error("[controller] raw input ended", ex); }
-    }
-
-    private static IntPtr _window;
-
-    /// <summary>Asked for anew: it has fallen silent.</summary>
-    public static void AskAgain()
-    {
-        if (_window == IntPtr.Zero) return;
-        RegisterRawInputDevices(new RAWINPUTDEVICE[] { new() { UsagePage = 1, Usage = 5, Flags = 0x1 /* REMOVE */ } }, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
-        RegisterRawInputDevices(new RAWINPUTDEVICE[] { new() { UsagePage = 1, Usage = 5, Flags = 0x100 /* INPUTSINK */, Target = _window } }, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
     }
 
     private static void Input(IntPtr handle)

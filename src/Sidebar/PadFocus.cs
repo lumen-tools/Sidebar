@@ -19,30 +19,20 @@ internal sealed class PadFocus : IDisposable
     public bool Always { get; set; }
     /// <summary>What is pressed on the controller, on whatever way it is seen: buttons, and whether anything at all.</summary>
     public Func<(bool Buttons, bool Any)> Pressed { get; set; } = () => RealPad.InXboxMode ? PadSources.Used(PadSources.Read()) : (false, false);
-    /// <summary>Raw input gets it, too. If not, Windows has not really passed the controller on.</summary>
-    public Func<bool> Arrives { get; set; } = () => PadSources.RawAlive;
-
-    // Having the keyboard focus is not always enough: Windows sometimes leaves the controller with the game all the same
-    // (seen after the panel, whose mouse shares the game's input as well). It then needs to see the focus go to the game and
-    // come to Sidebar once more. So that is done after every opening and closing of the panel, with nothing pressed, and
-    // whenever something is pressed that does not arrive here.
-    private long _renewAt = long.MaxValue; // when the panel has come or gone for good
-    private long _missingSince, _renewedAt;
-    private int _tries;
-    private const int MaxTries = 6; // in a row without the controller ever arriving: this Windows does not tell
-
-    /// <summary>The panel has just come or gone.</summary>
-    public void PanelChanged() { Interlocked.Exchange(ref _renewAt, Environment.TickCount64 + 150); _wake = true; }
-    private volatile bool _wake;
-
     /// <summary>
     /// Desktop Mode was switched on over a game: the game is left for a moment and comes back, exactly as when the user goes to
     /// another window and returns. Only that makes Windows, Steam and the game itself settle anew who has the controller and
     /// the mouse; a mere change of the keyboard focus often does not. A borderless game stays in view all the while; one in
     /// exclusive full screen minimizes itself and is brought back.
     /// </summary>
-    public void LeaveAndComeBack() { Interlocked.Exchange(ref _leaveAt, Environment.TickCount64 + 150); }
-    private long _leaveAt = long.MaxValue;
+    public void LeaveAndComeBack()
+    {
+        var now = Environment.TickCount64;
+        Interlocked.Exchange(ref _askedAt, now);
+        Interlocked.Exchange(ref _leaveAt, now + 150);
+    }
+    private long _leaveAt = long.MaxValue, _askedAt;
+    private long _takenAt; // when the game was last given to Sidebar anew
     private static volatile bool _onTheWay;
     /// <summary>The game is being left and brought back: nobody else pulls at it.</summary>
     public static bool OnTheWay => _onTheWay;
@@ -71,7 +61,8 @@ internal sealed class PadFocus : IDisposable
             for (var i = 0; i < 40 && Native.GetForegroundWindow() != other; i++) { if (i % 10 == 9) SetForegroundWindow(other); Wait(5); }
             var left = Native.GetForegroundWindow() == other;
             Wait(250);
-            for (long i = 0, asked = 0; i < 400 && _running && Native.IsWindow(game); i++)
+            long asked = 0;
+            for (var until = Environment.TickCount64 + 4000; Environment.TickCount64 < until && _running && Native.IsWindow(game);)
             {
                 var now = Environment.TickCount64;
                 var down = Native.IsIconic(game);
@@ -94,10 +85,6 @@ internal sealed class PadFocus : IDisposable
         finally
         {
             if (other != IntPtr.Zero) DestroyWindow(other);
-            RawPad.AskAgain();
-            Interlocked.Exchange(ref _renewAt, long.MaxValue); // done with this
-            _renewedAt = Environment.TickCount64;
-            _missingSince = 0;
             _onTheWay = false;
         }
     }
@@ -143,14 +130,10 @@ internal sealed class PadFocus : IDisposable
         // A click can give the focus back to the game's own window.
         if (GetFocus() != _child) SetFocus(_child);
         if (!Wanted) return;
-        if (Environment.TickCount64 >= Interlocked.Read(ref _leaveAt))
-        {
-            if (Pressed().Buttons) return; // A is still down
-            Interlocked.Exchange(ref _leaveAt, long.MaxValue);
-            LeaveAndComeBackNow(_game);
-            return;
-        }
-        SeeThatItArrives();
+        if (Environment.TickCount64 < Interlocked.Read(ref _leaveAt) || Pressed().Buttons) return; // not with A still down
+        Interlocked.Exchange(ref _leaveAt, long.MaxValue);
+        // A game that was minimized for the panel has just come back by itself: that was it already.
+        if (_takenAt < Interlocked.Read(ref _askedAt)) LeaveAndComeBackNow(_game);
     }
 
     private long _pressedAt, _heldSince; // the last time a button was held, and since when
@@ -168,44 +151,6 @@ internal sealed class PadFocus : IDisposable
         return now - _pressedAt < 60 && now - _heldSince < 2000;
     }
 
-    private bool _owed; // a button did not arrive here: the focus is renewed once it is let go
-
-    private void SeeThatItArrives()
-    {
-        var now = Environment.TickCount64;
-        if (_wake) { _wake = false; _tries = 0; }
-        var (buttons, any) = Pressed();
-        if (!any)
-        {
-            _missingSince = 0;
-            if (_owed || now >= Interlocked.Read(ref _renewAt)) { _owed = false; Interlocked.Exchange(ref _renewAt, long.MaxValue); Renew(); }
-            return;
-        }
-        if (Arrives()) { _missingSince = 0; _tries = 0; _owed = false; Interlocked.Exchange(ref _renewAt, long.MaxValue); return; }
-        if (_missingSince == 0) { _missingSince = now; return; }
-        // Never with a button held: the game would take it for a press.
-        if (buttons && now - _missingSince >= 30 && _tries < MaxTries && !_owed) { _owed = true; _tries++; }
-        if (buttons || now - _missingSince < 100 || now - _renewedAt < 400 || _tries >= MaxTries) return;
-        _tries++;
-        Log.Info("[controller] Xbox mode: Windows had left the controller with the game: taken again" + (_tries > 1 ? $" ({_tries})" : ""));
-        Renew(anew: _tries % 2 == 0);
-    }
-
-    /// <summary>
-    /// The focus goes to the game's own window for a moment and comes back: one single change each way, as when the user comes
-    /// back to the game. With the window made anew instead, the game is told four times over.
-    /// </summary>
-    private void Renew(bool anew = false)
-    {
-        var game = _game;
-        RawPad.AskAgain();
-        if (anew) Release(quiet: true); else SetFocus(game);
-        Thread.Sleep(80); // Windows looks at it a moment later
-        if (Wanted && Native.GetForegroundWindow() == game && !IsHungAppWindow(game)) { if (anew) Take(game, quiet: true); else SetFocus(_child); }
-        _renewedAt = Environment.TickCount64;
-        _missingSince = 0;
-    }
-
     private void Take(IntPtr game, bool quiet = false)
     {
         var thread = Native.GetWindowThreadProcessId(game, out _);
@@ -214,6 +159,7 @@ internal sealed class PadFocus : IDisposable
         if (child == IntPtr.Zero) { Log.Once("pad-focus-window", $"[controller] no window in the game (Windows error {Marshal.GetLastWin32Error()})"); return; }
         _attached = Native.AttachThreadInput(Native.GetCurrentThreadId(), thread, true) ? thread : 0;
         (_game, _child) = (game, child);
+        _takenAt = Environment.TickCount64;
         SetFocus(child);
         if (!quiet) Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
     }
