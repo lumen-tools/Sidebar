@@ -71,7 +71,7 @@ public sealed class PanelWindow : Window
             Log.Info("[panel] exclusive full screen with Lossless Scaling over it: that is closed first");
             if (CloseScaling is not null) await CloseScaling();
             var since = Environment.TickCount64;
-            while (Environment.TickCount64 - since < 700 && !Native.IsIconic(game) && FullScreen.Owned(ShaderInput.DisplayOf(game)) != true) await Task.Delay(50);
+            while (Environment.TickCount64 - since < 300 && !Native.IsIconic(game) && FullScreen.Owned(ShaderInput.DisplayOf(game)) != true) await Task.Delay(50);
         }
         catch (Exception ex) { Log.Error("[panel] Lossless Scaling could not be closed first", ex); }
         finally { _minimizing = false; }
@@ -198,6 +198,7 @@ public sealed class PanelWindow : Window
         {
             if (Leaving() || !Native.IsWindow(game)) return;
             if (Native.IsIconic(game)) { RestoreMinimized(game, unlessElsewhere: true); return; }
+            if (Native.GetForegroundWindow() == IntPtr.Zero) { Log.Once("panel-nobody", "[panel] no window was in front: the game gets the focus"); Native.SetForegroundWindow(game); }
             await Task.Delay(50);
         }
     }
@@ -221,7 +222,23 @@ public sealed class PanelWindow : Window
         _input.Dispose();
         _input = null;
         SetNoActivate(false);
+        if (_open) LetThrough(false); // it goes on as a normal window; closing, it stays so until it is off the screen
     }
+
+    /// <summary>
+    /// A game in (seemingly) exclusive full screen is thrown out of it by Windows, and loses the focus, as soon as any
+    /// window lies over it, however small - except one that lets the mouse through (WS_EX_TRANSPARENT). The panel gets the
+    /// mouse from InputGuard there and does not need to be hit. The flag must be set before the panel comes onto the screen
+    /// and may go only once it is off it again.
+    /// </summary>
+    private void LetThrough(bool on)
+    {
+        if (on == _letsThrough) return;
+        _letsThrough = on;
+        var ex = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE).ToInt64();
+        Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(on ? ex | Native.WS_EX_TRANSPARENT : ex & ~(long)Native.WS_EX_TRANSPARENT));
+    }
+    private bool _letsThrough;
 
     private void SetNoActivate(bool on)
     {
@@ -540,6 +557,7 @@ public sealed class PanelWindow : Window
         _xHidden = r.Right;
 
         var quiet = !screenIsFree && WithoutFocus(anchor, r);
+        LetThrough(quiet && FullScreen.SeemsExclusive()); // before it comes onto the screen
         if (!screenIsFree)
         {
             _minimizedGame = IntPtr.Zero;
@@ -557,7 +575,7 @@ public sealed class PanelWindow : Window
         if (quiet)
         {
             SetNoActivate(true);
-            if (!Dbg.NoInput) _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
+            _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
                 () => { if (_open && _input is not null) GameWentAway(); },
                 () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } });
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
@@ -850,7 +868,7 @@ public sealed class PanelWindow : Window
                 _slidingIn = false;
                 if (_open) { SlideInFinished?.Invoke(); LogShown(); }
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
-                if (!_open) Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                if (!_open) { Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); LetThrough(false); }
             });
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Panel slide" };
         thread.Start();

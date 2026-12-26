@@ -23,7 +23,7 @@ jobs:
         run: |
           Copy-Item out\PanelTest.exe out\LosslessScaling.exe; Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\GameB.exe
           $k='HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'; New-Item $k -Force | Out-Null; Set-ItemProperty $k "$PWD\out\GameB.exe" '~ DISABLEDXMAXIMIZEDWINDOWEDMODE'
-          foreach ($g in 'GameA') { "T ===== $g"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
+          foreach ($g in 'GameA','GameB') { "T ===== $g"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
             $p = Start-Process out\PanelTest.exe -ArgumentList 'excl',"$PWD\out\$g.exe" -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
             if (!$p.WaitForExit(230000)) { "T TIMEOUT" }
             Get-Process PanelTest,GameA,GameB,LosslessScaling -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
