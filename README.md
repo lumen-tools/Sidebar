@@ -377,8 +377,11 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 
 ## Known limits
 
-- Exclusive fullscreen games can minimise when the panel opens. Closed with the hotkey, B or its button, the panel
-  brings them back. Per-game settings work meanwhile. Borderless fullscreen stays visible all the time.
+- **Exclusive fullscreen:** most games that call it that are run borderless by Windows (its fullscreen optimizations). The
+  panel opens over them without taking the focus, and mouse and keyboard go to the panel alone. A game that does not say so
+  and minimises itself is remembered: from the next time on the panel opens there like this too. A game that really owns the
+  screen would hide the panel: Sidebar asks it to minimise, opens when it has (after 4 seconds in any case) and brings it
+  back once when the panel closes with the shortcut, B or its button. A click elsewhere leaves it minimised.
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).
 - HidHide's setup puts a shortcut to its configuration app on the desktop; delete it if you do not need it.
 - Lossless Scaling is off while the panel is out and needs a few seconds to scale again after it closes.

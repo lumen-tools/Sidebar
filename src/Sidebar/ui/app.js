@@ -1499,6 +1499,23 @@ function render() {
   syncPicker();
 }
 
+// Over a full screen game that keeps the focus, the panel draws the mouse pointer itself (the game may hide Windows' own).
+function paintPointer(x, y) {
+  let p = document.getElementById("pointer");
+  if (!p) {
+    const ns = "http://www.w3.org/2000/svg";
+    p = document.createElementNS(ns, "svg");
+    p.id = "pointer";
+    p.setAttribute("viewBox", "0 0 16 24");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M1 1 V18.5 L5.2 14.6 L7.9 21 L10.9 19.7 L8.2 13.5 H14 Z");
+    p.append(path);
+    document.body.append(p);
+  }
+  p.style.display = x < 0 ? "none" : "block";
+  p.style.transform = `translate(${x}px, ${y}px)`;
+}
+
 // Whether the mouse itself was moved. A page that slides or scrolls under a resting pointer sends mouse events too: the
 // panel opened with the selection on whatever row came to lie under it.
 let mouseAt = null;
@@ -1812,6 +1829,8 @@ if (host) {
     } else if (msg.type === "hidden") {
       rememberPlace();
       if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
+    } else if (msg.type === "pointer") {
+      paintPointer(msg.x, msg.y);
     } else if (msg.type === "nav") {
       nav(msg.key);
     } else if (msg.type === "shown") {
