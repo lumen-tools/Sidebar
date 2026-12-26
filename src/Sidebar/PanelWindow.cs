@@ -164,6 +164,7 @@ public sealed class PanelWindow : Window
 
     private bool _ownsScreen;       // the game really is in exclusive full screen
     private bool _restoring;        // it is on its way back
+    private IntPtr _restoredGame;   // the one that is (or was last)
     private long _pressedAt = long.MinValue / 2, _settledAt = long.MinValue / 2;
 
     /// <summary>
@@ -209,6 +210,7 @@ public sealed class PanelWindow : Window
     {
         _keepGeneration++; // nobody else pulls at the focus meanwhile
         _restoring = true;
+        _restoredGame = game;
         await Task.Delay(SlideMs + 150);
         if (unlessElsewhere && UserIsElsewhere())
         {
@@ -604,7 +606,8 @@ public sealed class PanelWindow : Window
         LetThrough(quiet && FullScreen.SeemsExclusive()); // before it comes onto the screen
         if (!screenIsFree)
         {
-            _minimizedGame = IntPtr.Zero;
+            // Opened again before the game was back: it still comes back when the panel closes.
+            _minimizedGame = _restoring && Native.IsWindow(_restoredGame) && Native.IsIconic(_restoredGame) ? _restoredGame : IntPtr.Zero;
             if (_openedOverGame && _ownsScreen) { MinimizeThenOpen(anchor); return; }
         }
         if (_minimizedGame != IntPtr.Zero) (_returnFocusTo, _openedOverGame) = (_minimizedGame, true);
