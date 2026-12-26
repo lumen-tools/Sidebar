@@ -104,7 +104,6 @@ public sealed class PanelSettings
     public bool ShaderHdr { get; set; }
     public string ShaderFps { get; set; } = "1";            // 1 = 100% (VSync), n = 1/n
     public Dictionary<string, double> ShaderParams { get; set; } = []; // changed parameters of the current preset; "#2-NAME": only in pass 2
-    public string ShaderProfileFile { get; set; } = "";     // the profile (.sgp) loaded or saved last
 
     public PanelSettings Clone()
     {
@@ -248,7 +247,7 @@ public sealed class PanelSettings
                 SurroundGain = value.GetString()!; return true;
             case "shaderPreset" when value.ValueKind == JsonValueKind.String && IsPresetId(value.GetString()):
                 // Parameters belong to one preset: another preset starts with its own defaults (as in Decky Glass).
-                if (ShaderPreset != value.GetString()) { ShaderParams = []; ShaderProfileFile = ""; }
+                if (ShaderPreset != value.GetString()) ShaderParams = [];
                 ShaderPreset = value.GetString()!; return true;
             case "shaderSource" when value.ValueKind == JsonValueKind.String && Allowed(value.GetString(), "native", "240p", "480p", "144p", "160p", "192p", "manual"):
                 ShaderSource = value.GetString()!; return true;
@@ -594,17 +593,11 @@ public sealed class ProfileStore
         || n.StartsWith("Fg") || n.StartsWith("Cursor") || n.StartsWith("Crop") || n.StartsWith("Scale");
 
     /// <summary>Loads a WinGlass profile into the current settings (the game's own if it has per-game settings). Returns what is wrong, or null.</summary>
-    internal string? LoadShaderProfile(string? exe, string file, string text, ShaderInputs inputs)
+    internal string? LoadShaderProfile(string? exe, string text, ShaderInputs inputs)
     {
         var problem = ShaderProfile.Read(Effective(exe), text, id => ShaderEngine.Presets.Any(p => p.Category + "/" + p.Name == id), ShaderEngine.Parameters, inputs);
-        if (problem is null) SetShaderProfile(exe, file);
+        if (problem is null) Save();
         return problem;
-    }
-
-    public void SetShaderProfile(string? exe, string file)
-    {
-        Effective(exe).ShaderProfileFile = file;
-        Save();
     }
 
     private void Save()

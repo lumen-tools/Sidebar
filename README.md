@@ -204,16 +204,18 @@ The Shader page is divided into submenus like WinGlass's menu, with the same nam
 
 - **Input:** Desktop (any screen) or the game; Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
 - **Processing:** Bilinear Filter, FPS, Keep PC Awake, the global hotkey *Shader Active*; under *Advanced* Use Flip Mode, Allow Tearing, Max Capture Rate and Use HDR.
-- **Output:** Mode (Glass, Clone), Flip, Scale, Aspect Ratio Correction, Orientation, Take Snapshot (into `Pictures\Sidebar`).
-- **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import, all parameters.
+- **Output:** Mode (Glass, Clone), Flip, Scale, Aspect Ratio Correction, Orientation, Take Snapshot.
+- **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import custom, Recent imports, all parameters.
 
 Not there, because they belong to a desktop program or do not work over a game: other windows, capture devices and picture files as input, Lock Current Area, Retain, Solid, the other hotkeys, Fullscreen (always on), Toggle Menu, Remember Position, Remember FPS and the default profile (Sidebar remembers every setting anyway). What a profile says about Lock Current Area, Retain and Solid stays in it when it is loaded and saved again.
 
 ## Shader profiles
 
-**Shader › Profiles** uses WinGlass's own profile files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar with all its settings, and one saved in Sidebar loads in WinGlass. They hold what WinGlass saves in them; *Advanced*, Keep PC Awake and the hotkey are not part of them and stay as they are. A loaded profile goes into the settings in use: the game's own with *Per-game profile* on, otherwise the global ones. *Load profile…* opens any file, *Recent profiles* also lists those of the WinGlass on this PC.
+**Shader › Processing** has WinGlass's *Load profile…*, *Save profile as…* and *Recent profiles*, with the same files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar, one saved in Sidebar loads in WinGlass. The files can be in any folder; they are deleted in Explorer. *Recent profiles* also lists those of the WinGlass on this PC.
 
-**Backup:** profiles saved by name are in `Documents\Sidebar\Profiles`. Copy the folder somewhere safe; WinGlass profiles put into it appear on the page. The save states of earlier versions become profiles by themselves; the old files stay in `Documents\Sidebar\Save States`. A profile with an imported shader needs that shader file in the same place.
+They hold what WinGlass saves in them; *Advanced*, Keep PC Awake and the hotkey are not part of them and stay as they are. A loaded profile goes into the settings in use: the game's own with *Per-game profile* on, otherwise the global ones. A profile with an imported shader needs that shader file in the same place.
+
+The save states of earlier versions become profiles in `Documents\Sidebar\Profiles` by themselves and are in *Recent profiles*; the old files stay in `Documents\Sidebar\Save States`.
 
 ## Above full screen games
 

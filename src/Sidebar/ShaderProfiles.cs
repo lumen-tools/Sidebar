@@ -209,44 +209,24 @@ internal static class ShaderProfile
 internal sealed record ShaderInputs(Func<string, bool> IsDisplay, double DpiScale);
 
 /// <summary>
-/// The profiles in Documents\Sidebar\Profiles (the folder can be copied as a backup) and the recent ones: Sidebar's, and
-/// those of a desktop WinGlass on this PC, which is only read.
+/// "Recent profiles", as in WinGlass: the files stay wherever they are and are only deleted there. Sidebar's first, then
+/// those of a desktop WinGlass on this PC, which are only read.
 /// </summary>
 internal static class ShaderProfiles
 {
-    public sealed record Item(string Id, string Name, string Preset, string PixelSize);
-
     private const int MaxRecent = 20; // as WinGlass
     private static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Sidebar");
-    public static string Folder => Path.Combine(Root, "Profiles");
+    /// <summary>Where the save states of earlier versions went as profiles.</summary>
+    private static string Converted => Path.Combine(Root, "Profiles");
     private static string RecentFile => Path.Combine(AppPaths.DataDir, "shaders", "recent-profiles.json");
 
-    private static Item? Describe(string file)
-    {
-        try
-        {
-            var e = ShaderProfile.Parse(File.ReadAllText(file));
-            string Get(string key) => e.LastOrDefault(x => x.Key == key).Value ?? "";
-            var shader = Get("ShaderPath") is { Length: > 0 } p ? Path.GetFileName(p) : Get("ShaderName");
-            return new Item(file, Path.GetFileNameWithoutExtension(file), shader, Get("PixelSize"));
-        }
-        catch (Exception ex) { Log.Once("sgp:" + file, $"[shader] profile {file} could not be read", ex); return null; }
-    }
-
-    public static List<Item> All()
+    /// <summary>The files that are still there, the last one used first.</summary>
+    public static List<string> Recent()
     {
         lock (Converting) Convert();
-        try
-        {
-            return !Directory.Exists(Folder) ? [] : Directory.GetFiles(Folder, "*.sgp").Select(Describe).OfType<Item>()
-                .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-        catch (Exception ex) { Log.Error("[shader] the profiles could not be listed", ex); return []; }
+        var converted = Directory.Exists(Converted) ? Directory.GetFiles(Converted, "*.sgp") : [];
+        return Own().Concat(Desktop()).Concat(converted).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).Take(MaxRecent).ToList();
     }
-
-    /// <summary>"Recent profiles": outside the folder above, Sidebar's first, then those of the desktop WinGlass.</summary>
-    public static List<Item> Recent() =>
-        Own().Concat(Desktop()).Distinct(StringComparer.OrdinalIgnoreCase).Where(f => !IsOwn(f) && File.Exists(f)).Select(Describe).OfType<Item>().ToList();
 
     private static List<string> Own()
     {
@@ -267,7 +247,6 @@ internal static class ShaderProfiles
 
     public static void AddRecent(string file)
     {
-        if (IsOwn(file)) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(RecentFile)!);
@@ -276,36 +255,16 @@ internal static class ShaderProfiles
         catch (Exception ex) { Log.Error("[shader] the recent profiles could not be saved", ex); }
     }
 
-    public static bool IsOwn(string file) => string.Equals(Path.GetDirectoryName(file), Folder, StringComparison.OrdinalIgnoreCase);
-
-    public static string? FileFor(string name) => SafeName(name) is { Length: > 0 } safe ? Path.Combine(Folder, safe + ".sgp") : null;
-
     public static bool Save(string file, string text)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, text, new UTF8Encoding(false)); // as WinGlass: no byte order mark
             AddRecent(file);
             Log.Info($"[shader] profile saved: {file}");
             return true;
         }
         catch (Exception ex) { Log.Error($"[shader] profile {file} could not be saved", ex); return false; }
-    }
-
-    public static void Delete(string file)
-    {
-        if (!IsOwn(file)) return;
-        try { File.Delete(file); Log.Info($"[shader] profile deleted: {file}"); }
-        catch (Exception ex) { Log.Error("[shader] profile could not be deleted", ex); }
-    }
-
-    /// <summary>A name that works as a file name.</summary>
-    public static string SafeName(string name)
-    {
-        var chars = name.Trim().Select(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '_' or '-' ? c : '-').ToArray();
-        var s = new string(chars).Trim(' ', '.');
-        return s.Length > 80 ? s[..80] : s;
     }
 
     private static readonly object Converting = new();
@@ -325,7 +284,7 @@ internal static class ShaderProfiles
             foreach (var file in Directory.GetFiles(old, "*.json"))
                 try
                 {
-                    var target = Path.Combine(Folder, Path.GetFileNameWithoutExtension(file) + ".sgp");
+                    var target = Path.Combine(Converted, Path.GetFileNameWithoutExtension(file) + ".sgp");
                     if (!File.Exists(target) && JsonSerializer.Deserialize<OldState>(File.ReadAllText(file)) is { Preset.Length: > 0 } o)
                     {
                         var s = new PanelSettings { ShaderPreset = o.Preset, ShaderPixelSize = o.PixelSize, ShaderBilinear = o.Bilinear, ShaderParams = o.Params ?? [] };
@@ -338,7 +297,7 @@ internal static class ShaderProfiles
                         string[] keep = ["ProfileVersion", "PixelSize", "Bilinear", "ShaderCategory", "ShaderName", "ShaderPath"];
                         var lines = ShaderProfile.Write(s, [], ShaderEngine.Parameters(o.Preset), engine: false).Split("\r\n")
                             .Where(l => l.StartsWith("Param-") || keep.Contains(l.Split(' ')[0]));
-                        Directory.CreateDirectory(Folder);
+                        Directory.CreateDirectory(Converted);
                         File.WriteAllText(target, string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(false));
                     }
                     File.Move(file, file + ".converted", overwrite: true);

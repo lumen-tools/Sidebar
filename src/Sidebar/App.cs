@@ -557,10 +557,6 @@ public sealed class App : Application
             case "shaderProfiles":
                 PushShaderProfiles();
                 break;
-            case "shaderProfileSave" when msg.TryGetProperty("name", out var ssn) && ssn.ValueKind == JsonValueKind.String:
-                if (ShaderProfiles.FileFor(ssn.GetString()!) is { } own) SaveShaderProfile(exe, own);
-                break;
-            // As in WinGlass: any folder.
             case "shaderProfileSaveAs":
                 if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp") is { } saveAs) SaveShaderProfile(exe, saveAs);
                 break;
@@ -571,30 +567,15 @@ public sealed class App : Application
                 if (file is not null) LoadShaderProfile(exe, file);
                 break;
             }
-            case "shaderProfileDelete" when msg.TryGetProperty("id", out var sdn) && sdn.ValueKind == JsonValueKind.String:
-                ShaderProfiles.Delete(sdn.GetString()!);
-                if (_profiles.Effective(exe).ShaderProfileFile.Equals(sdn.GetString(), StringComparison.OrdinalIgnoreCase)) _profiles.SetShaderProfile(exe, "");
-                PushShaderProfiles();
-                PushState();
-                break;
-            case "openProfilesFolder":
-                OpenFolder(ShaderProfiles.Folder);
-                break;
             case "shaderFavorite" when msg.TryGetProperty("id", out var sfi) && sfi.ValueKind == JsonValueKind.String && msg.TryGetProperty("on", out var sfo):
                 ShaderFavorites.Set(sfi.GetString()!, sfo.ValueKind == JsonValueKind.True);
                 PushShaders();
                 break;
             case "shaderSnapshot":
             {
-                var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Sidebar");
-                var file = System.IO.Path.Combine(folder, $"WinGlass {DateTime.Now:yyyy-MM-dd HH-mm-ss}.png");
-                string note;
-                try
-                {
-                    System.IO.Directory.CreateDirectory(folder);
-                    note = _engines.ShaderSnapshot(file) ? "Saved in " + folder : "Turn on the shader first";
-                }
-                catch (Exception ex) { Log.Error("[shader] no snapshot", ex); note = "The snapshot could not be saved"; }
+                // As in WinGlass: it asks where to save the picture.
+                if (_panel?.PickSave("Take Snapshot", "PNG (*.png)|*.png", "png") is not { } file) break;
+                var note = _engines.ShaderSnapshot(file) ? "" : "Turn on the shader first";
                 _panel?.Send(new { type = "shaderSnapshot", note });
                 break;
             }
@@ -983,24 +964,13 @@ public sealed class App : Application
         });
     }
 
-    private static void OpenFolder(string folder)
-    {
-        try
-        {
-            System.IO.Directory.CreateDirectory(folder);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
-        }
-        catch (Exception ex) { Log.Error($"{folder} could not be opened", ex); }
-    }
-
-    /// <summary>WinGlass's profiles: Sidebar's folder and the recent ones. error: why the last one could not be loaded or saved.</summary>
+    /// <summary>"Recent profiles". error: why the last one could not be loaded or saved.</summary>
     private void PushShaderProfiles(string? error = null) => Task.Run(() =>
     {
         try
         {
-            object Rows(List<ShaderProfiles.Item> list) => list.Select(i => new { id = i.Id, name = i.Name, preset = i.Preset, pixelSize = i.PixelSize }).ToArray();
-            var message = new { type = "shaderProfiles", folder = ShaderProfiles.Folder, items = Rows(ShaderProfiles.All()), recent = Rows(ShaderProfiles.Recent()), error };
-            Dispatcher.BeginInvoke(() => _panel?.Send(message));
+            var recent = ShaderProfiles.Recent().ToArray();
+            Dispatcher.BeginInvoke(() => _panel?.Send(new { type = "shaderProfiles", recent, error }));
         }
         catch (Exception ex) { Log.Error("[shader] the profiles could not be listed", ex); }
     });
@@ -1010,7 +980,6 @@ public sealed class App : Application
         var s = _profiles.Effective(exe);
         var source = ShaderEngine.Source(s, _games?.Current?.Window ?? IntPtr.Zero);
         var saved = ShaderProfiles.Save(file, ShaderProfile.Write(s, source ?? [], ShaderEngine.Parameters(s.ShaderPreset), engine: false));
-        if (saved) _profiles.SetShaderProfile(exe, file);
         PushShaderProfiles(saved ? null : "The profile could not be saved.");
         PushState();
     }
@@ -1031,7 +1000,7 @@ public sealed class App : Application
             catch (Exception ex) { Log.Error($"[shader] profile {file} could not be read", ex); problem = "The profile could not be read."; }
             Dispatcher.BeginInvoke(() =>
             {
-                problem ??= _profiles.LoadShaderProfile(exe, file, text, ShaderInput.Inputs());
+                problem ??= _profiles.LoadShaderProfile(exe, text, ShaderInput.Inputs());
                 if (problem is null)
                 {
                     ShaderProfiles.AddRecent(file);
