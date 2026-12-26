@@ -8,16 +8,16 @@ namespace Sidebar;
 
 /// <summary>
 /// Gives the panel's page the mouse and the keyboard that InputGuard fetched while the game keeps the focus. The page gets
-/// real mouse and key events (through the browser's own input interface), so everything works as with the focus. The
-/// pointer is drawn by the page itself: the game may have hidden Windows' own.
+/// real mouse and key events (through the browser's own input interface), so everything works as with the focus. A click
+/// beside the panel closes it, and does not reach the game either.
 /// </summary>
 internal sealed class PanelInput : IDisposable
 {
     private readonly WebView2 _web;
     private readonly Dispatcher _dispatcher;
     private readonly InputGuard _guard;
-    private readonly Action<object> _send;
-    private readonly int _width, _height;
+    private readonly PointerWindow _pointer;
+    private readonly int _left, _top, _width, _height, _screenLeft;
     private readonly double _scale; // pixels per CSS pixel
     private readonly object _gate = new();
     private int _x, _y;
@@ -25,15 +25,24 @@ internal sealed class PanelInput : IDisposable
     private int _buttons;
     private volatile bool _ended;
 
-    public PanelInput(WebView2 web, IntPtr game, int width, int height, double scale, Action<object> send, Func<uint, bool> leaveToOthers, Action lost)
+    public PanelInput(WebView2 web, IntPtr game, int left, int top, int width, int height, int screenLeft, double scale, bool excludedFromCapture, Func<uint, bool> leaveToOthers, Action lost, Action beside)
     {
-        (_web, _dispatcher, _width, _height, _scale, _send) = (web, web.Dispatcher, width, height, scale, send);
+        (_web, _dispatcher, _scale) = (web, web.Dispatcher, scale);
+        (_left, _top, _width, _height, _screenLeft) = (left, top, width, height, screenLeft);
         (_x, _y) = (width / 2, height / 3);
         Call("Emulation.setFocusEmulationEnabled", new { enabled = true });
+        _pointer = new PointerWindow(excludedFromCapture);
+        _pointer.Show();
+        _pointer.MoveTo(_left + _x, _top + _y);
         _guard = new InputGuard(game, leaveToOthers);
         _guard.Moved += Move;
-        _guard.Button += (button, down) => { var (x, y) = At(); Post(() => Press(button, down, x, y)); };
-        _guard.Wheel += amount => { var (x, y) = At(); Post(() => Call("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY = -amount })); };
+        _guard.Button += (button, down) => 
+        {
+            var (x, y) = At();
+            if (down && x < 0) _dispatcher.BeginInvoke(() => { if (!_ended) beside(); });
+            else Post(() => Press(button, down, x, y));
+        };
+        _guard.Wheel += amount => { var (x, y) = At(); if (x >= 0) Post(() => Call("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY = -amount })); };
         _guard.Key += key => { var text = key.Down ? Typed(key) : ""; Post(() => Key(key, text)); };
         _guard.Lost += () => _dispatcher.BeginInvoke(lost);
     }
@@ -44,15 +53,17 @@ internal sealed class PanelInput : IDisposable
     {
         lock (_gate)
         {
-            (_x, _y) = (Math.Clamp(_x + dx, 0, _width - 1), Math.Clamp(_y + dy, 0, _height - 1));
+            (_x, _y) = (Math.Clamp(_x + dx, _screenLeft - _left, _width - 1), Math.Clamp(_y + dy, 0, _height - 1));
             if (_moving) return;
             _moving = true;
         }
         Post(() =>
         {
-            double x, y;
-            lock (_gate) { _moving = false; (x, y) = (_x / _scale, _y / _scale); }
-            _send(new { type = "pointer", x, y });
+            int px, py;
+            lock (_gate) { _moving = false; (px, py) = (_x, _y); }
+            _pointer.MoveTo(_left + px, _top + py);
+            // Beside the panel no row stays under the pointer; a slider that is held follows it.
+            var (x, y) = px < 0 && _buttons == 0 ? (-1, -1) : (px / _scale, py / _scale);
             Call("Input.dispatchMouseEvent", new { type = "mouseMoved", x, y, button = "none", buttons = _buttons });
         });
     }
@@ -107,7 +118,7 @@ internal sealed class PanelInput : IDisposable
         // The page must not keep a button or a row under the pointer.
         if (_buttons != 0) Press(0, false, -1, -1);
         Call("Input.dispatchMouseEvent", new { type = "mouseMoved", x = -1, y = -1, button = "none", buttons = 0 });
-        _send(new { type = "pointer", x = -1, y = -1 });
+        _pointer.Close();
         Call("Emulation.setFocusEmulationEnabled", new { enabled = false });
         _ended = true;
     }
