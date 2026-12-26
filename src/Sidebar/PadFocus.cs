@@ -89,6 +89,34 @@ internal sealed class PadFocus : IDisposable
         }
     }
 
+    // ---------- the mouse for the game ----------
+    // Many games take the mouse only while they have the keyboard focus themselves, which Sidebar holds because of the
+    // controller. So every movement is sent with the focus at the game for just that moment.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _forGame = new();
+    private readonly AutoResetEvent _wake = new(false);
+    /// <summary>For tests: 1 the game is told that it has the focus, 2 it has it for the moment, 3 both.</summary>
+    public int Way { get; set; } = 3;
+
+    /// <summary>Sends something to the game with the focus there. False: nothing is held, it can be sent as it is.</summary>
+    public bool ToGame(Action send)
+    {
+        if (_child == IntPtr.Zero || _onTheWay || !Wanted || Way == 0) return false;
+        _forGame.Enqueue(send);
+        _wake.Set();
+        return true;
+    }
+
+    private void SendToGame()
+    {
+        if (_forGame.IsEmpty) return;
+        var held = _child != IntPtr.Zero && Native.IsWindow(_child) && !_elsewhere;
+        if (held && (Way & 2) != 0) SetFocus(_game);
+        while (_forGame.TryDequeue(out var send)) send();
+        if (!held) return;
+        if ((Way & 2) != 0) SetFocus(_child);
+        if ((Way & 1) != 0) PostMessageW(_game, 0x0007 /* WM_SETFOCUS */, IntPtr.Zero, IntPtr.Zero);
+    }
+
     private readonly Thread _thread;
     private volatile bool _running = true;
     private IntPtr _game, _child;
@@ -108,8 +136,10 @@ internal sealed class PadFocus : IDisposable
             try { Step(); }
             catch (Exception ex) { Log.Once("pad-focus", "[controller] keyboard focus: " + ex.Message); }
             // The window inside the game belongs to this thread: its messages are answered here, always.
-            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child == IntPtr.Zero ? 20u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
+            var wake = _wake.SafeWaitHandle.DangerousGetHandle();
+            MsgWaitForMultipleObjects(1, ref wake, false, _child == IntPtr.Zero ? 20u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
             while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1 /* PM_REMOVE */)) DispatchMessageW(ref msg);
+            try { SendToGame(); } catch (Exception ex) { Log.Once("pad-mouse", "[controller] mouse for the game: " + ex.Message); }
         }
         Release();
     }
@@ -189,6 +219,8 @@ internal sealed class PadFocus : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjects(uint count, IntPtr handles, bool all, uint ms, uint mask);
+    [DllImport("user32.dll")] private static extern uint MsgWaitForMultipleObjects(uint count, ref IntPtr handle, bool all, uint ms, uint mask);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern bool PeekMessageW(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessageW(ref MSG msg);
 }
