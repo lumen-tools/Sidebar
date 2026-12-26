@@ -54,7 +54,7 @@ internal sealed class PadFocus : IDisposable
             try { Step(); }
             catch (Exception ex) { Log.Once("pad-focus", "[controller] keyboard focus: " + ex.Message); }
             // The window inside the game belongs to this thread: its messages are answered here, always.
-            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child == IntPtr.Zero ? 60u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
+            MsgWaitForMultipleObjects(0, IntPtr.Zero, false, _child == IntPtr.Zero ? 20u : _elsewhere ? 4u : 15u, 0x04FF /* QS_ALLINPUT */);
             while (PeekMessageW(out var msg, IntPtr.Zero, 0, 0, 1 /* PM_REMOVE */)) DispatchMessageW(ref msg);
         }
         Release();
@@ -63,7 +63,7 @@ internal sealed class PadFocus : IDisposable
     private void Step()
     {
         var front = Native.GetForegroundWindow();
-        var game = Wanted && (Always || RealPad.InXboxMode) ? Game() : 0;
+        var game = (Wanted || StillPressed()) && (Always || RealPad.InXboxMode) ? Game() : 0;
         // Another program is in front for a moment (Lossless Scaling while it starts): the place in the game is kept, and looked
         // at more often. A game that sees the stick move for only a moment goes over to the controller and puts its pointer away.
         _elsewhere = false;
@@ -74,8 +74,24 @@ internal sealed class PadFocus : IDisposable
         if (_child == IntPtr.Zero) return;
         // A click can give the focus back to the game's own window.
         if (GetFocus() != _child) SetFocus(_child);
-        SeeThatItArrives();
+        if (Wanted) SeeThatItArrives();
     }
+
+    private long _pressedAt; // the last time a button was held
+
+    /// <summary>
+    /// The button that closed the panel (A on a row, B) is still down: the game gets the controller only once everything is let
+    /// go, or it would take it for a press of its own.
+    /// </summary>
+    private bool StillPressed()
+    {
+        if (_child == IntPtr.Zero) return false;
+        var now = Environment.TickCount64;
+        if (Pressed().Buttons) _pressedAt = now;
+        return now - _pressedAt < 60;
+    }
+
+    private bool _owed; // a button did not arrive here: the focus is renewed once it is let go
 
     private void SeeThatItArrives()
     {
@@ -85,12 +101,13 @@ internal sealed class PadFocus : IDisposable
         if (!any)
         {
             _missingSince = 0;
-            if (now >= Interlocked.Read(ref _renewAt)) { Interlocked.Exchange(ref _renewAt, long.MaxValue); Renew(); }
+            if (_owed || now >= Interlocked.Read(ref _renewAt)) { _owed = false; Interlocked.Exchange(ref _renewAt, long.MaxValue); Renew(); }
             return;
         }
-        if (Arrives()) { _missingSince = 0; _tries = 0; Interlocked.Exchange(ref _renewAt, long.MaxValue); return; }
+        if (Arrives()) { _missingSince = 0; _tries = 0; _owed = false; Interlocked.Exchange(ref _renewAt, long.MaxValue); return; }
         if (_missingSince == 0) { _missingSince = now; return; }
         // Never with a button held: the game would take it for a press.
+        if (buttons && now - _missingSince >= 30 && _tries < MaxTries && !_owed) { _owed = true; _tries++; }
         if (buttons || now - _missingSince < 100 || now - _renewedAt < 400 || _tries >= MaxTries) return;
         _tries++;
         Log.Info("[controller] Xbox mode: Windows had left the controller with the game: taken again" + (_tries > 1 ? $" ({_tries})" : ""));
