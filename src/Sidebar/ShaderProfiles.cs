@@ -209,40 +209,21 @@ internal static class ShaderProfile
 internal sealed record ShaderInputs(Func<string, bool> IsDisplay, double DpiScale);
 
 /// <summary>
-/// "Recent profiles", as in WinGlass: the files stay wherever they are and are only deleted there. Sidebar's first, then
-/// those of a desktop WinGlass on this PC, which are only read.
+/// "Recent profiles", as in WinGlass: the files stay wherever they are and are only deleted there. The list is Sidebar's
+/// own; it has nothing to do with a WinGlass on the desktop.
 /// </summary>
 internal static class ShaderProfiles
 {
     private const int MaxRecent = 20; // as WinGlass
-    private static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Sidebar");
-    /// <summary>Where the save states of earlier versions went as profiles.</summary>
-    private static string Converted => Path.Combine(Root, "Profiles");
     private static string RecentFile => Path.Combine(AppPaths.DataDir, "shaders", "recent-profiles.json");
 
     /// <summary>The files that are still there, the last one used first.</summary>
-    public static List<string> Recent()
-    {
-        lock (Converting) Convert();
-        var converted = Directory.Exists(Converted) ? Directory.GetFiles(Converted, "*.sgp") : [];
-        return Own().Concat(Desktop()).Concat(converted).Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).Take(MaxRecent).ToList();
-    }
+    public static List<string> Recent() => Own().Where(File.Exists).ToList();
 
     private static List<string> Own()
     {
         try { return File.Exists(RecentFile) ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(RecentFile)) ?? [] : []; }
         catch (Exception ex) { Log.Error("[shader] the recent profiles could not be read", ex); return []; }
-    }
-
-    private static List<string> Desktop()
-    {
-        try
-        {
-            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WinGlass\Recent");
-            return k is null ? [] : k.GetValueNames().OrderBy(n => int.TryParse(n, out var i) ? i : 99).Select(n => (k.GetValue(n) as string ?? "").TrimEnd('\0'))
-                .Where(f => f.EndsWith(".sgp", StringComparison.OrdinalIgnoreCase) && Path.IsPathFullyQualified(f)).ToList();
-        }
-        catch (Exception ex) { Log.Error("[shader] WinGlass's recent profiles could not be read", ex); return []; }
     }
 
     public static void AddRecent(string file)
@@ -265,46 +246,5 @@ internal static class ShaderProfiles
             return true;
         }
         catch (Exception ex) { Log.Error($"[shader] profile {file} could not be saved", ex); return false; }
-    }
-
-    private static readonly object Converting = new();
-
-    private sealed record OldState(string Name, string Preset, string PixelSize, bool Bilinear, Dictionary<string, double>? Params);
-
-    /// <summary>
-    /// Until 2.4 Sidebar had files of its own (Save States\*.json). Each becomes a profile once; the old file stays, with
-    /// ".converted" at its end. As in WinGlass, what they did not hold stays as it is when they are loaded.
-    /// </summary>
-    private static void Convert()
-    {
-        try
-        {
-            var old = Path.Combine(Root, "Save States");
-            if (!Directory.Exists(old)) return;
-            foreach (var file in Directory.GetFiles(old, "*.json"))
-                try
-                {
-                    var target = Path.Combine(Converted, Path.GetFileNameWithoutExtension(file) + ".sgp");
-                    if (!File.Exists(target) && JsonSerializer.Deserialize<OldState>(File.ReadAllText(file)) is { Preset.Length: > 0 } o)
-                    {
-                        var s = new PanelSettings { ShaderPreset = o.Preset, ShaderPixelSize = o.PixelSize, ShaderBilinear = o.Bilinear, ShaderParams = o.Params ?? [] };
-                        // An imported shader's passes are known once it is compiled; later, if its file is not here now.
-                        if (ShaderImports.Is(o.Preset) && ShaderImports.Ensure(ShaderImports.PathOf(o.Preset)) is { } problem)
-                        {
-                            Log.Once("convert:" + file, $"[shader] {Path.GetFileName(file)} is not converted yet: {problem}");
-                            continue;
-                        }
-                        string[] keep = ["ProfileVersion", "PixelSize", "Bilinear", "ShaderCategory", "ShaderName", "ShaderPath"];
-                        var lines = ShaderProfile.Write(s, [], ShaderEngine.Parameters(o.Preset), engine: false).Split("\r\n")
-                            .Where(l => l.StartsWith("Param-") || keep.Contains(l.Split(' ')[0]));
-                        Directory.CreateDirectory(Converted);
-                        File.WriteAllText(target, string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(false));
-                    }
-                    File.Move(file, file + ".converted", overwrite: true);
-                    Log.Info($"[shader] {Path.GetFileName(file)} is now the profile {target}");
-                }
-                catch (Exception ex) { Log.Once("convert:" + file, $"[shader] {file} could not be converted", ex); }
-        }
-        catch (Exception ex) { Log.Error("[shader] the old files could not be converted", ex); }
     }
 }

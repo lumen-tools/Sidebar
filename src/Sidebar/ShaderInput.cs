@@ -42,8 +42,7 @@ internal static class ShaderInput
 }
 
 /// <summary>
-/// "Personal Favorites" of the shader library, as in WinGlass ("Add Favorite", "Remove Favorite"). The first time they
-/// are those of the desktop WinGlass on this PC; after that the list is Sidebar's own.
+/// "Personal Favorites" of the shader library, as in WinGlass ("Add Favorite", "Remove Favorite"). The list is Sidebar's own.
 /// </summary>
 internal static class ShaderFavorites
 {
@@ -56,11 +55,6 @@ internal static class ShaderFavorites
         try
         {
             if (File.Exists(ListFile)) return _list = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(ListFile)) ?? [];
-            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\WinGlass\Personal");
-            var all = ShaderEngine.Presets.Select(p => p.Category + "/" + p.Name).ToList();
-            _list = k is null ? [] : k.GetValueNames().Select(n => k.GetValue(n) as string ?? "").Where(v => v.Contains(':'))
-                .Select(v => v[..v.IndexOf(':')] + "/" + v[(v.IndexOf(':') + 1)..].TrimEnd('\0'))
-                .Select(v => all.FirstOrDefault(p => p.Equals(v, StringComparison.OrdinalIgnoreCase))).OfType<string>().Distinct().ToList();
         }
         catch (Exception ex) { Log.Error("[shader] the favorites could not be read", ex); }
         return _list ??= [];

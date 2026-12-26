@@ -211,11 +211,11 @@ Not there, because they belong to a desktop program or do not work over a game: 
 
 ## Shader profiles
 
-**Shader › Processing** has WinGlass's *Load profile…*, *Save profile as…* and *Recent profiles*, with the same files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar, one saved in Sidebar loads in WinGlass. The files can be in any folder; they are deleted in Explorer. *Recent profiles* also lists those of the WinGlass on this PC.
+**Shader › Processing** has WinGlass's *Load profile…*, *Save profile as…* and *Recent profiles*, with the same files (`.sgp`), in both directions: a profile saved in WinGlass loads in Sidebar, one saved in Sidebar loads in WinGlass. The files can be in any folder; they are deleted in Explorer. The list of recent profiles is Sidebar's own.
 
 They hold what WinGlass saves in them; *Advanced*, Keep PC Awake and the hotkey are not part of them and stay as they are. A loaded profile goes into the settings in use: the game's own with *Per-game profile* on, otherwise the global ones. A profile with an imported shader needs that shader file in the same place.
 
-The save states of earlier versions become profiles in `Documents\Sidebar\Profiles` by themselves and are in *Recent profiles*; the old files stay in `Documents\Sidebar\Save States`.
+The save states of earlier versions are not WinGlass profiles and cannot be loaded any more; the files stay in `Documents\Sidebar\Save States`.
 
 ## Above full screen games
 
