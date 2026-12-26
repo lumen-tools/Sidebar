@@ -43,6 +43,8 @@ public sealed class App : Application
     private RegisteredWaitHandle? _openWait;
     private PanelWindow? _panel;
     private HotkeyService? _hotkey;
+    private PanelShortcut? _shortcut;
+    private string _shortcutNote = ""; // "asking" while a new one is asked for, "no" if the keys pressed cannot be one
     private ControllerService? _controller;
     private ControllerBridge? _bridge;
     private SteamInput? _steamInput;
@@ -143,13 +145,27 @@ public sealed class App : Application
         await _panel.InitializeAsync();
 
         _hotkey = new HotkeyService();
-        _hotkey.Pressed += () => TogglePanel("Ctrl+Alt+P");
+        _shortcut = new PanelShortcut(_profiles.PanelKeys);
+        _shortcut.Pressed += () => Dispatcher.BeginInvoke(() => TogglePanel("the keyboard"));
+        _shortcut.Captured += keys => Dispatcher.BeginInvoke(() =>
+        {
+            if (_shortcutNote != "asking") return;
+            _shortcutNote = keys is { Length: 0 } ? "no" : "";
+            if (keys is { Length: > 0 })
+            {
+                _profiles.PanelKeys = keys;
+                _shortcut.Keys = _profiles.PanelKeys;
+                Log.Info($"[shortcut] the panel opens with {HotkeyService.Describe(_shortcut.Keys)}");
+            }
+            PushState();
+        });
         _hotkey.ResetPressed += () => _engines.ResetOnePercentLow(fromPanel: false);
 
         _controller = new ControllerService();
         _panel.OpenChanged += open =>
         {
             _controller.PanelOpen = open;
+            if (!open) { _shortcut?.Capture(false); _shortcutNote = ""; }
             if (!open) { _resetPctTaken = false; ApplyResetShortcut(); } // closed while it asked for a new shortcut
             _games.PanelOpen = open;
             _bridge.PanelOpen = open;
@@ -410,6 +426,11 @@ public sealed class App : Application
                 _profiles.Look = look.GetString()!;
                 PushState();
                 break;
+            case "panelKeys" when msg.TryGetProperty("value", out var ask):
+                _shortcutNote = ask.ValueKind == JsonValueKind.True ? "asking" : "";
+                _shortcut?.Capture(_shortcutNote == "asking");
+                PushState();
+                break;
             // The panel asks for a new shortcut: the present one rests meanwhile, so it can be pressed again.
             case "resetPctCapture":
                 _hotkey?.SetReset(0, 0);
@@ -587,6 +608,7 @@ public sealed class App : Application
                 // Everything back to how Sidebar comes: global settings, every per-game profile, the sound chain's choices.
                 // Kept: start with Windows, the setup, imported rooms and headphone corrections (files, not settings).
                 _profiles.ResetAll();
+                if (_shortcut is not null) _shortcut.Keys = _profiles.PanelKeys;
                 _engines.ResetSettings();
                 ApplyCurrent();
                 PushState();
@@ -862,7 +884,8 @@ public sealed class App : Application
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
             cursor = new { on = _cursor?.On == true },
             autostart = _autostartOn,
-            hotkey = _hotkey?.Description ?? "Ctrl + Alt + P",
+            hotkey = HotkeyService.Describe(_profiles.PanelKeys),
+            hotkeyNote = _shortcutNote,
             version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
@@ -1046,6 +1069,7 @@ public sealed class App : Application
         _bridge?.Dispose();
         _engines.Dispose();
         _hotkey?.Dispose();
+        _shortcut?.Dispose();
         _games?.Dispose();
         _panel?.Shutdown();
         _single?.ReleaseMutex();

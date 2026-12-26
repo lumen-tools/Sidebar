@@ -381,7 +381,15 @@ public sealed class ProfileStore
         // Shortcut for "Reset 1% low", the same for every game: modifiers (MOD_...) and virtual key; key 0: none.
         public uint ResetPctModifiers { get; set; }
         public uint ResetPctKey { get; set; }
+        // The keys that open the panel (virtual key codes, the last one is pressed while the others are held); null: the default.
+        public uint[]? PanelKeys { get; set; }
         public string Look { get; set; } = "vapor"; // the panel's colours, the same for every game
+    }
+
+    public uint[] PanelKeys
+    {
+        get => KeyChord.Allowed(_model.PanelKeys) ? _model.PanelKeys! : KeyChord.Default;
+        set { if (!KeyChord.Allowed(value)) return; _model.PanelKeys = value.SequenceEqual(KeyChord.Default) ? null : value; Save(); }
     }
 
     /// <summary>The panel's colours: vapor (blue), crate (green), tower (violet).</summary>

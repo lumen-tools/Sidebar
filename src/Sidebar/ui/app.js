@@ -36,7 +36,8 @@ let state = {
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLiveMeterSize: "2", overlayGeneratedFrames: false, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "0", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
     fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
-  hotkey: "Ctrl + Alt + P",
+  hotkey: "Backspace + P",
+  hotkeyNote: "",
   look: "vapor",
   status: {},
   autostart: false,
@@ -525,6 +526,9 @@ function settingsRows() {
       set: (v) => { state.look = v; send({ type: "look", value: v }); render(); } },
     { heading: "Open the panel" },
     { kind: "info", label: "Keyboard", sub: state.hotkey },
+    { kind: "action", id: "panelKeys", label: state.hotkeyNote === "asking" ? "Press the keys\u2026" : "Change shortcut",
+      sub: { asking: "Hold one, press the other \u00b7 Esc: cancel", no: "\u26a0 These keys are needed for writing or by games. Choose others" }[state.hotkeyNote] || "",
+      run: () => send({ type: "panelKeys", value: state.hotkeyNote !== "asking" }) },
     { kind: "info", label: "Controller", sub: "View + Y" },
     { heading: "About" },
     { kind: "info", label: "Sidebar", sub: state.version ? "Version " + state.version : "" },
@@ -1664,6 +1668,7 @@ function switchPage(dir) {
 }
 
 function nav(key) {
+  if (state.hotkeyNote === "asking") { if (key === "b") send({ type: "panelKeys", value: false }); return; }
   if (capturingPct) { if (key === "b") endPctCapture(); return; }
   if (capturingShaderKey) { if (key === "b") { capturingShaderKey = ""; render(); } return; }
   if (picker) { pickerNav(key); return; }
