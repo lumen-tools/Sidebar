@@ -98,6 +98,8 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
                 lock (_gate) if (ReferenceEquals(_process, started)) { Restore(); HwInfoTrace.EndOrphan(); }
             };
             started.EnableRaisingEvents = true;
+            // Watched before its windows are hidden: hiding them would pass the focus on to any window.
+            new Thread(() => FocusKeeper.Watch(started, "hwinfo", TimeSpan.FromSeconds(30))) { IsBackground = true, Name = "HWiNFO focus" }.Start();
             new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
             new Thread(() => HwInfoBattery.Watch(started)) { IsBackground = true, Name = "HWiNFO battery" }.Start();
         }
