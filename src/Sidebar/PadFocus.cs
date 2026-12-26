@@ -17,6 +17,23 @@ internal sealed class PadFocus : IDisposable
     public Func<uint> Game { get; set; } = () => 0;
     /// <summary>For tests on a Windows without Xbox mode.</summary>
     public bool Always { get; set; }
+    /// <summary>What is pressed on the controller (it is seen in any case): buttons, and whether anything at all.</summary>
+    public Func<(bool Buttons, bool Any)> Pressed { get; set; } = RealPressed;
+    /// <summary>Whether Windows gives Sidebar the controller: something pressed is seen by the usual way, too.</summary>
+    public Func<bool> Arrives { get; set; } = XInputSees;
+
+    // Having the keyboard focus is not always enough: Windows sometimes leaves the controller with the game all the same
+    // (seen after the panel, whose mouse shares the game's input as well). It then needs to see the focus go to the game and
+    // come to Sidebar once more. So that is done after every opening and closing of the panel, with nothing pressed, and
+    // whenever something is pressed that does not arrive here.
+    private long _renewAt = long.MaxValue; // when the panel has come or gone for good
+    private long _missingSince, _renewedAt;
+    private int _tries;
+    private const int MaxTries = 6; // in a row without the controller ever arriving: this Windows does not tell
+
+    /// <summary>The panel has just come or gone.</summary>
+    public void PanelChanged() { Interlocked.Exchange(ref _renewAt, Environment.TickCount64 + 150); _wake = true; }
+    private volatile bool _wake;
 
     private readonly Thread _thread;
     private volatile bool _running = true;
@@ -57,9 +74,61 @@ internal sealed class PadFocus : IDisposable
         if (_child == IntPtr.Zero) return;
         // A click can give the focus back to the game's own window.
         if (GetFocus() != _child) SetFocus(_child);
+        SeeThatItArrives();
     }
 
-    private void Take(IntPtr game)
+    private void SeeThatItArrives()
+    {
+        var now = Environment.TickCount64;
+        if (_wake) { _wake = false; _tries = 0; }
+        var (buttons, any) = Pressed();
+        if (!any)
+        {
+            _missingSince = 0;
+            if (now >= Interlocked.Read(ref _renewAt)) { Interlocked.Exchange(ref _renewAt, long.MaxValue); Renew(); }
+            return;
+        }
+        if (Arrives()) { _missingSince = 0; _tries = 0; Interlocked.Exchange(ref _renewAt, long.MaxValue); return; }
+        if (_missingSince == 0) { _missingSince = now; return; }
+        // Never with a button held: the game would take it for a press.
+        if (buttons || now - _missingSince < 100 || now - _renewedAt < 400 || _tries >= MaxTries) return;
+        _tries++;
+        Log.Info("[controller] Xbox mode: Windows had left the controller with the game: taken again");
+        Renew();
+    }
+
+    /// <summary>The focus goes to the game's own window for a moment and comes back.</summary>
+    private void Renew()
+    {
+        var game = _game;
+        Release(quiet: true);
+        Thread.Sleep(40); // Windows looks at it a moment later
+        if (Wanted && Native.GetForegroundWindow() == game && !IsHungAppWindow(game)) Take(game, quiet: true);
+        _renewedAt = Environment.TickCount64;
+        _missingSince = 0;
+    }
+
+    private static (bool Buttons, bool Any) RealPressed()
+    {
+        if (!RealPad.InXboxMode) return (false, false);
+        RawPad.Read(out var state);
+        return Used(state.Gamepad);
+    }
+
+    private static bool XInputSees()
+    {
+        for (uint slot = 0; slot < 4; slot++) if (Native.XInputGetState(slot, out var state) == 0 && Used(state.Gamepad).Any) return true;
+        return false;
+    }
+
+    private static (bool Buttons, bool Any) Used(Native.XINPUT_GAMEPAD pad)
+    {
+        static bool Far(short axis) => axis is > 9000 or < -9000;
+        var buttons = pad.wButtons != 0 || pad.bLeftTrigger > 40 || pad.bRightTrigger > 40;
+        return (buttons, buttons || Far(pad.sThumbLX) || Far(pad.sThumbLY) || Far(pad.sThumbRX) || Far(pad.sThumbRY));
+    }
+
+    private void Take(IntPtr game, bool quiet = false)
     {
         var thread = Native.GetWindowThreadProcessId(game, out _);
         if (thread == 0) return;
@@ -68,10 +137,10 @@ internal sealed class PadFocus : IDisposable
         _attached = Native.AttachThreadInput(Native.GetCurrentThreadId(), thread, true) ? thread : 0;
         (_game, _child) = (game, child);
         SetFocus(child);
-        Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
+        if (!quiet) Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
     }
 
-    private void Release()
+    private void Release(bool quiet = false)
     {
         if (_child == IntPtr.Zero) return;
         var had = GetFocus() == _child;
@@ -79,7 +148,7 @@ internal sealed class PadFocus : IDisposable
         if (had && Native.IsWindow(_game) && !IsHungAppWindow(_game)) SetFocus(_game); // after it: a window that goes takes the focus along
         if (_attached != 0) Native.AttachThreadInput(Native.GetCurrentThreadId(), _attached, false);
         (_game, _child, _attached) = (IntPtr.Zero, IntPtr.Zero, 0);
-        Log.Info("[controller] the game has the controller again");
+        if (!quiet) Log.Info("[controller] the game has the controller again");
     }
 
     public void Dispose()
