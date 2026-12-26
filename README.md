@@ -385,8 +385,8 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
 - **Controller and a Steam that was started before Sidebar** (desktop): the game in front gets the controller too. So the panel takes the
   focus there: a borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
-- **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. Sidebar tries once; if that
-  fails, it tries again when the game has left exclusive fullscreen (or its settings change).
+- **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games, so Sidebar does not start it there. It starts
+  by itself when the game is set to borderless.
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).
 - HidHide's setup puts a shortcut to its configuration app on the desktop; delete it if you do not need it.
 - Lossless Scaling is off while the panel is out and needs a few seconds to scale again after it closes.
