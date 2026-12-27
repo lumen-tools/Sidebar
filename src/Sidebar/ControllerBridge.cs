@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Nefarius.Drivers.HidHide;
+using Nefarius.Utilities.DeviceManagement.Extensions;
 using Nefarius.Utilities.DeviceManagement.PnP;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -471,7 +472,7 @@ internal sealed class ControllerBridge : IDisposable
 
     private static bool PluggedOutAndIn(string id)
     {
-        var device = PnPDevice.GetDeviceByInstanceId(id);
+        PnPDevice? device = PnPDevice.GetDeviceByInstanceId(id);
         for (var i = 0; i < 5 && device is not null; i++)
         {
             // The device at the port itself, not one part of it.
@@ -482,7 +483,7 @@ internal sealed class ControllerBridge : IDisposable
                 Thread.Sleep(1000);
                 return true;
             }
-            device = device.Parent as PnPDevice;
+            device = device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent ? PnPDevice.GetDeviceByInstanceId(parent) : null;
         }
         return false; // Bluetooth has no port
     }
