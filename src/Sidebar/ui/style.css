@@ -72,7 +72,7 @@ button { font: inherit; color: inherit; }
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 22px; }
 .game { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #1f2b37; }
 .back { width: 40px; height: 48px; margin-left: -8px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 34px; line-height: 1; cursor: pointer; flex-shrink: 0; }
-.back:hover { background: rgba(255,255,255,0.08); }
+:where(html:not(.no-pointer, .mouse-rests)) .back:hover { background: rgba(255,255,255,0.08); }
 .back.focus { background: #16202b; box-shadow: inset 0 0 0 2px var(--accent); }
 .game-art { width: 48px; height: 48px; border-radius: 8px; background: #3a4c62; flex-shrink: 0; }
 .game-text { min-width: 0; }
@@ -92,7 +92,7 @@ button { font: inherit; color: inherit; }
 .row-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .row.disabled .row-label { color: var(--quiet); }
 .remove-x { flex-shrink: 0; width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; color: #e5484d; font-size: 20px; font-weight: 700; cursor: pointer; }
-.remove-x:hover, .row.focus .remove-x { background: rgba(229, 72, 77, 0.15); }
+:where(html:not(.no-pointer, .mouse-rests)) .remove-x:hover, .row.focus .remove-x { background: rgba(229, 72, 77, 0.15); }
 
 .seg { display: flex; gap: 4px; flex-shrink: 0; }
 .seg button { min-width: 44px; height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--seg); color: var(--seg-text); font-size: 14px; font-weight: 500; cursor: pointer; }
@@ -149,11 +149,11 @@ button { font: inherit; color: inherit; }
 /* Value pickers: arrows for the mouse, left / right on the controller */
 .cycle-group { display: flex; align-items: center; gap: 2px; flex-shrink: 1; min-width: 0; }
 .cycle-arrow { width: 30px; height: 36px; border: 0; border-radius: 6px; background: var(--seg); color: var(--text); font-size: 18px; cursor: pointer; flex-shrink: 0; }
-.cycle-arrow:hover, .cycle:hover { background: #2a3746; }
+:where(html:not(.no-pointer, .mouse-rests)) .cycle-arrow:hover, :where(html:not(.no-pointer, .mouse-rests)) .cycle:hover { background: #2a3746; }
 .cycle-group .cycle { max-width: 150px; }
 /* Footer hints double as buttons for the mouse */
 .hint { border: 0; background: none; color: inherit; font: inherit; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
-.hint:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+:where(html:not(.no-pointer, .mouse-rests)) .hint:hover { background: rgba(255,255,255,0.08); color: var(--text); }
 .action.warn { background: rgba(255, 193, 77, 0.16); color: #ffc14d; }
 .row .warn ~ .row-sub { color: #ffc14d; }
 .slider-number { width: 52px; height: 30px; box-sizing: border-box; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; background: rgba(255,255,255,0.06); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
@@ -166,7 +166,7 @@ button { font: inherit; color: inherit; }
 .plugin { cursor: pointer; }
 .plugin-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .chevron { font-size: 22px; color: var(--quiet); line-height: 1; }
-.row.plugin:hover .chevron { color: var(--text); }
+:where(html:not(.no-pointer, .mouse-rests)) .row.plugin:hover .chevron { color: var(--text); }
 
 .search-input { width: 100%; text-align: left; padding: 0 10px; height: 36px; margin-top: 6px; font-weight: 500; }
 
@@ -188,7 +188,7 @@ button { font: inherit; color: inherit; }
 .row:not(.row + .row) { border-top-left-radius: 12px; border-top-right-radius: 12px }
 .row:not(:has(+ .row)) { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; border-bottom-color: transparent }
 .row.focus { background: var(--focus); box-shadow: inset 0 0 0 2px var(--ring),0 4px 20px var(--glow); border-radius: 12px; border-bottom-color: transparent; position: relative; z-index: 1 }
-.row.plugin:hover:not(.focus) { background: var(--hover) }
+:where(html:not(.no-pointer, .mouse-rests)) .row.plugin:hover:not(.focus) { background: var(--hover) }
 .heading { color: var(--head) }
 .row.focus .chevron { color: var(--ring) }
 .seg { border-radius: 9px; background: var(--track); box-shadow: 0 0 0 3px var(--track) }
@@ -203,7 +203,7 @@ button { font: inherit; color: inherit; }
 .slider-number { border-radius: 8px; background: var(--track); border-color: transparent }
 .hint { color: var(--muted) }
 .back.focus { background: var(--focus); box-shadow: inset 0 0 0 2px var(--ring); }
-.cycle-arrow:hover, .cycle:hover, .action:hover { background: var(--hover); }
+:where(html:not(.no-pointer, .mouse-rests)) .cycle-arrow:hover, :where(html:not(.no-pointer, .mouse-rests)) .cycle:hover, :where(html:not(.no-pointer, .mouse-rests)) .action:hover { background: var(--hover); }
 .meter { border-bottom-color: var(--line); }
 .meter-bar { background-color: var(--track); }
 .note.info { background: var(--card); color: var(--head); }

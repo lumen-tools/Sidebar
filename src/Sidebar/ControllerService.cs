@@ -19,6 +19,8 @@ public sealed class ControllerService : IDisposable
     private readonly ushort[] _previous = new ushort[4];
 
     private ushort _held;
+    private ushort _fromBefore; // directions held since before the panel opened (walking in the game): they move nothing in it
+    private bool _wasOpen;
     private DateTime _heldSince, _lastRepeat;
 
     public event Action? ToggleRequested;
@@ -92,7 +94,11 @@ public sealed class ControllerService : IDisposable
         }
 
         if (_capture is not null || _quiet) { _held = 0; if (held == 0) _quiet = false; return; }
-        if (PanelOpen) Directions(combined);
+        var open = PanelOpen;
+        if (open && !_wasOpen) _fromBefore = combined;
+        _wasOpen = open;
+        _fromBefore &= combined;
+        if (open) Directions((ushort)(combined & ~_fromBefore));
         else _held = 0;
     }
 

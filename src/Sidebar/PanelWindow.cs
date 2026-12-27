@@ -631,6 +631,7 @@ public sealed class PanelWindow : Window
         _graceUntil = StartGrace > TimeSpan.Zero ? DateTime.UtcNow + StartGrace : default;
         StartGrace = TimeSpan.Zero;
         _slidingIn = true;
+        GetCursorPos(out _mouseRests);
         OpenChanged?.Invoke(true);
         Show();
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, _xHidden, _top, _width, _height, Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
@@ -639,7 +640,7 @@ public sealed class PanelWindow : Window
             SetNoActivate(true);
             _input = new PanelInput(_web, anchor, _xShown, _top, _width, _height, r.Left, scale * zoom, _excludedFromCapture, key => ShortcutKey?.Invoke(key) == true,
                 () => { if (_open && _input is not null) GameWentAway(); },
-                () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } });
+                () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } }) { MouseUsed = () => Send(new { type = "mouse" }) };
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
         }
         else
@@ -753,6 +754,29 @@ public sealed class PanelWindow : Window
     // as a click elsewhere does when the panel has the focus.
     private System.Windows.Threading.DispatcherTimer? _outsideWatch;
     private IntPtr _lastFront;
+
+    // The page gets mouse events too when it only slides under a resting pointer. It is told once the mouse was really moved.
+    private MousePoint _mouseRests;
+    private System.Windows.Threading.DispatcherTimer? _mouseWatch;
+
+    private void WatchMouse()
+    {
+        if (_input is not null) return; // over a game, PanelInput sees every movement itself
+        if (_mouseWatch is null)
+        {
+            _mouseWatch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            _mouseWatch.Tick += (_, _) =>
+            {
+                if (_open && (!GetCursorPos(out var now) || (now.X == _mouseRests.X && now.Y == _mouseRests.Y))) return;
+                _mouseWatch.Stop();
+                if (_open) Send(new { type = "mouse" });
+            };
+        }
+        _mouseWatch.Start();
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct MousePoint { public int X, Y; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out MousePoint point);
 
     private void StartOutsideWatch()
     {
@@ -928,7 +952,7 @@ public sealed class PanelWindow : Window
             {
                 if (generation != _slideGeneration) return;
                 _slidingIn = false;
-                if (_open) { SlideInFinished?.Invoke(); LogShown(); }
+                if (_open) { WatchMouse(); SlideInFinished?.Invoke(); LogShown(); }
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
                 if (!_open) { Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); LetThrough(false); }
             });

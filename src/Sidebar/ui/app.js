@@ -1515,8 +1515,12 @@ function render() {
 
 // Whether the mouse itself was moved. A page that slides or scrolls under a resting pointer sends mouse events too: the
 // panel opened with the selection on whatever row came to lie under it.
-let mouseAt = null;
+// While the panel slides under a resting pointer that cannot be seen here (at 175 % the positions are rounded and jump by one):
+// until the app has seen the mouse itself move, no mouse event counts and nothing lights up under the pointer.
+let mouseAt = null, mouseUsed = false;
+function useMouse(on) { mouseUsed = on; mouseAt = pointerAt = null; document.documentElement.classList.toggle("mouse-rests", !on); }
 function mouseMoved(e) {
+  if (!mouseUsed) return false;
   const from = mouseAt;
   mouseAt = { x: e.screenX, y: e.screenY };
   return !!from && Math.abs(from.x - e.screenX) + Math.abs(from.y - e.screenY) > 0;
@@ -1526,6 +1530,7 @@ function mouseMoved(e) {
 let pointerAt = null;
 const showPointer = (on) => { document.documentElement.classList.toggle("no-pointer", !on); if (!on) pointerAt = null; };
 document.addEventListener("mousemove", (e) => {
+  if (!mouseUsed) return;
   if (pointerAt && (pointerAt.x !== e.screenX || pointerAt.y !== e.screenY)) showPointer(true);
   pointerAt = { x: e.screenX, y: e.screenY };
 }, true);
@@ -1834,7 +1839,10 @@ if (host) {
       if (page === "sound" || page === "home") render();
     } else if (msg.type === "meter") {
       updateMeter(msg);
+    } else if (msg.type === "mouse") {
+      useMouse(true);
     } else if (msg.type === "hidden") {
+      useMouse(false);
       rememberPlace();
       if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
     } else if (msg.type === "nav") {
@@ -1842,6 +1850,7 @@ if (host) {
       nav(msg.key);
     } else if (msg.type === "shown") {
       shownAt = performance.now();
+      useMouse(false);
       showPointer(false);
       if (state.showSetup) { page = "setup"; focusIndex = 0; send({ type: "components" }); render(); }
       else { send({ type: "components" }); reopen(); }
