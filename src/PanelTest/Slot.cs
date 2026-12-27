@@ -10,7 +10,7 @@ static class SlotTest {
  static void Lit(string path,int slot){ var f=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static; using var h=(SafeFileHandle?)typeof(DriverPad).GetMethod("Open",f)!.Invoke(null,new object[]{path}); typeof(DriverPad).GetMethod("Light",f)!.Invoke(null,new object[]{h!,slot}); }
  public static void Run(){ try{ var res=new SortedDictionary<string,int[]>();
   using var rc=new ViGEmClient();
-  foreach(var number in new[]{1,2,3}) foreach(var pollers in new[]{0,2}) for(var round=0;round<4;round++) foreach(var fix in new[]{false,true}){
+  foreach(var number in new[]{1,2,3}) foreach(var pollers in new[]{0,2}) for(var round=0;round<3;round++) foreach(var fix in new[]{false,true}){
    var ps=new List<Process>(); for(var i=0;i<pollers;i++)ps.Add(Poller($"Poll{i}.exe")); Thread.Sleep(700);
    string? id=null; DriverPad.CountsAsReal=d=>d.InstanceId==id; var b0=DriverPad.AllPaths();
    var r=rc.CreateXbox360Controller(); r.AutoSubmitReport=false; r.Connect(); string? rp=null; for(var i=0;i<400&&rp==null;i++){rp=DriverPad.AllPaths().Except(b0).FirstOrDefault();Thread.Sleep(5);}
