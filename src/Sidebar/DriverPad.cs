@@ -195,6 +195,17 @@ internal static class DriverPad
         catch (Exception ex) { Log.Error("[controller] slot could not be set", ex); return false; }
     }
 
+    /// <summary>
+    /// A program that notices the new virtual controller a moment later (any that reads controllers) may give it another slot,
+    /// the one after the real one. A game started then finds the first slot empty. Tells whether it had to be put right.
+    /// </summary>
+    public static bool KeepPlace(string virtualPath, int place)
+    {
+        using (var pad = Open(virtualPath))
+            if (pad is null || PlaceOf(pad, VersionOf(pad)) == place) return false;
+        return GivePlace(virtualPath, place);
+    }
+
     /// <summary>The virtual controllers are gone: the real ones have the first slots again.</summary>
     public static void FirstPlaces()
     {

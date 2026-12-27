@@ -447,11 +447,23 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
+                if (Environment.TickCount64 - _keptPlaces >= 250) KeepPlaces();
                 Thread.Sleep(any ? 1 : 50);
             }
         }
         catch (Exception ex) { Log.Error("[controller] bridge stopped", ex); }
         finally { timeEndPeriod(1); }
+    }
+
+    private long _keptPlaces;
+
+    /// <summary>The virtual controllers stay in the slots of the real ones: other programs may move them (see DriverPad.KeepPlace).</summary>
+    private void KeepPlaces()
+    {
+        _keptPlaces = Environment.TickCount64;
+        for (var place = 0; place < 4; place++)
+            if (_plugged[place]?.Path is { } path && DriverPad.KeepPlace(path, place))
+                Log.Once("kept-place", $"[controller] another program had moved the virtual controller out of place {place + 1}: put back");
     }
 
     private void Pass(int place, bool open, bool wasOpen)
