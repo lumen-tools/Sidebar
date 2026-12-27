@@ -210,7 +210,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         _askedUsers = Environment.TickCount64;
-        _users = RealIds().Any(id => SonyPad.Kind(id) == 0) ? PadUsers.Find() : new();
+        _users = RealIds().Count > 0 ? PadUsers.Find() : new();
         var before = _leftAlone;
         HideRealControllers();
         _hidHide!.IsActive = true;
