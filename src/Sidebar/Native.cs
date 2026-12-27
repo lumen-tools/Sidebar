@@ -85,6 +85,18 @@ internal static class Native
         var name = new StringBuilder(256);
         return GetClassNameW(hWnd, name, name.Capacity) > 0 ? name.ToString() : "";
     }
+
+    /// <summary>
+    /// A part of Windows itself (Start, Search, Widgets, the taskbar). These never get the focus back: closed ones stay in
+    /// front unseen and take the next keys, as if the Windows key had been pressed.
+    /// </summary>
+    public static bool IsShellSurface(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return false;
+        if (ClassOf(hWnd) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow") return true;
+        return System.IO.Path.GetFileNameWithoutExtension(GetProcessPath(PidOf(hWnd)) ?? "").ToLowerInvariant()
+            is "searchhost" or "searchapp" or "startmenuexperiencehost" or "shellexperiencehost" or "shellhost" or "widgets" or "widgetboard";
+    }
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
 

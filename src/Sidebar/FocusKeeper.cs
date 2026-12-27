@@ -19,12 +19,17 @@ internal static class FocusKeeper
             var helperPid = (uint)helper.Id;
             var until = DateTime.UtcNow + within;
             var before = IntPtr.Zero; // the last window in front that is not the helper's
+            var seen = IntPtr.Zero;
             var tries = 0;
             var logged = false;
             while (DateTime.UtcNow < until && !helper.HasExited)
             {
                 var front = Native.GetForegroundWindow();
-                if (front != IntPtr.Zero && Native.PidOf(front) != helperPid) { before = front; tries = 0; }
+                if (front != IntPtr.Zero && Native.PidOf(front) != helperPid)
+                {
+                    if (front != seen) { seen = front; if (!Native.IsShellSurface(front)) before = front; }
+                    tries = 0;
+                }
                 else if (front != IntPtr.Zero && before != IntPtr.Zero && Native.IsWindow(before)
                          && Native.PidOf(before) != (uint)Environment.ProcessId && tries < 20)
                 {
