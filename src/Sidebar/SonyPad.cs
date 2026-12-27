@@ -20,6 +20,22 @@ internal sealed class SonyPad : IDisposable
         return Ps4.Any(Has) ? 4 : Ps5.Any(Has) ? 5 : 0;
     }
 
+    /// <summary>No other program has it open.</summary>
+    public static bool Free(string id)
+    {
+        for (var tries = 0; tries < 20; tries++)
+        {
+            foreach (var path in DriverPad.HidPaths().Where(p => Kind(p) > 0))
+            {
+                try { if (!Nefarius.Utilities.DeviceManagement.PnP.PnPDevice.GetDeviceByInterfaceId(path).InstanceId.Equals(id, StringComparison.OrdinalIgnoreCase)) continue; } catch { continue; }
+                using var alone = CreateFileW(path, 0xC0000000, 0 /* not shared */, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                return !alone.IsInvalid;
+            }
+            Thread.Sleep(150); // it is just coming back
+        }
+        return true;
+    }
+
     private readonly SafeFileHandle _handle;
     private readonly System.IO.FileStream _stream;
     private readonly int _kind, _outLength;

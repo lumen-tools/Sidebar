@@ -435,28 +435,61 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>
-    /// Takes a new controller away from the programs that have opened it already: switched off and on once, it is hidden when
-    /// it comes back. Never done to a handheld's built-in one, which is known from the start.
+    /// Takes a controller away from the programs that have opened it already: switched off and on, or plugged out and in by
+    /// Windows, it is hidden when it comes back. Never done to a handheld's built-in one.
     /// </summary>
     private static bool LetGo(int place)
     {
         if (DriverPad.IdOf(place) is not { } id) return false;
-        if (Handheld.Is && DriverPad.Count < 2 && !DriverPad.IsSony((uint)place)) return true; // the built-in one, set up anew by its maker's software
-        try
+        var sony = DriverPad.IsSony((uint)place);
+        if (Handheld.Is && DriverPad.Count < 2 && !sony) return true; // the built-in one, set up anew by its maker's software
+        DriverPad.LetGo(place);
+        if (sony && SonyPad.Free(id)) return true;
+        foreach (var (name, take) in new (string, Func<string, bool>)[] { ("switched off and on", SwitchedOffAndOn), ("plugged out and in", PluggedOutAndIn) })
         {
-            var device = PnPDevice.GetDeviceByInstanceId(id);
             DriverPad.LetGo(place);
-            try { device.Disable(); Thread.Sleep(200); }
-            finally
-            {
-                for (var i = 0; i < 5; i++) try { device.Enable(); break; } catch when (i < 4) { Thread.Sleep(300); }
-            }
-            Log.Info($"[controller] place {place + 1}: new controller, taken away from the programs that had opened it");
+            try { if (!take(id)) continue; }
+            catch (Exception ex) { Log.Info($"[controller] {id} could not be {name} ({ex.Message})"); continue; }
+            Thread.Sleep(300);
+            if (sony && !SonyPad.Free(id)) { Log.Info($"[controller] {name}, but a program still has it"); continue; }
+            Log.Info($"[controller] place {place + 1}: {name}, taken away from the programs that had opened it");
             for (var i = 0; i < 100; i++) { if (DriverPad.Read((uint)place, out _) == 0) return true; Thread.Sleep(50); }
             return true;
         }
-        catch (Exception ex) { Log.Info($"[controller] {id} is in use ({ex.Message})"); return false; }
+        return false;
     }
+
+    private static bool SwitchedOffAndOn(string id)
+    {
+        if (CM_Locate_DevNodeW(out var node, id, 0) != 0) return false;
+        var result = CM_Disable_DevNode(node, 0x1 | 0x4 /* without asking the programs, nor the user */);
+        if (result != 0) { Log.Info($"[controller] {id} could not be switched off ({result})"); return false; }
+        Thread.Sleep(200);
+        for (var i = 0; i < 10 && CM_Enable_DevNode(node, 0) != 0; i++) Thread.Sleep(300);
+        return true;
+    }
+
+    private static bool PluggedOutAndIn(string id)
+    {
+        var device = PnPDevice.GetDeviceByInstanceId(id);
+        for (var i = 0; i < 5 && device is not null; i++)
+        {
+            // The device at the port itself, not one part of it.
+            if (device.InstanceId.StartsWith("USB\\VID", StringComparison.OrdinalIgnoreCase) && !device.InstanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase)
+                && !device.InstanceId.Contains("&IG_", StringComparison.OrdinalIgnoreCase))
+            {
+                device.ToUsbPnPDevice().CyclePort();
+                Thread.Sleep(1000);
+                return true;
+            }
+            device = device.Parent as PnPDevice;
+        }
+        return false; // Bluetooth has no port
+    }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string id, uint flags);
+    [DllImport("cfgmgr32.dll")] private static extern int CM_Disable_DevNode(uint node, uint flags);
+    [DllImport("cfgmgr32.dll")] private static extern int CM_Enable_DevNode(uint node, uint flags);
 
     private void Remove(int place)
     {

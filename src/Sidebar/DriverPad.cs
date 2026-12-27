@@ -234,6 +234,8 @@ internal static class DriverPad
         return DeviceIoControl(handle, SetState, ask, ask.Length, null, 0, out _, IntPtr.Zero);
     }
 
+    public static List<string> HidPaths() => Listed(HidInterface);
+
     /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>
     public static HashSet<string> AllPaths() => Listed(Interface).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
