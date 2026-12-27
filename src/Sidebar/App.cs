@@ -104,7 +104,8 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
-        _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
+        // Only for a game that still has the real controller (it ran before Sidebar); others have the virtual one.
+        _padFocus = new PadFocus { Game = () => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
