@@ -17,9 +17,6 @@ internal sealed class GamepadCursor : IDisposable
     public volatile bool PanelOpen;
     /// <summary>A game is in front (it may read the mouse's movements themselves, not the pointer's place).</summary>
     public Func<bool>? InGame { get; set; }
-    /// <summary>Something is about to be sent after a rest of at least half a second.</summary>
-    public event Action? Starts;
-    private long _sentAt;
 
     public GamepadCursor()
     {
@@ -68,11 +65,6 @@ internal sealed class GamepadCursor : IDisposable
                     leftTrigger = Math.Max(leftTrigger, pad.bLeftTrigger);
                 }
 
-                if (x != 0 || y != 0 || scroll != 0 || rightTrigger >= Pressed || leftTrigger >= Pressed)
-                {
-                    if (Environment.TickCount64 - _sentAt > 500 && !_left && !_right) { Starts?.Invoke(); Thread.Sleep(20); }
-                    _sentAt = Environment.TickCount64;
-                }
                 if (x != 0 || y != 0)
                 {
                     var speed = GetSystemMetrics(1 /* CYSCREEN */) * 1.3; // pixels a second with the stick pushed all the way
