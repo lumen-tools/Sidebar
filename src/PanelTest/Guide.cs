@@ -1,4 +1,4 @@
-using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.Xbox360;
+using System.Linq; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.Xbox360;
 namespace Sidebar;
 /// What a program sees from outside when the Xbox button is pressed: once, twice, held. No reading of the controller.
 static class GuideTest {
@@ -12,13 +12,19 @@ static class GuideTest {
   void Press(int ms){ lock(log)log.Add($"{sw.ElapsedMilliseconds} ms: PRESS"); pad.SetButtonState(Xbox360Button.Guide,true); pad.SubmitReport(); Thread.Sleep(ms); pad.SetButtonState(Xbox360Button.Guide,false); pad.SubmitReport(); lock(log)log.Add($"{sw.ElapsedMilliseconds} ms: let go"); }
   void Do(string n,Action a,int wait=4000){ lock(log)log.Clear(); last=""; sw.Restart(); Thread.Sleep(300); a(); Thread.Sleep(wait); I("---- "+n); lock(log)foreach(var l in log)I("   "+l); }
   void Front(){ foreach(var q in Process.GetProcessesByName("notepad"))if(q.MainWindowHandle!=0){FseTest.Keys(0x12);SetForegroundWindow(q.MainWindowHandle);} Thread.Sleep(1200); }
-  string GI(){ return ""; }
+  var two=c.CreateXbox360Controller(); two.AutoSubmitReport=false;
+  void Both(int apart){ lock(log)log.Add($"{sw.ElapsedMilliseconds} ms: PRESS both"); foreach(var v in new[]{true,false}){ pad.SetButtonState(Xbox360Button.Guide,v); pad.SubmitReport(); if(apart>0)Thread.Sleep(apart); two.SetButtonState(Xbox360Button.Guide,v); two.SubmitReport(); Thread.Sleep(90);} }
+  void Close(){ for(var i=0;i<3&&N(Native.GetForegroundWindow()).StartsWith("GameBar");i++){ FseTest.Keys(0x1B); Thread.Sleep(1200);} Front(); }
+  void Procs()=>I("processes: "+string.Join(", ",Process.GetProcesses().Where(q=>q.ProcessName.Contains("GameBar",StringComparison.OrdinalIgnoreCase)||q.ProcessName.Contains("gameinput",StringComparison.OrdinalIgnoreCase)).Select(q=>q.ProcessName+" "+q.Id)));
   int X(int n){ var got=0; for(var i=0;i<n;i++){ pad.SetButtonState(Xbox360Button.Y,true); pad.SubmitReport(); var hit=false; for(var j=0;j<18;j++){ for(uint k=0;k<4;k++)if(Native.XInputGetState(k,out var st)==0&&(st.Gamepad.wButtons&0x8000)!=0)hit=true; Thread.Sleep(5);} if(hit)got++; pad.SetButtonState(Xbox360Button.Y,false); pad.SubmitReport(); Thread.Sleep(90);} return got; }
-  void Bar(){ FseTest.Keys(0x5B,0x47); }
-  void Round(string m){ Front(); I($"==== {m}: before: front {N(Native.GetForegroundWindow())}, seen {Bars()}, Y reaches Sidebar {X(5)}/5");
-   for(var r=0;r<3;r++){ Front(); var t=Stopwatch.StartNew(); Bar(); var at=-1L; while(t.ElapsedMilliseconds<5000&&at<0){ if(N(Native.GetForegroundWindow()).StartsWith("GameBar"))at=t.ElapsedMilliseconds; Thread.Sleep(5);} I($"{m} {r}: Game Bar in front after {at} ms: {N(Native.GetForegroundWindow())}, seen {Bars()}"); if(at<0)continue;
-    I($"   without the focus: Y {X(4)}/4"); using(var pf=new PadFocus{Always=true,Wanted=true,Game=()=>Native.PidOf(Native.GetForegroundWindow())}){ Thread.Sleep(150); I($"   with the focus: Y {X(4)}/4, front {N(Native.GetForegroundWindow())}, seen {Bars()}"); } Thread.Sleep(400); I($"   given back: front {N(Native.GetForegroundWindow())}, seen {Bars()}, Y {X(3)}/3"); Bar(); Thread.Sleep(1500); I($"   closed: front {N(Native.GetForegroundWindow())}, seen {Bars()}"); }
-   for(var r=0;r<6;r++){ Bar(); Thread.Sleep(200); Bar(); Thread.Sleep(900);} Front(); Bar(); Thread.Sleep(3000); I($"{m}: after opening it twice quickly, 6 times, it still opens: front {N(Native.GetForegroundWindow())}, seen {Bars()}"); FseTest.Keys(0x1B); Thread.Sleep(1000); }
+  void Round(string m){ Procs(); Front(); Do(m+": Windows + G",()=>FseTest.Keys(0x5B,0x47),6000); Procs(); Close();
+   for(var r=0;r<3;r++){ Do($"{m}: ONE controller {r}",()=>Press(90)); Close(); }
+   two.Connect(); Thread.Sleep(4000);
+   foreach(var ap in new[]{0,0,4,15}){ Do($"{m}: TWO at once, {ap} ms apart",()=>Both(ap)); Close(); }
+   Do($"{m}: two there, one pressed",()=>Press(90)); Close();
+   two.Disconnect(); Thread.Sleep(3000); Do($"{m}: ONE again",()=>Press(90));
+   if(N(Native.GetForegroundWindow()).StartsWith("GameBar")){ I($"   without the focus: Y {X(4)}/4, front {N(Native.GetForegroundWindow())}"); using(var pf=new PadFocus{Always=true,Wanted=true,Game=()=>Native.PidOf(Native.GetForegroundWindow())}){ Thread.Sleep(150); I($"   with the focus: Y {X(4)}/4, front {N(Native.GetForegroundWindow())}, seen {Bars()}"); } Thread.Sleep(400); I($"   given back: front {N(Native.GetForegroundWindow())}, seen {Bars()}"); }
+   Close(); }
   foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} Process.Start("notepad.exe"); Thread.Sleep(4000); pad.Connect(); Thread.Sleep(5000);
   Round("DESKTOP"); I("XBOX MODE "+FseTest.Enter()); Thread.Sleep(3000); foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} Process.Start("notepad.exe"); Thread.Sleep(6000); Round("XBOX MODE "+XboxMode.Active); on=false;
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }

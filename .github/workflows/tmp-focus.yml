@@ -15,6 +15,7 @@ jobs:
           $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
           if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
           if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
           Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
           exit 0
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
