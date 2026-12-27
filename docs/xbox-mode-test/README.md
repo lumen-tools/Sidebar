@@ -60,3 +60,14 @@ Vorne `WWAHost.exe` (CoreWindow): kein Kindfenster möglich (Fehler 5).
 Xbox-Treiber, liest die Beschreibung und schaltet ihn ein, verlangt dann aber die Echtheitsprüfung (Befehl `0x06`).
 Die kann nur ein echter Controller mit Sicherheitschip bestehen. Ohne sie schaltet Windows das Gerät wieder ab, auch wenn
 der Controller angibt, sie nicht zu unterstützen. Die Prüfung nicht fälschen; für GIP mit einem echten Gerät testen.
+
+## Game Bar, Taskansicht und Xbox-Taste
+
+`Guide.cs` drückt die Xbox-Taste an einem ViGEm-Controller und misst, was die Game Bar tut, auf dem Desktop und im Xbox-Modus,
+auch mit dem echten Sidebar.
+
+- Die Game Bar geht auf dem Runner auf und lässt sich mit dem virtuellen Controller bedienen. Die Taskansicht auch.
+- `EnumWindows` zeigt ihr Fenster nicht, `GetForegroundWindow` ändert sich nicht. `FindWindowEx` findet es (GameBar.exe, nicht verdeckt).
+- Zwei Controller, die dasselbe melden: Sie geht auf und nach 0,2 Sekunden wieder zu, das Steuerkreuz springt zwei Felder.
+- Bilder: als JPEG in Base64 ins Log schreiben (`Pic`), Artefakte lassen sich in der Claude-Umgebung nicht herunterladen.
+- Auf dem Runner geht immer wieder ein `wsl.exe`-Fenster auf: per „Image File Execution Options“ auf `systray.exe` umlenken.

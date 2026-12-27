@@ -245,8 +245,9 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 ## Xbox mode (full screen experience)
 
-- **Opening the panel:** **View + Y** (or the shortcut you chose), the same as everywhere else. Sidebar leaves the Xbox button alone: Windows already
-  uses it for Game Bar and Xbox mode.
+- **Opening the panel:** **press the Xbox button twice**, or **View + Y** (or the shortcut you chose). Windows gives some
+  controllers, such as an Xbox controller with the Xbox Wireless Adapter, only to the program in front here: View + Y does
+  not arrive while a game runs, the Xbox button does. Pressed once, it opens the Game Bar as always.
 - **Start with Windows:** Sidebar starts through a scheduled task at sign-in, not through the startup apps list, which
   Xbox mode holds back until the desktop.
 - **Windows:** the panel, the overlay, the shader and Lossless Scaling's picture are tool windows above the game, not
@@ -257,7 +258,7 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 | | Controller | Keyboard |
 | --- | --- | --- |
-| Open / close | View + Y | Insert |
+| Open / close | Xbox button twice, or View + Y | Insert |
 | Move | D-pad or left stick | Arrow keys |
 | Change a value | Left / right | Left / right |
 | Open a plugin, toggle, press | A | Enter |

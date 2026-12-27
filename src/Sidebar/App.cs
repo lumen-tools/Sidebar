@@ -54,6 +54,7 @@ public sealed class App : Application
     private SteamInput? _steamInput;
     private GamepadCursor? _cursor;
     private PadFocus? _padFocus;
+    private GameBarWatch? _gameBar;
     private GameTracker? _games;
     private ScalingQuestion? _scaling;
     private readonly ProfileStore _profiles = new();
@@ -234,6 +235,9 @@ public sealed class App : Application
             // Once a second while the panel is open (as in Virtual Surround Host).
             if (++_meterTicks % 20 == 1) CheckDevices();
         };
+        SetXboxTwice(_profiles.XboxTwice);
+        _gameBar = new GameBarWatch();
+        _gameBar.Twice += () => Dispatcher.BeginInvoke(() => TogglePanel("the Xbox button, pressed twice"));
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });
 
@@ -402,6 +406,9 @@ public sealed class App : Application
 
     private DateTime _lastToggle;
 
+    /// <summary>The Xbox button pressed twice opens and closes the panel (GameBarWatch).</summary>
+    private void SetXboxTwice(bool on) => GameBarWatch.Enabled = on;
+
     private void TogglePanel(string why)
     {
         if (_panel is null) return;
@@ -535,6 +542,11 @@ public sealed class App : Application
                 _controller?.Capture(_padNote == "asking");
                 _shortcut?.Capture(false);
                 _shortcutNote = "";
+                PushState();
+                break;
+            case "xboxTwice" when msg.TryGetProperty("value", out var twice):
+                _profiles.XboxTwice = twice.ValueKind == JsonValueKind.True;
+                SetXboxTwice(_profiles.XboxTwice);
                 PushState();
                 break;
             case "padRemove": // only the controller's: the keyboard always has one
@@ -729,6 +741,7 @@ public sealed class App : Application
                 _profiles.ResetAll();
                 if (_shortcut is not null) _shortcut.Keys = _profiles.PanelKeys;
                 ControllerService.Shortcut = _profiles.PadButtons;
+                SetXboxTwice(_profiles.XboxTwice);
                 _engines.ResetSettings();
                 ApplyCurrent();
                 PushState();
@@ -1033,6 +1046,7 @@ public sealed class App : Application
             hotkeyNote = _shortcutNote,
             padShortcut = PadChord.Describe(_profiles.PadButtons),
             padNote = _padNote,
+            xboxTwice = _profiles.XboxTwice,
             version = VersionText,
             showSetup = _showSetup,
             // For the FPS limit and the adaptive target: the refresh rate of the game's monitor.
@@ -1213,6 +1227,7 @@ public sealed class App : Application
         _quitWait?.Unregister(null);
         _cursor?.Dispose();
         _padFocus?.Dispose();
+        _gameBar?.Dispose();
         _controller?.Dispose();
         _steamInput?.Dispose();
         _bridge?.Dispose();

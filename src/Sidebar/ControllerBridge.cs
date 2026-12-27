@@ -70,6 +70,7 @@ internal sealed class ControllerBridge : IDisposable
     private readonly bool[] _absent = new bool[4]; // no controller here since Sidebar runs: the next one is just being plugged in
     private readonly long[] _arrived = new long[4];
     private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
+    private readonly bool[] _xboxDown = new bool[4];
     private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
 
     private volatile bool _leftAlone; // a program had the real controller first: nothing hidden, no virtual one
@@ -129,7 +130,14 @@ internal sealed class ControllerBridge : IDisposable
         foreach (var line in lines)
         {
             if (line == "deactivate") continue;
-            if (line.StartsWith("app:")) { if (apps.Contains(line[4..], StringComparer.OrdinalIgnoreCase)) _allowed.Add(line[4..]); }
+            if (line.StartsWith("app:"))
+            {
+                var app = line[4..];
+                if (!apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
+                // Up to 2.5.0 (Build 579) Windows' own surfaces were let through.
+                if (Surfaces.Contains(Path.GetFileNameWithoutExtension(app), StringComparer.OrdinalIgnoreCase)) Try(() => _hidHide.RemoveApplicationPath(app));
+                else _allowed.Add(app);
+            }
             else if (blocked.Contains(line, StringComparer.OrdinalIgnoreCase)) _hidden.Add(line);
         }
         _wasActive = !lines.Contains("deactivate");
@@ -308,40 +316,27 @@ internal sealed class ControllerBridge : IDisposable
         return connected && HoldsReal(pid);
     }
 
-    private bool _surfacesAllowed;
+    private static readonly string[] Surfaces = ["explorer", "ShellHost", "GameBar", "XboxGameBarWidgets", "GameBarFTServer"];
 
     /// <summary>
-    /// The Game Bar and Windows' task view take no input from a virtual controller of ViGEmBus (known from Handheld
-    /// Companion too), so they may see the real one: they use it only while they are open themselves. Allowed after the
-    /// first virtual controller is plugged in: a program that has the real one open keeps it from being switched off.
+    /// Windows' own surfaces (the Game Bar, the task view) get the virtual controller like every program. Seeing the real one
+    /// too, they count every press twice: the Xbox button opens the Game Bar and closes it at once. Whichever had opened the
+    /// real one before it was hidden is parted from it.
     /// </summary>
-    private void AllowWindowsSurfaces()
+    private void TakeFromSurfaces()
     {
-        if (_surfacesAllowed || _hidHide is null) return;
-        _surfacesAllowed = true;
         try
         {
-            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            var programs = new List<string> { Path.Combine(windows, "explorer.exe"), Path.Combine(windows, "System32", "ShellHost.exe") };
-            // The Game Bar is a Store app: its folder has the version in its name.
-            using (var packages = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
-                foreach (var name in packages?.GetSubKeyNames().Where(n => n.StartsWith("Microsoft.XboxGamingOverlay_", StringComparison.OrdinalIgnoreCase)) ?? [])
-                {
-                    using var package = packages!.OpenSubKey(name);
-                    if (package?.GetValue("PackageRootFolder") is not string folder) continue;
-                    foreach (var exe in new[] { "GameBar.exe", "XboxGameBarWidgets.exe" }) programs.Add(Path.Combine(folder, exe));
-                }
-            var allowed = new List<string>();
-            foreach (var exe in programs.Where(File.Exists))
-            {
-                if (_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase)) continue;
-                try { _hidHide.AddApplicationPath(exe); _allowed.Add(exe); allowed.Add(Path.GetFileName(exe)); }
-                catch (Exception ex) { Log.Error($"[controller] {exe} could not be allowed", ex); }
-            }
-            SaveState();
-            Log.Info($"[controller] Windows' own surfaces see the real controller: {string.Join(", ", allowed)}");
+            var pids = new List<uint>();
+            foreach (var name in Surfaces) foreach (var p in Process.GetProcessesByName(name)) using (p) pids.Add((uint)p.Id);
+            var paths = DriverPad.RealPaths();
+            var had = Handles.At(paths, pids, close: true);
+            if (had.Count == 0) return;
+            Thread.Sleep(150);
+            var keeps = Handles.At(paths, pids, close: false);
+            Log.Info($"[controller] the real controller is taken from Windows' own surfaces: {string.Join(", ", had)}{(keeps.Count == 0 ? "" : "; still has it: " + string.Join(", ", keeps))}");
         }
-        catch (Exception ex) { Log.Error("[controller] Windows' own surfaces could not be allowed", ex); }
+        catch (Exception ex) { Log.Error("[controller] the real controller could not be taken from Windows' own surfaces", ex); }
     }
 
     /// <summary>The device entries of all real controllers: as Handheld Companion does it, the device and its parent (the USB or Bluetooth node).</summary>
@@ -438,7 +433,7 @@ internal sealed class ControllerBridge : IDisposable
                     try { if (!_users.Any(u => PadUsers.Runs(u.Pid, u.Started))) HideUnlessUsed(); }
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
-                var open = PanelOpen || CursorOn || !_leftAlone && GameHasReal();
+                var open = (PanelOpen || CursorOn) && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -506,9 +501,14 @@ internal sealed class ControllerBridge : IDisposable
         state.Gamepad.wButtons &= (ushort)~kept;
         if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
         if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
+        var xbox = (state.Gamepad.wButtons & 0x0400) != 0;
+        if (xbox && !_xboxDown[place]) GameBarWatch.Pressed();
+        var changed = xbox != _xboxDown[place];
+        _xboxDown[place] = xbox;
         if (open)
         {
-            if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
+            // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
+            if (!wasOpen || changed) { Neutral(pad); pad.SetButtonState(Xbox360Button.Guide, xbox); pad.SubmitReport(); }
             return;
         }
         if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
@@ -528,6 +528,7 @@ internal sealed class ControllerBridge : IDisposable
                 Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
                 return;
             }
+            TakeFromSurfaces();
             var plugged = VirtualPad.PlugIn(pad =>
             {
                 pad.AutoSubmitReport = false;
@@ -546,7 +547,6 @@ internal sealed class ControllerBridge : IDisposable
             var path = plugged.Path;
             var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
             Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
-            AllowWindowsSurfaces();
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
