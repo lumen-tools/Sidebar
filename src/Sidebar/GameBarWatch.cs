@@ -44,7 +44,7 @@ internal sealed class GameBarWatch : IDisposable
         {
             try { Look(); }
             catch (Exception ex) { Log.Once("game-bar", "[controller] Game Bar: " + ex.Message); }
-            Thread.Sleep(20);
+            Thread.Sleep(10); // pressed twice very fast, it is to be seen for only 30 ms
         }
     }
 
