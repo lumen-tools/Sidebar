@@ -62,6 +62,10 @@ internal static class RawPad
         catch (Exception ex) { Log.Error("[controller] raw input ended", ex); }
     }
 
+    private static volatile bool _watch;
+    /// <summary>The next input is logged: the controller works after it was plugged in again.</summary>
+    public static void Watch() => _watch = true;
+
     private static void Input(IntPtr handle)
     {
         const int header = 24, data = header + 8; // 64 bit: type, size, device, wParam; then the size and number of reports
@@ -86,6 +90,7 @@ internal static class RawPad
             _packet++;
         }
         PadSources.Set(PadSources.Raw, pad);
+        if (_watch) { _watch = false; Log.Info("[controller] the real controller gives input again"); }
         if (pad.wButtons != 0) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
     }
 

@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Nefarius.Drivers.HidHide;
+using Nefarius.Utilities.DeviceManagement.Extensions;
 using Nefarius.Utilities.DeviceManagement.PnP;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -227,8 +228,8 @@ internal sealed class ControllerBridge : IDisposable
     /// In Xbox mode Windows gives a controller's input only to the program in front, but Sidebar reads it through raw input
     /// (RawPad). So a game gets the virtual controller there, too. Steam (often the home app, running long before Sidebar)
     /// and Windows' own surfaces keep the real one, and while they are in front the virtual one reports nothing: no press
-    /// counts twice. Only the Xbox part (XUSB) is hidden: Sidebar reads the HID part. Nothing is plugged out and in again:
-    /// the controller built into a handheld gives nothing after that. A game that ran before keeps the real one (PadFocus).
+    /// counts twice. Only the Xbox part (XUSB) is hidden: Sidebar reads the HID part. Windows plugs the real one out and in
+    /// again once, as Handheld Companion does it: a game that has it open loses it, and the virtual one gets the first place.
     /// </summary>
     private void CheckMode()
     {
@@ -249,6 +250,7 @@ internal sealed class ControllerBridge : IDisposable
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         _knownReal.Clear();
         _leftAlone = leave;
+        _pluggedAgain = false;
         foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
         _hidden.Clear();
         if (xbox) AllowForXboxMode();
@@ -311,6 +313,7 @@ internal sealed class ControllerBridge : IDisposable
     public bool HoldsReal(uint pid)
     {
         if (_hidHide is null || !_running || _hidden.Count == 0) return true;
+        if (_pluggedAgain) return false; // whatever was open is closed since
         try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.StartTime.ToUniversalTime().Ticks < Interlocked.Read(ref _hiddenSince); }
         catch { return false; }
     }
@@ -520,7 +523,8 @@ internal sealed class ControllerBridge : IDisposable
             var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
             // Never on a handheld: its built-in controller gives no input after that until the maker's software sets it up
             // again (Legion Go S).
-            if (firstFree > realSlot && !Handheld.Is && !_xboxMode) switchedOff = SwitchRealOff(realSlot);
+            if (_xboxMode) { if (!_pluggedAgain) PlugAgain(); }
+            else if (firstFree > realSlot && !Handheld.Is) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -562,6 +566,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             }
             _slotOf[pad] = virtualSlot;
+            if (_xboxMode) SeeThatItIsBack();
             AllowWindowsSurfaces(); // before the real controller is switched on again: that is when they look for it
             if (!known && falseError)
             {
@@ -602,6 +607,44 @@ internal sealed class ControllerBridge : IDisposable
     private readonly Dictionary<IXbox360Controller, int> _slotOf = new(); // each virtual controller's slot (-1: not found)
 
     private int? _movedTo; // set by Add when the real controller came back in another slot
+
+    private volatile bool _pluggedAgain;
+
+    /// <summary>Windows plugs the real controllers out and in again. Returns when their place is free (or after 2 s).</summary>
+    private void PlugAgain()
+    {
+        var before = ConnectedSlots();
+        foreach (var pad in RealDevices())
+        {
+            // The Xbox part can be one function of a device: the port belongs to the device itself.
+            PnPDevice? at = pad;
+            var error = "no USB device";
+            var done = false;
+            for (var up = 0; up < 4 && at is not null && !done; up++)
+            {
+                if (at.InstanceId.StartsWith(@"USB\VID", StringComparison.OrdinalIgnoreCase) && !at.InstanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase))
+                    try { at.ToUsbPnPDevice().CyclePort(); done = true; }
+                    catch (Exception ex) { error = ex.Message; }
+                if (done) break;
+                try { at = at.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent ? PnPDevice.GetDeviceByInstanceId(parent) : null; }
+                catch { at = null; }
+            }
+            _pluggedAgain |= done;
+            Log.Info(done ? $"[controller] {pad.InstanceId}: plugged out and in again by Windows" : $"[controller] {pad.InstanceId} could not be plugged out and in ({error}): a program that has it open keeps it");
+        }
+        if (!_pluggedAgain) return;
+        for (var i = 0; i < 80 && (ConnectedSlots() & before) == before && before != 0; i++) Thread.Sleep(25);
+    }
+
+    private void SeeThatItIsBack()
+    {
+        if (!_pluggedAgain) return;
+        var since = Environment.TickCount64;
+        while (Environment.TickCount64 - since < 8000 && RealDevices().Count == 0) Thread.Sleep(100);
+        var back = RealDevices().Count > 0;
+        Log.Info(back ? $"[controller] the real controller is back after {Environment.TickCount64 - since} ms" : "[controller] the real controller has not come back within 8 s");
+        if (back) RawPad.Watch();
+    }
 
     /// <summary>Switches the real controllers off (their XInput devices) and waits until the slot is free.</summary>
     private List<PnPDevice> SwitchRealOff(int realSlot)
