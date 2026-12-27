@@ -234,6 +234,10 @@ internal static class DriverPad
         return DeviceIoControl(handle, SetState, ask, ask.Length, null, 0, out _, IntPtr.Zero);
     }
 
+    /// <summary>Every way a program can have a real controller open: the driver's device, its HID part, PlayStation controllers.</summary>
+    public static List<string> RealPaths() => Listed(Interface).Concat(Listed(HidInterface).Where(p => SonyPad.Kind(p) > 0 || p.Contains("ig_", StringComparison.OrdinalIgnoreCase)))
+        .Where(p => { try { return IsReal(PnPDevice.GetDeviceByInterfaceId(p)); } catch { return false; } }).ToList();
+
     public static List<string> HidPaths() => Listed(HidInterface);
 
     /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>

@@ -104,7 +104,7 @@ public sealed class App : Application
 
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
-        _bridge = new ControllerBridge();
+        _bridge = new ControllerBridge { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
         // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -11,52 +10,45 @@ namespace Sidebar;
 /// </summary>
 internal static class Handles
 {
-    /// <summary>The running game's process (0: none).</summary>
-    public static Func<uint> Game { get; set; } = () => 0;
-
-    /// <summary>Returns the names of the programs that had one of these devices open.</summary>
-    public static List<string> CloseAt(IReadOnlyCollection<SafeFileHandle> mine)
+    /// <summary>
+    /// Which of these programs have one of these devices open; with close, that is ended. Never asked about a game.
+    /// </summary>
+    public static List<string> At(IReadOnlyCollection<string> paths, IReadOnlyCollection<uint> programs, bool close)
     {
-        var closed = new List<string>();
-        var own = (uint)Environment.ProcessId;
-        var wanted = mine.Select(h => NameOf(h.DangerousGetHandle())).Where(n => n is { Length: > 0 }).ToHashSet();
-        if (wanted.Count == 0) return closed;
-        var all = All();
-        var first = mine.First().DangerousGetHandle();
-        var type = all.FirstOrDefault(h => h.Pid == own && h.Handle == first).Type;
-        if (type == 0) return closed;
-        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\";
-        using var me = Process.GetCurrentProcess();
-        foreach (var program in all.Where(h => h.Type == type && h.Pid != own && h.Pid > 4).GroupBy(h => h.Pid))
+        var found = new List<string>();
+        if (programs.Count == 0) return found;
+        var mine = paths.Select(p => CreateFileW(p, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)).Where(h => !h.IsInvalid).ToList();
+        try
         {
-            var pid = program.Key;
-            if (pid == Game()) continue;
-            string name;
-            try
+            var wanted = mine.Select(h => NameOf(h.DangerousGetHandle())).Where(n => n is { Length: > 0 }).ToHashSet();
+            if (wanted.Count == 0) return found;
+            var all = All();
+            var own = (uint)Environment.ProcessId;
+            var first = mine[0].DangerousGetHandle();
+            var type = all.FirstOrDefault(h => h.Pid == own && h.Handle == first).Type;
+            if (type == 0) return found;
+            foreach (var program in all.Where(h => h.Type == type && programs.Contains(h.Pid)).GroupBy(h => h.Pid))
             {
-                using var p = Process.GetProcessById((int)pid);
-                if (p.SessionId != me.SessionId || Native.GetProcessPath(pid) is not { } path || path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) continue;
-                name = System.IO.Path.GetFileName(path);
-            }
-            catch { continue; }
-            var process = OpenProcess(0x0040 /* duplicate handles */, false, pid);
-            if (process == IntPtr.Zero) continue;
-            try
-            {
-                foreach (var h in program)
+                var name = System.IO.Path.GetFileName(Native.GetProcessPath(program.Key)) ?? "?";
+                var process = OpenProcess(0x0040 /* duplicate handles */, false, program.Key);
+                if (process == IntPtr.Zero) { found.Add(name + " (does not allow it)"); continue; }
+                try
                 {
-                    if (!DuplicateHandle(process, h.Handle, GetCurrentProcess(), out var copy, 0, false, 2 /* same access */)) continue;
-                    string? its;
-                    try { its = NameOf(copy); } finally { CloseHandle(copy); }
-                    if (its is null || !wanted.Contains(its)) continue;
-                    if (!DuplicateHandle(process, h.Handle, GetCurrentProcess(), out var last, 0, false, 1 | 2 /* closes the source */)) continue;
-                    CloseHandle(last);
-                    if (!closed.Contains(name)) closed.Add(name);
+                    foreach (var h in program)
+                    {
+                        if (!DuplicateHandle(process, h.Handle, GetCurrentProcess(), out var copy, 0, false, 2 /* same access */)) continue;
+                        string? its;
+                        try { its = NameOf(copy); } finally { CloseHandle(copy); }
+                        if (its is null || !wanted.Contains(its)) continue;
+                        if (close && DuplicateHandle(process, h.Handle, GetCurrentProcess(), out var last, 0, false, 1 | 2 /* closes the source */)) CloseHandle(last);
+                        if (!found.Contains(name)) found.Add(name);
+                    }
                 }
+                finally { CloseHandle(process); }
             }
-            finally { CloseHandle(process); }
         }
-        return closed;
+        finally { foreach (var h in mine) h.Dispose(); }
+        return found;
     }
 
     // Asking for the name of a pipe that somebody waits at does not come back: asked on a thread that may be left behind.
@@ -102,6 +94,7 @@ internal static class Handles
         return new();
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint create, uint flags, IntPtr template);
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int what, IntPtr buffer, int size, out int needed);
     [DllImport("ntdll.dll")] private static extern int NtQueryObject(IntPtr handle, int what, IntPtr buffer, int size, out int needed);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
