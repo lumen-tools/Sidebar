@@ -1,4 +1,4 @@
-using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Windows; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.Xbox360;
+using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Windows; using Microsoft.Win32; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.Xbox360;
 namespace Sidebar;
 /// Which ways bring a controller to a program that is not in front, on the desktop and in Xbox mode?
 static unsafe class GiTest {
@@ -37,6 +37,13 @@ static unsafe class GiTest {
   Console.WriteLine($"READ {how}: (user {Environment.UserName}, session {Process.GetCurrentProcess().SessionId}) A down driver {dr}, XInput {x}, GameInput {g} (readings {gany}); Sidebar's ways {PadSources.TakeSeen()}");
  }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h,System.Text.StringBuilder s,int n); [DllImport("user32.dll")] static extern bool EnumWindows(EP p,IntPtr l); delegate bool EP(IntPtr h,IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] static extern void mouse_event(uint f,int x,int y,int d,IntPtr e); [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+ [ComImport,Guid("37c994e7-432b-4834-a2f7-dce1f13b834b"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ITip{ void Toggle(IntPtr h); }
+ [ComImport,Guid("5752238B-24F0-495A-82F1-2FD593056796"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPane{ [PreserveSig]int Advise(IntPtr w,IntPtr h,out int c); [PreserveSig]int AdviseHwnd(IntPtr w,IntPtr h,out int c); [PreserveSig]int Unadvise(int c); [PreserveSig]int Location(out R r); }
+ [StructLayout(LayoutKind.Sequential)] struct R{public int L,T,Rt,B;}
+ [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+ static R Keyboard(){ try{ var o=(IPane)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("D5120AA3-46BA-44C5-822D-CA8092C1FC72"))!)!; o.Location(out var r); return r; }catch(Exception e){ I("pane "+e.Message); return default; } }
+ static bool Out(R r)=>r.B-r.T>50;
+ static void ShowKeyboard(){ try{ if(Out(Keyboard()))return; Process.Start(new ProcessStartInfo(@"C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe"){UseShellExecute=true}); Thread.Sleep(2500); if(Out(Keyboard()))return; ((ITip)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("4ce576fa-83dc-4F88-951c-9d0782b4e376"))!)!).Toggle(GetDesktopWindow()); Thread.Sleep(2500); }catch(Exception e){I("keyboard "+e.Message);} }
  static string Title(IntPtr h){ var b=new System.Text.StringBuilder(300); GetWindowTextW(h,b,300); return b.ToString(); }
  static int Windows(string proc){ var n=0; EnumWindows((h,_)=>{ if(IsWindowVisible(h)&&Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(h))??"").Equals(proc,StringComparison.OrdinalIgnoreCase))n++; return true; },0); return n; }
  static void Click(int x,int y){ SetCursorPos(x,y); Thread.Sleep(200); mouse_event(2,0,0,0,0); Thread.Sleep(60); mouse_event(4,0,0,0,0); }
@@ -66,7 +73,7 @@ static unsafe class GiTest {
   var on=FseTest.Enter(); Thread.Sleep(3000); I("XBOX MODE "+on); Hits("Xbox mode, control");
   void Front(string f,string a,string proc){ if(f!="")try{ Process.Start(new ProcessStartInfo(f,a){UseShellExecute=true}); }catch(Exception e){I(f+": "+e.Message);} Thread.Sleep(6000);
    for(var t=0;t<6&&!F().StartsWith(proc,StringComparison.OrdinalIgnoreCase);t++){ foreach(var q in Process.GetProcessesByName(proc))if(q.MainWindowHandle!=0){ FseTest.Keys(0x12); SetForegroundWindow(q.MainWindowHandle); } Thread.Sleep(1500); } }
-  Round("XBOX MODE, Xbox app","cursorfocus");
+  using(var k=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\TabletTip\1.7")){ k.SetValue("EnableDesktopModeAutoInvoke",1); k.SetValue("TouchKeyboardTapInvoke",2); k.SetValue("TipbandDesiredVisibility",1); }
   File.WriteAllText(@"C:\t.html","<title>page</title><body style='margin:0;font-size:30px'><input id=i style='position:fixed;left:0;top:0;width:100vw;height:35vh' oninput=\"T()\"><select id=s style='position:fixed;left:0;top:35vh;width:100vw;height:30vh' onchange=\"T()\"><option>one<option>two<option>three</select><button style='position:fixed;left:0;top:65vh;width:100vw;height:35vh' onclick=\"c++;T()\">click</button><script>c=0;function T(){document.title='typed['+i.value+'] chosen['+s.value+'] clicks['+c+']'}</script>");
   Kill("WWAHost"); Front("msedge.exe","--no-first-run --app=file:///C:/t.html","msedge");
   foreach(var how in new[]{"cursor","cursorfocus"}){ Front("","","msedge"); var w=Native.GetForegroundWindow(); I($"---- {how}, in front {F()}, {Title(w)}"); int X=GetSystemMetrics(0)/2,Y=GetSystemMetrics(1);
@@ -75,5 +82,8 @@ static unsafe class GiTest {
    Click(X,Y*80/100); Thread.Sleep(500); Click(X,Y*80/100); Thread.Sleep(500); I("after two clicks on the button: "+Title(w)); var n0=Windows("msedge"); Click(X,Y*50/100); Thread.Sleep(1200); I($"menu: windows of the browser {n0} -> {Windows("msedge")} (one more = the menu stays open), in front {F()}"); FseTest.Keys(0x28); FseTest.Keys(0x0D); Thread.Sleep(600); I("menu with keys: "+Title(w));
    var o=p.StandardOutput.ReadToEnd(); p.WaitForExit(); Thread.Sleep(500); FseTest.Keys(0x46); Thread.Sleep(500); I("afterwards: "+Title(w));
    Front("","","msedge"); Round("XBOX MODE, page",how); }
-  for(var k=0;k<1;k++){ Front("notepad.exe","","notepad"); if(!F().StartsWith("notepad",StringComparison.OrdinalIgnoreCase)){I("no notepad in front: "+F());break;} var late=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"gireader frontlate"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})!; }
+  // The on-screen keyboard of Windows, clicked with the mouse: without Sidebar's focus and with it.
+  foreach(var how in new[]{"cursor","cursorfocus"}){ Front("","","msedge"); var w=Native.GetForegroundWindow(); int W=GetSystemMetrics(0),H=GetSystemMetrics(1); Click(W/2,H*20/100); Thread.Sleep(800); ShowKeyboard(); var r=Keyboard(); I($"==== on-screen keyboard, {how}: at {r.L},{r.T},{r.Rt},{r.B} of {W}x{H}, in front {F()}"); if(!Out(r)){ FseTest.Shot("kb"); continue; }
+   var p=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"gireader "+how){RedirectStandardOutput=true,UseShellExecute=false,CreateNoWindow=true})!; Thread.Sleep(4000); I($"after 4 s: keyboard still out {Out(Keyboard())}, in front {F()}, {Title(w)}");
+   for(var i=0;i<4;i++){ Click(r.L+(r.Rt-r.L)*(20+i*10)/100,r.T+(r.B-r.T)*45/100); Thread.Sleep(400); for(var j=0;j<4;j++){Set(true,0);Thread.Sleep(90);Set(false,0);Thread.Sleep(90);} } I("16 presses of A, each 0.4 to 1.1 s after a key of the on-screen keyboard (XInput = came past the block)"); Thread.Sleep(400); I($"four keys clicked: {Title(w)}, keyboard out {Out(Keyboard())}, in front {F()}"); var o=p.StandardOutput.ReadToEnd(); p.WaitForExit(); foreach(var l in o.Split('\n'))if(l.StartsWith("READ"))I(l.Trim()); Thread.Sleep(500); }
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
