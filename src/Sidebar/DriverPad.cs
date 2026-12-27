@@ -203,6 +203,13 @@ internal static class DriverPad
     }
 
     public static int Count { get { lock (Gate) return Pads.Count; } }
+    /// <summary>A PlayStation controller has this place.</summary>
+    public static bool IsSony(uint place)
+    {
+        if (!_started) Start();
+        lock (Gate) { foreach (var pad in Pads) if (pad.Place == place) return pad.Sony is not null; }
+        return false;
+    }
     public static string? IdOf(int place) { lock (Gate) return Pads.FirstOrDefault(p => p.Place == place)?.Id; }
 
     /// <summary>Closed for a moment, so that it can be switched off.</summary>
@@ -226,6 +233,8 @@ internal static class DriverPad
         byte[] ask = [0, (byte)(6 + place), 0, 0, 1 /* the light only */];
         return DeviceIoControl(handle, SetState, ask, ask.Length, null, 0, out _, IntPtr.Zero);
     }
+
+    public static List<string> HidPaths() => Listed(HidInterface);
 
     /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>
     public static HashSet<string> AllPaths() => Listed(Interface).ToHashSet(StringComparer.OrdinalIgnoreCase);

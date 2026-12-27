@@ -119,13 +119,13 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 - The setup installs HidHide and ViGEmBus (official, signed releases) where they are missing and asks for one restart.
   The uninstall removes them again only if Sidebar's setup installed them.
-- **One way for everything:** on the desktop and in Xbox mode, in every launcher and game, with a handheld's built-in controller or one
-  you plug in. The makers' own software (Legion Space, Armoury Crate) may keep running; the built-in controller is never switched off.
+- **In every launcher and game,** with a handheld's built-in controller or one you plug in. In Xbox mode Windows gives an Xbox controller's
+  input only to one program anyway: there it is not hidden, and Sidebar takes the input while the panel is out. The makers' own software (Legion Space, Armoury Crate) may keep running; the built-in controller is never switched off.
 - **Controllers:** Xbox controllers and all that present themselves as one, and PlayStation 4 and 5 controllers by cable or Bluetooth.
   Games see an Xbox controller: Xbox button names, no adaptive triggers, touchpad, gyro or vibration in the triggers.
 - **A launcher or game that was there before Sidebar keeps the real controller.** Then Sidebar hides nothing and adds no virtual one, so
-  nothing counts twice, until that program is closed. Normally this does not happen: Sidebar starts with Windows. After the installation
-  restart the PC once; if you quit Sidebar and start it again, close your launcher and game first.
+  nothing counts twice, until that program is closed. This happens when a launcher starts faster than Sidebar, after Xbox mode, and right
+  after the installation. A PlayStation controller by cable is taken over at any time; by Bluetooth, switch it off and on once.
 - **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. The virtual controller is
   unplugged before the PC sleeps (ViGEmBus can crash Windows when it sleeps with one plugged in).
 - If Handheld Companion runs, Sidebar leaves the controller to it.
@@ -135,7 +135,7 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 A plugin that makes the controller a mouse (off by default): **right stick** mouse, **left stick** wheel,
 **right trigger** left click, **left trigger** right click. It can be switched on at any time, also in a game and in Xbox
-mode, and stays on until it is switched off (or a game is in front that had the controller before Sidebar). Switching it on closes the panel. Games and other programs get nothing from the
+mode, and stays on until it is switched off (or a game is in front that has the real controller, as always in Xbox mode). Switching it on closes the panel. Games and other programs get nothing from the
 controller meanwhile, in Xbox mode too. Windows' prompt for administrator rights (the dark screen) takes no input
 from any program.
 

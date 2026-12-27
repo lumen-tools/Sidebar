@@ -50,10 +50,11 @@ internal sealed class GamepadCursor : IDisposable
                 _told = false;
                 double x = 0, y = 0, scroll = 0;
                 byte rightTrigger = 0, leftTrigger = 0;
+                var xbox = RealPad.InXboxMode;
                 for (uint place = 0; place < 4; place++)
                 {
                     if (RealPad.Read(place, out var state) != 0) continue;
-                    var pad = state.Gamepad;
+                    var pad = xbox && !DriverPad.IsSony(place) ? PadSources.Read() : state.Gamepad;
                     var (px, py) = Stick(pad.sThumbRX, pad.sThumbRY);
                     if (Math.Abs(px) + Math.Abs(py) > Math.Abs(x) + Math.Abs(y)) (x, y) = (px, py);
                     var (_, w) = Stick(0, pad.sThumbLY);
@@ -107,7 +108,7 @@ internal sealed class GamepadCursor : IDisposable
     {
         if (_told) return;
         _told = true;
-        Log.Info($"[cursor] moved the mouse {_moves} times{(RealPad.InXboxMode ? " (Xbox mode)" : "")}");
+        Log.Info($"[cursor] moved the mouse {_moves} times{(RealPad.InXboxMode ? "; Xbox mode, the controller came through: " + PadSources.TakeSeen() : "")}");
         _moves = 0;
     }
 
