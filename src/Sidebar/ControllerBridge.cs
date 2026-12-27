@@ -58,7 +58,7 @@ internal sealed class ControllerBridge : IDisposable
     private readonly List<string> _hidden = new();
     private readonly List<string> _allowed = new();
     private bool _wasActive;
-    private ViGEmClient? _client;
+    private readonly VirtualPad?[] _plugged = new VirtualPad?[4];
     private readonly Thread? _thread;
     private volatile bool _running = true, _suspended;
 
@@ -174,7 +174,7 @@ internal sealed class ControllerBridge : IDisposable
             HideKnown();
             if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
             else _first = true; // on the thread below: it can take a second
-            _client = new ViGEmClient();
+            using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
@@ -502,29 +502,21 @@ internal sealed class ControllerBridge : IDisposable
                 Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
                 return;
             }
-            var before = DriverPad.AllPaths();
-            var pad = _client!.CreateXbox360Controller();
-            pad.AutoSubmitReport = false;
-            pad.FeedbackReceived += (_, e) =>
+            var plugged = VirtualPad.PlugIn(pad =>
             {
-                Interlocked.Increment(ref _rumbleCommands);
-                if (DriverPad.Rumble((uint)place, e.LargeMotor, e.SmallMotor)) Log.Once("rumble", "[controller] rumble from the game reaches the real controller");
-                else Interlocked.Increment(ref _rumbleFailed);
-            };
-            // ViGEmBus can report success as an error ("The operation completed successfully"): it IS plugged in then.
-            // Taken as a failure, a second one was plugged in right after.
-            try { pad.Connect(); }
-            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 0) { }
-            catch { try { pad.Disconnect(); } catch { } throw; }
-            _virtual[place] = pad;
+                pad.AutoSubmitReport = false;
+                pad.FeedbackReceived += (_, e) =>
+                {
+                    Interlocked.Increment(ref _rumbleCommands);
+                    if (DriverPad.Rumble((uint)place, e.LargeMotor, e.SmallMotor)) Log.Once("rumble", "[controller] rumble from the game reaches the real controller");
+                    else Interlocked.Increment(ref _rumbleFailed);
+                };
+            });
+            _plugged[place] = plugged;
+            _virtual[place] = plugged.Pad;
             _packet[place] = 0;
-            Neutral(pad);
-            string? path = null;
-            for (var i = 0; i < 80 && path is null; i++)
-            {
-                path = DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-                if (path is null) Thread.Sleep(50);
-            }
+            Neutral(plugged.Pad);
+            var path = plugged.Path;
             var first = path is not null && DriverPad.GivePlace(path, place);
             Log.Info($"[controller] virtual controller for place {place + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
             AllowWindowsSurfaces();
@@ -590,17 +582,11 @@ internal sealed class ControllerBridge : IDisposable
 
     private void Remove(int place)
     {
-        if (_virtual[place] is not { } pad) return;
+        if (_virtual[place] is null) return;
         _virtual[place] = null;
         _missingSince[place] = _notBefore[place] = 0;
-        var unplugged = false;
-        try { pad.Disconnect(); unplugged = true; } catch { }
-        if (!unplugged && _virtual.All(v => v is null))
-        {
-            // After a "success as an error" ViGEm does not know it as plugged in: closing the connection unplugs it.
-            try { _client?.Dispose(); _client = new ViGEmClient(); }
-            catch (Exception ex) { Log.Error("[controller] ViGEmBus connection could not be renewed", ex); }
-        }
+        _plugged[place]?.Dispose();
+        _plugged[place] = null;
         Log.Info($"[controller] virtual controller for place {place + 1} removed");
     }
 
@@ -693,7 +679,7 @@ internal sealed class ControllerBridge : IDisposable
         _thread?.Join(500);
         SystemEvents.PowerModeChanged -= OnPower;
         for (var place = 0; place < 4; place++) Remove(place);
-        try { _client?.Dispose(); } catch { }
+        for (var place = 0; place < 4; place++) { _plugged[place]?.Dispose(); _plugged[place] = null; }
         if (_hidHide is not null && _hidden.Count > 0 && Fresh(UpdateMarker, 1))
         {
             try { File.WriteAllText(KeptMarker, ""); File.Delete(UpdateMarker); } catch { }
