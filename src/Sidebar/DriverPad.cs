@@ -119,6 +119,7 @@ internal static class DriverPad
             if (pad.Place < 0) { pad.Close(); return; } // a fifth one
             Pads.Add(pad);
         }
+        Interlocked.Exchange(ref _cameAt, Environment.TickCount64);
         Log.Info($"[controller] {(pad.Sony is null ? "read from the driver" : "PlayStation controller")}: {pad.Id}, place {pad.Place + 1}");
     }
 
@@ -212,12 +213,30 @@ internal static class DriverPad
     /// </summary>
     public static int FreeSlot(IEnumerable<int> taken) => Enumerable.Range(0, 4).Except(taken).First();
 
-    /// <summary>The virtual controllers are gone: the real ones have the first slots again.</summary>
-    public static void FirstPlaces()
+    /// <summary>
+    /// The real controllers get the first slots, the first one number 1, except those that virtual ones still have. Never the
+    /// number a controller had when Sidebar found it: that can be one an earlier Sidebar gave it on the desktop, and it would
+    /// move on from update to update (a handheld's only controller was number 3 in the end).
+    /// </summary>
+    public static void FirstPlaces(IEnumerable<int>? taken = null)
     {
         if (!_started) Start();
-        lock (Gate) foreach (var pad in Pads) if (pad.Handle is { } handle) Light(handle, pad.Place);
+        lock (Gate)
+        {
+            var free = new Queue<int>(Enumerable.Range(0, 4).Except(taken ?? []));
+            foreach (var pad in Pads.OrderBy(p => p.Place))
+            {
+                if (pad.Handle is not { } handle || !free.TryDequeue(out var slot)) continue;
+                var had = PlaceOf(handle, pad.Version);
+                if (had == slot) continue;
+                if (Light(handle, slot)) Log.Once($"first{had}{slot}", $"[controller] the real controller is number {slot + 1} (it was {(had < 0 ? "none yet" : had + 1)})");
+            }
+        }
     }
+
+    private static long _cameAt = long.MinValue / 2;
+    /// <summary>A controller came a moment ago: Windows and other programs may still give it a number.</summary>
+    public static bool JustCame => Environment.TickCount64 - Interlocked.Read(ref _cameAt) < 6000;
 
     public static int Count { get { lock (Gate) return Pads.Count; } }
     /// <summary>A PlayStation controller has this place.</summary>

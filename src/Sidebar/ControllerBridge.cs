@@ -206,7 +206,7 @@ internal sealed class ControllerBridge : IDisposable
             for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) Remove(place);
             _hidHide!.IsActive = true;
             SaveState();
-            DriverPad.FirstPlaces();
+            DriverPad.FirstPlaces(VirtualSlots);
             _leftAlone = true;
             _users = new();
             Log.Info(_usersText = "[controller] Xbox mode: every program has the real controller, Sidebar reads along");
@@ -459,12 +459,14 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     private const int SettleMs = 2500;
+    private List<int> VirtualSlots => Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]).ToList();
     private long _keptPlaces;
 
     /// <summary>The virtual controllers stay in their slots: other programs may move them (see DriverPad.KeepSlot).</summary>
     private void KeepPlaces()
     {
         _keptPlaces = Environment.TickCount64;
+        if (_xbox && DriverPad.JustCame) DriverPad.FirstPlaces(VirtualSlots);
         for (var place = 0; place < 4; place++)
             if (_plugged[place]?.Path is { } path && DriverPad.KeepSlot(path, _slot[place], place))
                 Log.Once("kept-place", $"[controller] another program had moved the virtual controller out of slot {_slot[place] + 1}: put back");
@@ -536,7 +538,7 @@ internal sealed class ControllerBridge : IDisposable
                     else Interlocked.Increment(ref _rumbleFailed);
                 };
             });
-            _slot[place] = DriverPad.FreeSlot(Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]));
+            _slot[place] = DriverPad.FreeSlot(VirtualSlots);
             _plugged[place] = plugged;
             _virtual[place] = plugged.Pad;
             _packet[place] = 0;
