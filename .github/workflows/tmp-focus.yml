@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -14,7 +14,11 @@ jobs:
           if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           Copy-Item out\PanelTest.exe out\GameA.exe
-          $p = Start-Process out\PanelTest.exe -ArgumentList 'orphan' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(240000)) { "T TIMEOUT"; $p.Kill() }; Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
-          Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match "VID_045E" } | ForEach-Object { "T after the program has ended: $($_.Status) $($_.InstanceId)" }
+          $q = Start-Process out\PanelTest.exe -ArgumentList 'half' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
+          if (!$q.WaitForExit(150000)) { "T TIMEOUT half"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(300000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
           exit 0

@@ -9,8 +9,9 @@ namespace Sidebar;
 /// just been plugged in, the virtual one can take too long to get ready: ViGEmBus gives up after a second, but leaves it
 /// plugged in half set up (its error is "The operation completed successfully"). No rumble or light comes back from it, and
 /// games had trouble with its input. ControllerBridge therefore waits until Windows is done. Should it happen all the same, it
-/// is unplugged and plugged in anew, but only after a while: Steam looks for controllers about once a second, and one that is
-/// replaced faster stays in Steam as a ghost that has the first place.
+/// is unplugged and plugged in anew, but only once Windows shows its device: ViGEmBus passes over one that is not there yet when
+/// the connection is closed. It appears a moment later all the same, belongs to nobody, and stays until Windows is restarted:
+/// a ghost that has the first place in Steam and in games.
 /// Each has a connection to ViGEmBus of its own: closing that is the only way to unplug a half one, and touches no other.
 /// </summary>
 internal sealed class VirtualPad : IDisposable
@@ -21,6 +22,7 @@ internal sealed class VirtualPad : IDisposable
     /// <summary>Not half set up.</summary>
     public bool Proper { get; private init; }
     private ViGEmClient? _client;
+    private HashSet<string> _before = [];
 
     /// <summary>Long enough for Steam to notice that the half one is gone.</summary>
     internal static int PauseMs { get; set; } = 4000;
@@ -28,6 +30,19 @@ internal sealed class VirtualPad : IDisposable
     internal static int Tries { get; set; } = 3;
     /// <summary>For tests: this try (from 0) counts as half set up.</summary>
     internal static Func<int, bool>? Half { get; set; }
+
+    /// <summary>How long a half set up one is waited for.</summary>
+    internal static int AppearMs { get; set; } = 15000;
+
+    /// <summary>The device that has come since then, null if there is none in this time.</summary>
+    private static string? Appeared(HashSet<string> before, int ms)
+    {
+        for (var until = Environment.TickCount64 + ms; ; Thread.Sleep(50))
+        {
+            if (DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } path) return path;
+            if (Environment.TickCount64 >= until) return null;
+        }
+    }
 
     public static VirtualPad PlugIn(Action<IXbox360Controller> prepare)
     {
@@ -43,19 +58,15 @@ internal sealed class VirtualPad : IDisposable
                 try { pad.Connect(); }
                 catch (Win32Exception w) when (w.NativeErrorCode == 0) { proper = false; }
                 if (Half?.Invoke(i) == true) proper = false;
-                if (proper || i >= Tries - 1)
+                var path = Appeared(before, proper ? 4000 : AppearMs);
+                // Never seen: closing it now would leave a ghost, so it is kept, too.
+                if (proper || path is null || i >= Tries - 1)
                 {
-                    string? path = null;
-                    for (var n = 0; n < 80 && path is null; n++)
-                    {
-                        path = DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-                        if (path is null) Thread.Sleep(50);
-                    }
                     if (i > 0 || !proper) Log.Info(proper ? $"[controller] the virtual controller is ready after {i + 1} tries" : $"[controller] the virtual controller did not get ready in {i + 1} tries: used as it is");
-                    return new VirtualPad { Pad = pad, Path = path, Proper = proper, _client = client };
+                    return new VirtualPad { Pad = pad, Path = path, Proper = proper, _client = client, _before = before };
                 }
             }
-            catch { client.Dispose(); throw; }
+            catch { Appeared(before, 1000); client.Dispose(); throw; }
             Log.Info("[controller] the virtual controller was only half set up by Windows: plugged in anew");
             client.Dispose(); // unplugs it
             for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
@@ -65,6 +76,7 @@ internal sealed class VirtualPad : IDisposable
 
     public void Dispose()
     {
+        if (Path is null && _client is not null) Appeared(_before, 1000); // see above: never closed before it is there
         try { Pad.Disconnect(); } catch { } // a half one does not know that it is plugged in
         try { _client?.Dispose(); } catch { }
         _client = null;
