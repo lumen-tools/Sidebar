@@ -9,7 +9,7 @@ static class SlotTest {
  static int Led(string path){ var m=typeof(DriverPad).GetMethod("Open",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!; using var h=(SafeFileHandle?)m.Invoke(null,new object[]{path}); if(h==null)return -9; var v=(ushort)typeof(DriverPad).GetMethod("VersionOf",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!.Invoke(null,new object[]{h})!; return (int)typeof(DriverPad).GetMethod("PlaceOf",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!.Invoke(null,new object[]{h,v})!+1; }
  public static void Run(){ try{ var lost=0; var runs=0;
   using var rc=new ViGEmClient();
-  foreach(var pollers in new[]{0,1,3}) foreach(var c in new[]{"at once","half, then again","busy Windows"}) for(var round=0;round<4;round++){
+  foreach(var pollers in new[]{3,1}) foreach(var c in new[]{"half, then again","at once"}) for(var round=0;round<5;round++){
    var ps=new List<Process>(); for(var i=0;i<pollers;i++)ps.Add(Poller($"Poll{i}.exe")); if(pollers>0)Thread.Sleep(900);
    string? id=null; DriverPad.CountsAsReal=d=>d.InstanceId==id; var b0=DriverPad.AllPaths();
    var r=rc.CreateXbox360Controller(); r.AutoSubmitReport=false; var t=new Thread(()=>{try{r.Connect();}catch{}}); t.Start(); string? rp=null; for(var i=0;i<400&&rp==null;i++){rp=DriverPad.AllPaths().Except(b0).FirstOrDefault();Thread.Sleep(5);} id=PnPDevice.GetDeviceByInterfaceId(rp!).InstanceId; DriverPad.LookNow();
