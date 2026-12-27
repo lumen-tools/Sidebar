@@ -40,6 +40,9 @@ static unsafe class GiTest {
  static string Title(IntPtr h){ var b=new System.Text.StringBuilder(300); GetWindowTextW(h,b,300); return b.ToString(); }
  static int Windows(string proc){ var n=0; EnumWindows((h,_)=>{ if(IsWindowVisible(h)&&Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(h))??"").Equals(proc,StringComparison.OrdinalIgnoreCase))n++; return true; },0); return n; }
  static void Click(int x,int y){ SetCursorPos(x,y); Thread.Sleep(200); mouse_event(2,0,0,0,0); Thread.Sleep(60); mouse_event(4,0,0,0,0); }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowW(string c,string? n);
+ /// Parts of Windows that never get the focus back.
+ public static void Shell(){ var tray=FindWindowW("Shell_TrayWnd",null); Console.WriteLine($"T {(tray!=0&&Native.IsShellSurface(tray)?"ok ":"BAD")} shell: the taskbar counts"); FseTest.Keys(0x5B,0x53); Thread.Sleep(3500); var f=Native.GetForegroundWindow(); var n=Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??""); I("shell: in front "+n+" "+Native.IsShellSurface(f)); FseTest.Keys(0x1B); Thread.Sleep(800); FseTest.Keys(0x1B); Thread.Sleep(800); }
  public static void Run(){ try{
   using var c=new ViGEmClient(); IXbox360Controller? pad=null; GipPad? gip=null;
   void Set(bool a,short rx){ if(gip!=null)gip.Set(a,rx); if(pad!=null){pad.SetButtonState(Xbox360Button.A,a);pad.SetAxisValue(Xbox360Axis.RightThumbX,rx);pad.SubmitReport();} }
