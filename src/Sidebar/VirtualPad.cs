@@ -8,7 +8,9 @@ namespace Sidebar;
 /// One virtual Xbox controller, plugged in properly or not at all. While Windows is still busy with a real controller that has
 /// just been plugged in, the virtual one can take too long to get ready: ViGEmBus gives up after a second, but leaves it
 /// plugged in half set up (its error is "The operation completed successfully"). No rumble or light comes back from it, and
-/// games had trouble with its input. Such a one is unplugged and plugged in anew, before any game gets used to it.
+/// games had trouble with its input. ControllerBridge therefore waits until Windows is done. Should it happen all the same, it
+/// is unplugged and plugged in anew, but only after a while: Steam looks for controllers about once a second, and one that is
+/// replaced faster stays in Steam as a ghost that has the first place.
 /// Each has a connection to ViGEmBus of its own: closing that is the only way to unplug a half one, and touches no other.
 /// </summary>
 internal sealed class VirtualPad : IDisposable
@@ -20,8 +22,10 @@ internal sealed class VirtualPad : IDisposable
     public bool Proper { get; private init; }
     private ViGEmClient? _client;
 
+    /// <summary>Long enough for Steam to notice that the half one is gone.</summary>
+    internal static int PauseMs { get; set; } = 4000;
     /// <summary>How often it is tried. For tests on a Windows without the Xbox driver, where it never gets ready.</summary>
-    internal static int Tries { get; set; } = 5;
+    internal static int Tries { get; set; } = 3;
     /// <summary>For tests: this try (from 0) counts as half set up.</summary>
     internal static Func<int, bool>? Half { get; set; }
 
@@ -55,7 +59,7 @@ internal sealed class VirtualPad : IDisposable
             Log.Info("[controller] the virtual controller was only half set up by Windows: plugged in anew");
             client.Dispose(); // unplugs it
             for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
-            Thread.Sleep(300 * (i + 1));
+            Thread.Sleep(PauseMs);
         }
     }
 

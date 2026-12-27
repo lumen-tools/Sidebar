@@ -67,6 +67,8 @@ internal sealed class ControllerBridge : IDisposable
     private readonly IXbox360Controller?[] _virtual = new IXbox360Controller?[4];
     private readonly uint[] _packet = new uint[4];
     private readonly long[] _missingSince = new long[4], _notBefore = new long[4];
+    private readonly bool[] _absent = new bool[4]; // no controller here since Sidebar runs: the next one is just being plugged in
+    private readonly long[] _arrived = new long[4];
     private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
     private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
 
@@ -456,6 +458,7 @@ internal sealed class ControllerBridge : IDisposable
         finally { timeEndPeriod(1); }
     }
 
+    private const int SettleMs = 2500;
     private long _keptPlaces;
 
     /// <summary>The virtual controllers stay in their slots: other programs may move them (see DriverPad.KeepSlot).</summary>
@@ -472,7 +475,7 @@ internal sealed class ControllerBridge : IDisposable
         var now = Environment.TickCount64;
         if (DriverPad.Read((uint)place, out var state) != 0)
         {
-            if (_virtual[place] is null) { _alone[place] = false; return; }
+            if (_virtual[place] is null) { _alone[place] = false; _absent[place] = true; _arrived[place] = 0; return; }
             // Away for a moment (Windows sets it up anew): the virtual one stays, with nothing pressed, or a game would lose it.
             if (_missingSince[place] == 0) { _missingSince[place] = now; Neutral(_virtual[place]!); _virtual[place]!.SubmitReport(); _packet[place] = 0; }
             else if (now - _missingSince[place] > 5000) Remove(place);
@@ -484,6 +487,14 @@ internal sealed class ControllerBridge : IDisposable
         if (_virtual[place] is not { } pad)
         {
             if (now < _notBefore[place]) return;
+            // Just plugged in: Windows and Steam are still busy with it. A virtual one at the same moment is only half set up,
+            // and Steam keeps a controller that comes and goes meanwhile as a ghost, in the first place, until Steam is closed.
+            if (_absent[place])
+            {
+                if (_arrived[place] == 0) _arrived[place] = now;
+                if (now - _arrived[place] < SettleMs) return;
+                _absent[place] = false;
+            }
             _notBefore[place] = now + 5000;
             Add(place);
             return;
