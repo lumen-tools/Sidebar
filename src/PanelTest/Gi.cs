@@ -4,6 +4,7 @@ namespace Sidebar;
 static unsafe class GiTest {
  static void I(string s)=>Console.WriteLine("T     "+s);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int a,out int v,int s);
  [DllImport("gameinput.dll")] static extern int GameInputCreate(out IntPtr gi);
  [StructLayout(LayoutKind.Sequential)] struct Pad{public uint Buttons;public float LT,RT,LX,LY,RX,RY;}
  static IntPtr V(IntPtr o,int i)=>(*(IntPtr**)o)[i];
@@ -46,11 +47,19 @@ static unsafe class GiTest {
   void Search(){ FseTest.Keys(0x5B,0x53); Thread.Sleep(4000); }
   void Settings(){ Process.Start(new ProcessStartInfo("ms-settings:gaming-gamebar"){UseShellExecute=true}); Thread.Sleep(6000); }
   void Clean(){ foreach(var n in new[]{"WWAHost","SearchHost","StartMenuExperienceHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Thread.Sleep(2500); }
-  Clean(); var on=FseTest.Enter(); I("XBOX MODE "+on); Clean(); Thread.Sleep(2000);
-  pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(5000);
-  void Front(string f,string a,string proc){ try{ Process.Start(new ProcessStartInfo(f,a){UseShellExecute=true}); }catch(Exception e){I(f+": "+e.Message);} Thread.Sleep(7000);
-   for(var t=0;t<6;t++){ var w=Native.GetForegroundWindow(); if(Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(w))??"").Equals(proc,StringComparison.OrdinalIgnoreCase))break; foreach(var q in Process.GetProcessesByName(proc))if(q.MainWindowHandle!=0){ FseTest.Keys(0x12); SetForegroundWindow(q.MainWindowHandle); } Thread.Sleep(1500); } }
-  Front("notepad.exe","","notepad"); foreach(var h in new[]{"plain","focus","plain","front"})Round($"XBOX MODE {XboxMode.Active}, Notepad",h);
-  Front("msedge.exe","--no-first-run --app=https://example.com","msedge"); foreach(var h in new[]{"plain","focus","plain"})Round($"XBOX MODE {XboxMode.Active}, Edge (Chromium, as Steam)",h);
-  Front("shell:AppsFolder\\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App","","XboxPcApp"); foreach(var h in new[]{"plain","focus","front"})Round($"XBOX MODE {XboxMode.Active}, Xbox app",h);
+  RealPad.Always=true; HidPad.Always=true; DriverPad.CountsAsReal=_=>true; Process.EnterDebugMode();
+  pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(4000); PadSources.Read(); Thread.Sleep(3000);
+  string F(){ var f=Native.GetForegroundWindow(); return f==0?"nobody":Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"?")+" "+Native.ClassOf(f); }
+  bool Hits(string n){ PadSources.TakeSeen(); for(var i=0;i<5;i++){ Set(true,0); for(var j=0;j<20;j++){PadSources.Read();Thread.Sleep(5);} Set(false,0); for(var j=0;j<20;j++){PadSources.Read();Thread.Sleep(5);} } var t=PadSources.TakeSeen(); I($"{n}: {t} | in front {F()}"); return t.EndsWith("GameInput 0")==false; }
+  int Kill(string n){ var k=0; foreach(var q in Process.GetProcessesByName(n))try{q.Kill();k++;}catch(Exception e){I("kill "+n+" "+e.Message);} return k; }
+  void Suspects(string n){ foreach(var x in new[]{"WWAHost","SearchHost","StartMenuExperienceHost","TextInputHost","ShellExperienceHost","ShellHost","GameBar","GameBarFTServer","GameBarPresenceWriter","WidgetBoard","Widgets","WidgetService","XboxPcApp","XboxPcTray","LockApp","SystemSettings","ApplicationFrameHost","RuntimeBroker","explorer"}){ var k=Kill(x); if(k==0)continue; Thread.Sleep(3000); if(Hits($"{n}: {k}x {x} ended")){ I("=== "+n+": ALIVE AGAIN AFTER "+x); return; } } I("=== "+n+": nothing brought it back; running: "+string.Join(" ",Process.GetProcesses().Where(q=>q.SessionId==Process.GetCurrentProcess().SessionId).Select(q=>q.ProcessName).Distinct())); }
+  int Cloaked(IntPtr h){ DwmGetWindowAttribute(h,14,out var v,4); return v; }
+  Hits("start"); Kill("WWAHost"); Kill("SearchHost"); Thread.Sleep(3000); Hits("setup window and search ended"); Process.Start("notepad.exe"); Thread.Sleep(5000); Hits("notepad");
+  Search(); var search=Native.GetForegroundWindow(); var isSearch=F().StartsWith("SearchHost"); Hits("search open"); FseTest.Keys(0x1B); Thread.Sleep(800); FseTest.Keys(0x1B); Thread.Sleep(2500); Hits("search closed");
+  if(isSearch){ var before=Cloaked(search); SetForegroundWindow(search); Thread.Sleep(1500); I($"FOCUS GIVEN TO THE CLOSED SEARCH: hidden before {before}, after {Cloaked(search)}, in front {F()}"); FseTest.Keys(0x1B); Thread.Sleep(2000); } else I("search was not in front: "+F());
+  FseTest.Keys(0x5B); Thread.Sleep(3000); var start=Native.GetForegroundWindow(); I("start menu open: "+F()); FseTest.Keys(0x5B); Thread.Sleep(2500); { var before=Cloaked(start); SetForegroundWindow(start); Thread.Sleep(1500); I($"FOCUS GIVEN TO THE CLOSED START MENU: hidden before {before}, after {Cloaked(start)}, in front {F()}"); FseTest.Keys(0x1B); Thread.Sleep(2000); }
+  if(!Hits("desktop after search and start"))Suspects("desktop");
+  var on=FseTest.Enter(); Thread.Sleep(3000); I("XBOX MODE "+on); var dead=!Hits("Xbox mode"); for(var i=0;i<12&&!dead;i++){ Thread.Sleep(2500); dead=!Hits("Xbox mode, "+i); if(i==4)Process.Start("notepad.exe"); }
+  if(!dead){ Search(); dead=!Hits("Xbox mode, search open"); FseTest.Keys(0x1B); Thread.Sleep(1500); dead=!Hits("Xbox mode, search closed"); }
+  if(dead)Suspects("Xbox mode");
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
