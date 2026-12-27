@@ -16,6 +16,7 @@ jobs:
           if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
           if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
           if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
           Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
           exit 0
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
@@ -37,3 +38,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: 'C:\shots', if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: '**/shots/*.png'
