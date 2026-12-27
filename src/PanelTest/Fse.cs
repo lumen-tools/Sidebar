@@ -23,7 +23,7 @@ static class FseTest {
   bool Is()=>XboxMode.Active; I("active before: "+Is());
   foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000); I("explorer "+Process.GetProcessesByName("explorer").Length);
   if(GetProcAddress(dll,"SetGamingFullScreenExperience") is var set&&set!=0){ var fn=Marshal.GetDelegateForFunctionPointer<SetFn>(set); var t=new Thread(()=>I($"SetGamingFullScreenExperience: 0x{fn():X8}")){IsBackground=true}; t.Start();
-   for(var j=0;j<40&&!Is();j++){ Thread.Sleep(1000); if(j%8==4){ Shot("set"+j); var f0=Native.GetForegroundWindow(); I($"{j}s: active {Is()}, call ended {!t.IsAlive}, in front {Path.GetFileName(Native.GetProcessPath(Native.PidOf(f0))??"")} {Native.ClassOf(f0)}"); if(!t.IsAlive&&j>8)break; } } }
+   for(var j=0;j<40&&!Is();j++){ Thread.Sleep(1000); if(j is 5 or 10 or 15&&Path.GetFileName(Native.GetProcessPath(Native.PidOf(Native.GetForegroundWindow()))??"")=="GameBar.exe")Keys(0x0D); if(j%8==4){ Shot("set"+j); var f0=Native.GetForegroundWindow(); I($"{j}s: active {Is()}, call ended {!t.IsAlive}, in front {Path.GetFileName(Native.GetProcessPath(Native.PidOf(f0))??"")} {Native.ClassOf(f0)}"); if(!t.IsAlive&&j>8)break; } } }
   for(var i=0;i<2&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); Shot("f11-"+i); var f=Native.GetForegroundWindow(); I($"Windows+F11: active {Is()}, in front {Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"")} {Native.ClassOf(f)}"); if(!Is()&&i==1){Keys(0x0D);Thread.Sleep(3000);I("Enter: active "+Is());} }
   return Is();
  }

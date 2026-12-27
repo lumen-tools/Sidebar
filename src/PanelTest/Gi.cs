@@ -20,7 +20,10 @@ static unsafe class GiTest {
   if(!OpenProcessToken(w.Handle,0x000A|0x0001,out var t)||!DuplicateTokenEx(t,0x02000000,0,2,1,out var n))return "token "+Marshal.GetLastWin32Error();
   var si=new SI{cb=Marshal.SizeOf<SI>(),desk="winsta0\\default"}; return CreateProcessWithTokenW(n,0,null,(line+"\0").ToCharArray(),0x08000000,0,null,ref si,out _)?"started":"start "+Marshal.GetLastWin32Error(); }
  /// Another program, never in front: counts how often the A button goes down on each way.
- public static void Reader(string how){
+ [DllImport("user32.dll")] static extern bool GetCursorPos(out P p); [StructLayout(LayoutKind.Sequential)] struct P{public int X,Y;}
+ /// Sidebar's own Desktop Mode, as it is in the program.
+ static void Cursor(){ DriverPad.CountsAsReal=_=>true; using var c=new GamepadCursor(); c.On=true; var way=0L; GetCursorPos(out var was); var sw=Stopwatch.StartNew(); while(sw.ElapsedMilliseconds<12000){ Thread.Sleep(10); GetCursorPos(out var p); way+=Math.Abs(p.X-was.X)+Math.Abs(p.Y-was.Y); was=p; } var seen=PadSources.TakeSeen(); Console.WriteLine($"READ DESKTOP MODE (Xbox mode {XboxMode.Active}): the pointer moved {way} pixels; {seen}"); }
+ public static void Reader(string how){ if(how=="cursor"){Cursor();return;}
   RealPad.Always=true; HidPad.Always=true; DriverPad.CountsAsReal=_=>true;
   var hr=GameInputCreate(out var gi); if(how=="policy"&&hr>=0)((delegate* unmanaged[Stdcall]<IntPtr,uint,void>)V(gi,21))(gi,0x40);
   if(how=="front"){ var rdy=new ManualResetEvent(false); var th=new Thread(()=>{ var w=new Window{Title="reader",Width=2,Height=2,Left=0,Top=0,WindowStyle=WindowStyle.None,ShowInTaskbar=false,Topmost=true}; w.Loaded+=(_,_)=>{ var h=new System.Windows.Interop.WindowInteropHelper(w).Handle; FseTest.Keys(0x12); SetForegroundWindow(h); w.Activate(); rdy.Set(); }; w.ShowDialog(); }){IsBackground=true}; th.SetApartmentState(ApartmentState.STA); th.Start(); rdy.WaitOne(); }
@@ -33,16 +36,22 @@ static unsafe class GiTest {
   Console.WriteLine($"READ {how}: (user {Environment.UserName}, session {Process.GetCurrentProcess().SessionId}) A down driver {dr}, XInput {x}, GameInput {g} (readings {gany}); Sidebar's ways {PadSources.TakeSeen()}");
  }
  public static void Run(){ try{
-  using var c=new ViGEmClient(); var pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(4000);
+  using var c=new ViGEmClient(); IXbox360Controller? pad=null; GipPad? gip=null;
+  void Set(bool a,short rx){ if(gip!=null)gip.Set(a,rx); if(pad!=null){pad.SetButtonState(Xbox360Button.A,a);pad.SetAxisValue(Xbox360Axis.RightThumbX,rx);pad.SubmitReport();} }
   void Round(string n,string how){ var sys=how is "system" or "service"; var file=$@"C:\gi-{Guid.NewGuid():N}.txt"; Process? p=null;
    if(sys)I(n+" "+how+": "+AsSystem(how,file)); else p=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"gireader "+how){RedirectStandardOutput=true,UseShellExecute=false,CreateNoWindow=true})!; Thread.Sleep(5000);
-   var fronts=new List<string>(); for(var i=0;i<20;i++){ pad.SetButtonState(Xbox360Button.A,i%2==0); pad.SubmitReport(); Thread.Sleep(200); var f=Native.GetForegroundWindow(); fronts.Add(f==0?"nobody":Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"?")+" "+Native.ClassOf(f)); }
-   string o; if(p!=null){o=p.StandardOutput.ReadToEnd(); p.WaitForExit();} else { Thread.Sleep(7000); try{using var fs=new StreamReader(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)); o=fs.ReadToEnd();}catch(Exception ex){o="READ "+ex.Message;} if(!o.Contains("READ"))o="READ nothing: "+o.Replace("\n"," "); } foreach(var l in o.Split('\n'))if(l.StartsWith("READ"))I(n+", "+l.Trim()[5..]); I(n+": in front "+string.Join(", ",fronts.GroupBy(x=>x).Select(g=>g.Count()+"x "+g.Key))); }
+   var fronts=new List<string>(); for(var i=0;i<20;i++){ var push=how=="cursor"; Set(!push&&i%2==0,push?(short)(i%4<2?26000:-26000):(short)0); Thread.Sleep(200); var f=Native.GetForegroundWindow(); fronts.Add(f==0?"nobody":Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"?")+" "+Native.ClassOf(f)); }
+   string o; if(p!=null){o=p.StandardOutput.ReadToEnd(); p.WaitForExit();} else { Thread.Sleep(7000); try{using var fs=new StreamReader(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)); o=fs.ReadToEnd();}catch(Exception ex){o="READ "+ex.Message;} if(!o.Contains("READ"))o="READ nothing: "+o.Replace("\n"," "); } foreach(var l in o.Split('\n'))if(l.StartsWith("READ"))I(n+", "+l.Trim()[5..]); Set(false,0); I(n+": in front "+string.Join(", ",fronts.GroupBy(x=>x).Select(g=>g.Count()+"x "+g.Key))); }
   void Close(){ FseTest.Keys(0x1B); Thread.Sleep(1500); FseTest.Keys(0x1B); Thread.Sleep(1500); }
   void Search(){ FseTest.Keys(0x5B,0x53); Thread.Sleep(4000); }
   void Settings(){ Process.Start(new ProcessStartInfo("ms-settings:gaming-gamebar"){UseShellExecute=true}); Thread.Sleep(6000); }
   void Clean(){ foreach(var n in new[]{"WWAHost","SearchHost","StartMenuExperienceHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Thread.Sleep(2500); }
   Clean(); Process.Start("notepad.exe"); Thread.Sleep(4000); Clean();
-  Round("notepad","plain");
-  var on=FseTest.Enter(); I("XBOX MODE "+on); FseTest.Shot("after"); if(on){ Thread.Sleep(3000); foreach(var how in new[]{"plain","front","policy","focus","system"})Round("XBOX MODE",how); }
+  gip=new GipPad(); var there=gip.Plug(); I("USB Xbox controller there: "+there);
+  Round("DESKTOP, USB Xbox controller","plain"); Round("DESKTOP, USB Xbox controller","cursor");
+  var on=FseTest.Enter(); I("XBOX MODE "+on); Clean(); Thread.Sleep(2000);
+  Round("USB Xbox controller, XBOX MODE "+on,"plain"); Round("USB Xbox controller, XBOX MODE "+on,"cursor"); Round("USB Xbox controller, XBOX MODE "+on,"cursor");
+  I("Windows said to the controller: "+string.Join(" | ",gip.Heard.Skip(40).Take(20))); gip.Dispose(); gip=null; Thread.Sleep(3000);
+  pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(5000);
+  Round("Xbox 360 controller, XBOX MODE "+XboxMode.Active,"plain"); Round("Xbox 360 controller, XBOX MODE "+XboxMode.Active,"cursor");
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
