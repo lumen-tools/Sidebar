@@ -16,6 +16,9 @@ public sealed class App : Application
         // Sidebar's own frame generation process (started by FrameGenEngine): no app, no panel.
         if (args.Length > 0 && args[0] == "--framegen") return FrameGen.FrameGenHost.Run(args);
 
+        // Beside the running Sidebar: shows the controllers again when it has ended.
+        if (args.Length > 0 && args[0] == "--watch") return ControllerBridge.Watch(args);
+
         // SidebarStart.exe (Sidebar without uiAccess, for the scheduled task, the setup and the Start menu) starts
         // Sidebar.exe through the shell, so Windows grants it uiAccess (the panel above full screen games).
         if (UiAccess.IsStarter && !args.Any(a => a is "--uninstall" or "--quit" or "--release-controllers") && Launcher.IsElevated() && UiAccess.StartMain(args)) return 0;
@@ -104,7 +107,9 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
-        _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
+        // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.
+        _cursorTimer.Tick += (_, _) => CheckCursor();
+        _padFocus = new PadFocus { Game = () => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -275,7 +280,7 @@ public sealed class App : Application
             _lingerTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
             _lingerTimer.Tick += (_, _) =>
             {
-                if (_lingers && Environment.TickCount64 - _closedAt < 2500 && RealPad.InXboxMode && PadSources.Used(PadSources.Read()).Buttons) return;
+                if (_lingers && Environment.TickCount64 - _closedAt < 2500 && RealPad.InXboxMode && RealPad.ButtonHeld) return;
                 _lingerTimer.Stop();
                 if (!_lingers) return;
                 _lingers = false;
@@ -285,19 +290,27 @@ public sealed class App : Application
         if (open) _lingerTimer.Stop(); else _lingerTimer.Start();
     }
 
-    private bool ReadsPage => (_panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
-
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
         if (_padFocus is not null) _padFocus.Wanted = _panel?.IsOpen == true;
-        var read = ReadsPage;
-        _panel?.KeepPageAwake(read && !_panel.IsOpen);
-        _panel?.Send(new { type = "pad", on = read });
-        if (!read) PadSources.Set(PadSources.Page, default); // nothing stays pressed
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
+        if (mouse) _cursorTimer.Start(); else _cursorTimer.Stop();
+    }
+
+    // Desktop Mode in a game that has the real controller: it would react to it. So it goes off by itself there.
+    private readonly System.Windows.Threading.DispatcherTimer _cursorTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private string _cursorNote = "";
+    private bool GameHasController => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid) && _bridge?.HoldsReal(pid) != false;
+    private void CheckCursor()
+    {
+        if (_cursor?.On != true || _panel?.IsOpen == true || !GameHasController) return;
+        Log.Info($"[cursor] off: {_games?.Current?.Exe} has the controller itself");
+        SetCursor(false);
+        _cursorNote = "Switched off: the game would react to the controller, too";
+        PushState();
     }
 
     private CountdownWindow? _countdown;
@@ -441,19 +454,6 @@ public sealed class App : Application
                 _pageReady = true;
                 _pageReadyAt = DateTime.UtcNow;
                 OpenIfWaiting();
-                break;
-            case "pad" when ReadsPage && msg.TryGetProperty("buttons", out var pb) && pb.TryGetUInt16(out var pageButtons):
-                RawPad.FromPage(pageButtons);
-                if (msg.TryGetProperty("sticks", out var sticks) && sticks.ValueKind == JsonValueKind.Array && sticks.GetArrayLength() == 6)
-                {
-                    short Axis(int i, int sign) => (short)Math.Clamp(sticks[i].GetDouble() * 32767 * sign, -32767, 32767);
-                    PadSources.Set(PadSources.Page, new Native.XINPUT_GAMEPAD
-                    {
-                        wButtons = msg.TryGetProperty("only", out var only) && only.TryGetUInt16(out var pure) ? pure : pageButtons,
-                        sThumbLX = Axis(0, 1), sThumbLY = Axis(1, -1), sThumbRX = Axis(2, 1), sThumbRY = Axis(3, -1), // down is positive on a page
-                        bLeftTrigger = (byte)Math.Clamp(sticks[4].GetDouble() * 255, 0, 255), bRightTrigger = (byte)Math.Clamp(sticks[5].GetDouble() * 255, 0, 255),
-                    });
-                }
                 break;
             case "close":
                 ClosePanel();
@@ -755,6 +755,13 @@ public sealed class App : Application
                 PushState();
                 break;
             case "cursor" when msg.TryGetProperty("value", out var cu):
+                _cursorNote = "";
+                if (cu.ValueKind == JsonValueKind.True && _games?.Current is { } over && Native.IsWindow(over.Window) && _bridge?.HoldsReal(Native.PidOf(over.Window)) != false)
+                {
+                    _cursorNote = "Not in this game: it would react to the controller, too";
+                    PushState();
+                    break;
+                }
                 SetCursor(cu.ValueKind == JsonValueKind.True);
                 // Switched on to be used now: while the panel is out the controller moves in the panel.
                 if (cu.ValueKind == JsonValueKind.True && _panel?.IsOpen == true) ClosePanel();
@@ -979,7 +986,7 @@ public sealed class App : Application
                                     eqSlot = _engines.SurroundOptions.EqSlot, eqSlots = _engines.SurroundOptions.EqSlotNames },
             surroundFormat = new { rate = _engines.SurroundFormat.Rate, bits = _engines.SurroundFormat.Bits, buffer = _engines.SurroundFormat.BufferSamples,
                 windowsRate = _engines.CableFormat?.Rate ?? 0, windowsBits = _engines.CableFormat?.Bits ?? 0 },
-            cursor = new { on = _cursor?.On == true },
+            cursor = new { on = _cursor?.On == true, note = _cursorNote },
             autostart = _autostartOn,
             hotkey = HotkeyService.Describe(_profiles.PanelKeys),
             hotkeyNote = _shortcutNote,

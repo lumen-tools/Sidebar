@@ -6,7 +6,7 @@ namespace Sidebar;
 /// Xbox mode: keeps the controller from a game that stays in front. There Windows gives a controller's input to one program
 /// only: not simply the one in front, but the one that has the keyboard focus. So a tiny window of Sidebar's inside the
 /// game's window takes the keyboard focus: the game stays the active window, in full screen too, and the controller goes to
-/// Sidebar (which reads it as raw input in any case). While the panel is out over a game, and while Desktop Mode is on.
+/// Sidebar. Only needed for a game that has the real controller, while the panel is out over it.
 /// Nothing is put into the game, and nothing is hidden or plugged out: it works at once, both ways.
 /// </summary>
 internal sealed class PadFocus : IDisposable
@@ -18,7 +18,7 @@ internal sealed class PadFocus : IDisposable
     /// <summary>For tests on a Windows without Xbox mode.</summary>
     public bool Always { get; set; }
     /// <summary>What is pressed on the controller, on whatever way it is seen: buttons, and whether anything at all.</summary>
-    public Func<(bool Buttons, bool Any)> Pressed { get; set; } = () => RealPad.InXboxMode ? PadSources.Used(PadSources.Read()) : (false, false);
+    public Func<(bool Buttons, bool Any)> Pressed { get; set; } = () => { var held = RealPad.InXboxMode && RealPad.ButtonHeld; return (held, held); };
     private readonly Thread _thread;
     private volatile bool _running = true;
     private IntPtr _game, _child;

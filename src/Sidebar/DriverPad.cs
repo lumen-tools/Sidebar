@@ -8,6 +8,7 @@ namespace Sidebar;
 /// The real controllers, asked of Windows' own Xbox controller driver instead of XInput. In Xbox mode XInput gives a
 /// controller's input only to the program in front; the driver answers every program that may open the controller, also one
 /// that is hidden from all others. Every controller that works with XInput has this interface: built in, by cable or wireless.
+/// PlayStation controllers have no such driver and are read by SonyPad; here they count like the others.
 /// A controller keeps its place (0 to 3) as long as it is connected: the slot Windows has given it.
 /// </summary>
 internal static class DriverPad
@@ -15,12 +16,15 @@ internal static class DriverPad
     private static readonly Guid Interface = new("EC87F1E3-C13B-4100-B5F7-8B84D54260CB");
     private const uint GetInformation = 0x80006000, GetLed = 0x8000E008, GetState = 0x8000E00C, SetState = 0x8000A010;
 
-    private sealed class Pad { public required string Path, Id; public required SafeFileHandle Handle; public int Place; public ushort Version; }
+    private static readonly Guid HidInterface = new("4D1E55B2-F16F-11CF-88CB-001111000030");
+    private sealed class Pad { public required string Path, Id; public SafeFileHandle? Handle; public SonyPad? Sony; public int Place; public ushort Version; public void Close() { Handle?.Dispose(); Sony?.Dispose(); } }
 
-    private static readonly object Gate = new();
+    private static readonly object Gate = new(), LookGate = new();
     private static readonly List<Pad> Pads = new();
-    private static long _nextLook;
-    private static string _failed = "";
+    private static readonly AutoResetEvent LookSignal = new(false);
+    private static bool _started;
+    private static string _failed = "", _listed = "?";
+    private static long _notBefore;
 
     /// <summary>For tests, where the "real" controller is a virtual one, too.</summary>
     internal static Func<PnPDevice, bool>? CountsAsReal { get; set; }
@@ -29,56 +33,96 @@ internal static class DriverPad
     /// <summary>Like XInputGetState with the Xbox button (0: connected), for the place of a real controller.</summary>
     public static uint Read(uint place, out Native.XINPUT_STATE state)
     {
-        state = default;
+        if (!_started) Start();
         lock (Gate)
-        {
-            Look(false);
             foreach (var pad in Pads)
                 if (pad.Place == place)
                 {
                     if (Ask(pad, out state)) return 0;
                     Drop(pad);
-                    _nextLook = 0;
+                    LookNow();
                     break;
                 }
-        }
+        state = default;
         return 1167; // not connected
     }
 
-    /// <summary>A device came or went: looked for again at once.</summary>
-    public static void Changed() { lock (Gate) _nextLook = 0; }
-
-    public static int Count { get { lock (Gate) { Look(false); return Pads.Count; } } }
-
-    private static void Look(bool now)
+    /// <summary>Looks for controllers on a thread of its own: asking Windows for its devices takes time, and passing on must not wait for it.</summary>
+    private static void Start()
     {
-        if (!now && Environment.TickCount64 < _nextLook) return;
-        _nextLook = Environment.TickCount64 + 1500;
-        var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        lock (LookGate)
         {
-            for (var i = 0; Devcon.FindByInterfaceGuid(Interface, out var path, out _, i); i++)
-            {
-                if (path is null) continue;
-                var device = PnPDevice.GetDeviceByInterfaceId(path);
-                if (!IsReal(device)) continue;
-                there.Add(path);
-                if (Pads.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
-                if (Open(path) is not { } handle) continue;
-                var pad = new Pad { Path = path, Id = device.InstanceId, Handle = handle, Version = VersionOf(handle) };
-                if (!Ask(pad, out _)) { handle.Dispose(); continue; } // a receiver without a controller
-                var place = PlaceOf(handle, pad.Version);
-                pad.Place = place >= 0 && Pads.All(p => p.Place != place) ? place : Enumerable.Range(0, 4).FirstOrDefault(n => Pads.All(p => p.Place != n), -1);
-                if (pad.Place < 0) { handle.Dispose(); continue; }
-                Pads.Add(pad);
-                Log.Info($"[controller] read from the driver: {pad.Id}, slot {pad.Place + 1}");
-            }
+            if (_started) return;
+            _started = true;
+            Look();
+            new Thread(() => { while (true) { LookSignal.WaitOne(1000); lock (LookGate) Look(); } }) { IsBackground = true, Name = "Sidebar.DriverPad" }.Start();
         }
-        catch (Exception ex) { Log.Once("driver-pad", "[controller] the driver's controllers could not be listed: " + ex.Message); return; }
-        foreach (var gone in Pads.Where(p => !there.Contains(p.Path)).ToList()) Drop(gone);
     }
 
-    private static void Drop(Pad pad) { Pads.Remove(pad); pad.Handle.Dispose(); }
+    /// <summary>Looked for again at once.</summary>
+    public static void LookNow() { _listed = "?"; LookSignal.Set(); }
+
+    /// <summary>Within LookGate. Asks for more than the names only when these have changed, or a controller was lost.</summary>
+    private static void Look()
+    {
+        if (Environment.TickCount64 < Interlocked.Read(ref _notBefore)) return;
+        try
+        {
+            List<string> xbox = Listed(Interface), sony = Listed(HidInterface).Where(p => SonyPad.Kind(p) > 0).ToList();
+            var all = string.Join('|', xbox) + "||" + string.Join('|', sony);
+            if (all == _listed) return;
+            _listed = all;
+            var again = false;
+            List<Pad> gone;
+            lock (Gate) { gone = Pads.Where(p => !xbox.Contains(p.Path) && !sony.Contains(p.Path)).ToList(); foreach (var pad in gone) Drop(pad); }
+            foreach (var path in xbox.Concat(sony))
+            {
+                lock (Gate) if (Pads.Any(p => p.Path == path)) continue;
+                PnPDevice device;
+                try { device = PnPDevice.GetDeviceByInterfaceId(path); if (!IsReal(device)) continue; }
+                catch { again = true; continue; } // plugged out just now
+                if (SonyPad.Kind(path) is var kind and > 0)
+                {
+                    if (SonyPad.Open(path, kind) is { } pad) Settle(new Pad { Path = path, Id = device.InstanceId, Sony = pad }, -1);
+                    continue;
+                }
+                if (Open(path) is not { } handle) { again = true; continue; }
+                var found = new Pad { Path = path, Id = device.InstanceId, Handle = handle, Version = VersionOf(handle) };
+                if (Ask(found, out _)) Settle(found, PlaceOf(handle, found.Version));
+                else { found.Close(); again = true; } // not ready yet, or a receiver without a controller
+            }
+            if (again) _listed = "?"; // tried again in a second
+        }
+        catch (Exception ex) { Log.Once("driver-pad", "[controller] the controllers could not be listed: " + ex.Message); }
+    }
+
+    /// <summary>The names of the devices with this interface that are there. Quick.</summary>
+    private static List<string> Listed(Guid of)
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            if (CM_Get_Device_Interface_List_SizeW(out var length, ref of, null, 0) != 0 || length < 2) return new();
+            var names = new char[length];
+            var result = CM_Get_Device_Interface_ListW(ref of, null, names, length, 0);
+            if (result == 0) return new string(names).Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (result != 0x1A /* another one came meanwhile */) break;
+        }
+        return new();
+    }
+
+    /// <summary>The place it is asked for, or else the first free one. (The places of the virtual controllers are XInput's, not these.)</summary>
+    private static void Settle(Pad pad, int place)
+    {
+        lock (Gate)
+        {
+            pad.Place = place >= 0 && Pads.All(p => p.Place != place) ? place : Enumerable.Range(0, 4).FirstOrDefault(n => Pads.All(p => p.Place != n), -1);
+            if (pad.Place < 0) { pad.Close(); return; } // a fifth one
+            Pads.Add(pad);
+        }
+        Log.Info($"[controller] {(pad.Sony is null ? "read from the driver" : "PlayStation controller")}: {pad.Id}, place {pad.Place + 1}");
+    }
+
+    private static void Drop(Pad pad) { Pads.Remove(pad); pad.Close(); }
 
     private static SafeFileHandle? Open(string path)
     {
@@ -102,6 +146,8 @@ internal static class DriverPad
     private static bool Ask(Pad pad, out Native.XINPUT_STATE state)
     {
         state = default;
+        if (pad.Sony is { } sony) { state = sony.State; return !sony.Gone; }
+        if (pad.Handle is null) return false;
         var ask = Request(pad.Version);
         var answer = new byte[29];
         if (!DeviceIoControl(pad.Handle, GetState, ask, ask.Length, answer, answer.Length, out var got, IntPtr.Zero)) return false;
@@ -126,22 +172,53 @@ internal static class DriverPad
     }
 
     /// <summary>
-    /// Gives the virtual controller the first slot and the real one the virtual one's, for every program that starts from now
-    /// on: many games read only the first. Nothing is switched off or plugged out for it. Tells whether it was done.
+    /// Gives a virtual controller the slot that its real one has, and the real one another, for every program that starts from
+    /// now on: many games read only the first. Nothing is switched off or plugged out for it. Tells whether it was done.
     /// </summary>
-    public static bool SwapPlaces(string virtualPath, int virtualPlace, int realPlace)
+    public static bool GivePlace(string virtualPath, int place)
     {
         try
         {
             using var other = Open(virtualPath);
+            if (other is null) return false;
+            var version = VersionOf(other);
             lock (Gate)
             {
-                Look(true);
-                if (other is null || Pads.FirstOrDefault(p => p.Place == realPlace) is not { } real) return false;
-                return Light(real.Handle, virtualPlace) && Light(other, realPlace) && PlaceOf(other, VersionOf(other)) == realPlace;
+                if (Pads.FirstOrDefault(p => p.Place == place)?.Handle is { } real)
+                {
+                    var its = PlaceOf(other, version);
+                    Light(real, its >= 0 && its != place ? its : place < 3 ? place + 1 : 0);
+                }
+                return Light(other, place) && PlaceOf(other, version) == place;
             }
         }
-        catch (Exception ex) { Log.Error("[controller] slots could not be swapped", ex); return false; }
+        catch (Exception ex) { Log.Error("[controller] slot could not be set", ex); return false; }
+    }
+
+    /// <summary>The virtual controllers are gone: the real ones have the first slots again.</summary>
+    public static void FirstPlaces()
+    {
+        if (!_started) Start();
+        lock (Gate) foreach (var pad in Pads) if (pad.Handle is { } handle) Light(handle, pad.Place);
+    }
+
+    public static int Count { get { lock (Gate) return Pads.Count; } }
+    public static string? IdOf(int place) { lock (Gate) return Pads.FirstOrDefault(p => p.Place == place)?.Id; }
+
+    /// <summary>Closed for a moment, so that it can be switched off.</summary>
+    public static void LetGo(int place)
+    {
+        Interlocked.Exchange(ref _notBefore, Environment.TickCount64 + 1500);
+        lock (Gate) if (Pads.FirstOrDefault(p => p.Place == place) is { } pad) Drop(pad);
+    }
+
+    /// <summary>Rumble for the real controller at this place.</summary>
+    public static bool Rumble(uint place, byte large, byte small)
+    {
+        byte[] ask = [0, 0, large, small, 2 /* the motors only */];
+        lock (Gate)
+            return Pads.FirstOrDefault(p => p.Place == place) is { } pad
+                && (pad.Sony?.Rumble(large, small) ?? DeviceIoControl(pad.Handle!, SetState, ask, ask.Length, null, 0, out _, IntPtr.Zero));
     }
 
     private static bool Light(SafeFileHandle handle, int place)
@@ -150,15 +227,11 @@ internal static class DriverPad
         return DeviceIoControl(handle, SetState, ask, ask.Length, null, 0, out _, IntPtr.Zero);
     }
 
-    /// <summary>The virtual controllers' devices at the driver, for finding the one that has just been plugged in.</summary>
-    public static HashSet<string> VirtualPaths()
-    {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; Devcon.FindByInterfaceGuid(Interface, out var path, out _, i); i++)
-            if (path is not null && !IsReal(PnPDevice.GetDeviceByInterfaceId(path))) found.Add(path);
-        return found;
-    }
+    /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>
+    public static HashSet<string> AllPaths() => Listed(Interface).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_List_SizeW(out int length, ref Guid of, string? device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_ListW(ref Guid of, string? device, [Out] char[] names, int length, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint create, uint flags, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[]? input, int inputSize, byte[]? output, int outputSize, out int returned, IntPtr overlapped);
 }
