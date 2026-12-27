@@ -172,10 +172,10 @@ internal static class DriverPad
     }
 
     /// <summary>
-    /// Gives a virtual controller the slot that its real one has, and the real one another, for every program that starts from
+    /// Gives a virtual controller this slot, and its real one (at this place) another, for every program that starts from
     /// now on: many games read only the first. Nothing is switched off or plugged out for it. Tells whether it was done.
     /// </summary>
-    public static bool GivePlace(string virtualPath, int place)
+    public static bool GiveSlot(string virtualPath, int slot, int place)
     {
         try
         {
@@ -187,9 +187,9 @@ internal static class DriverPad
                 if (Pads.FirstOrDefault(p => p.Place == place)?.Handle is { } real)
                 {
                     var its = PlaceOf(other, version);
-                    Light(real, its >= 0 && its != place ? its : place < 3 ? place + 1 : 0);
+                    Light(real, its >= 0 && its != slot ? its : slot < 3 ? slot + 1 : 0);
                 }
-                return Light(other, place) && PlaceOf(other, version) == place;
+                return Light(other, slot) && PlaceOf(other, version) == slot;
             }
         }
         catch (Exception ex) { Log.Error("[controller] slot could not be set", ex); return false; }
@@ -199,12 +199,18 @@ internal static class DriverPad
     /// A program that notices the new virtual controller a moment later (any that reads controllers) may give it another slot,
     /// the one after the real one. A game started then finds the first slot empty. Tells whether it had to be put right.
     /// </summary>
-    public static bool KeepPlace(string virtualPath, int place)
+    public static bool KeepSlot(string virtualPath, int slot, int place)
     {
         using (var pad = Open(virtualPath))
-            if (pad is null || PlaceOf(pad, VersionOf(pad)) == place) return false;
-        return GivePlace(virtualPath, place);
+            if (pad is null || PlaceOf(pad, VersionOf(pad)) == slot) return false;
+        return GiveSlot(virtualPath, slot, place);
     }
+
+    /// <summary>
+    /// The slot for one more virtual controller: the first free one. Never the real one's: Windows may give a controller that
+    /// is just plugged in the second slot although it is the only one, and a game that reads the first would get nothing.
+    /// </summary>
+    public static int FreeSlot(IEnumerable<int> taken) => Enumerable.Range(0, 4).Except(taken).First();
 
     /// <summary>The virtual controllers are gone: the real ones have the first slots again.</summary>
     public static void FirstPlaces()

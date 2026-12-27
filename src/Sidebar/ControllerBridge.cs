@@ -59,6 +59,7 @@ internal sealed class ControllerBridge : IDisposable
     private readonly List<string> _allowed = new();
     private bool _wasActive;
     private readonly VirtualPad?[] _plugged = new VirtualPad?[4];
+    private readonly int[] _slot = new int[4]; // the slot in which games find it
     private readonly Thread? _thread;
     private volatile bool _running = true, _suspended;
 
@@ -457,13 +458,13 @@ internal sealed class ControllerBridge : IDisposable
 
     private long _keptPlaces;
 
-    /// <summary>The virtual controllers stay in the slots of the real ones: other programs may move them (see DriverPad.KeepPlace).</summary>
+    /// <summary>The virtual controllers stay in their slots: other programs may move them (see DriverPad.KeepSlot).</summary>
     private void KeepPlaces()
     {
         _keptPlaces = Environment.TickCount64;
         for (var place = 0; place < 4; place++)
-            if (_plugged[place]?.Path is { } path && DriverPad.KeepPlace(path, place))
-                Log.Once("kept-place", $"[controller] another program had moved the virtual controller out of place {place + 1}: put back");
+            if (_plugged[place]?.Path is { } path && DriverPad.KeepSlot(path, _slot[place], place))
+                Log.Once("kept-place", $"[controller] another program had moved the virtual controller out of slot {_slot[place] + 1}: put back");
     }
 
     private void Pass(int place, bool open, bool wasOpen)
@@ -524,13 +525,14 @@ internal sealed class ControllerBridge : IDisposable
                     else Interlocked.Increment(ref _rumbleFailed);
                 };
             });
+            _slot[place] = DriverPad.FreeSlot(Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]));
             _plugged[place] = plugged;
             _virtual[place] = plugged.Pad;
             _packet[place] = 0;
             Neutral(plugged.Pad);
             var path = plugged.Path;
-            var first = path is not null && DriverPad.GivePlace(path, place);
-            Log.Info($"[controller] virtual controller for place {place + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
+            var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
+            Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
             AllowWindowsSurfaces();
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
