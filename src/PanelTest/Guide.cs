@@ -26,13 +26,11 @@ static class GuideTest {
   void Plain(string exe)=>Process.Start(new ProcessStartInfo("explorer.exe",exe){UseShellExecute=true});
   void AllBars(){ foreach(var h in BarWindows()){ DwmGetWindowAttribute(h,14,out var ck,4); Native.GetWindowRect(h,out var r); I($"   window {N(h)} visible {IsWindowVisible(h)} cloaked {ck} {r.Left},{r.Top},{r.Right},{r.Bottom}"); } }
   void Shut(){ for(var i=0;i<4&&Open();i++){ FseTest.Keys(0x5B,0x47); Thread.Sleep(1800);} Front(); }
-  void Btn(Xbox360Button x,int n=1){ for(var i=0;i<n;i++){ pad.SetButtonState(x,true); pad.SubmitReport(); Thread.Sleep(90); pad.SetButtonState(x,false); pad.SubmitReport(); Thread.Sleep(450);} }
+  void Set(IXbox360Controller[] ps,Xbox360Button x,bool v){ foreach(var q in ps){ q.SetButtonState(x,v); q.SubmitReport(); } }
+  void B(IXbox360Controller[] ps,Xbox360Button x,int n=1){ for(var i=0;i<n;i++){ Set(ps,x,true); Thread.Sleep(90); Set(ps,x,false); Thread.Sleep(450);} }
   void Tidy(){ foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Front(); }
-  void Round(string m){ var tag=m.Split(' ')[0]; Tidy(); FseTest.Keys(0x5B,0x47); Thread.Sleep(9000); if(!Open()){FseTest.Keys(0x5B,0x47);Thread.Sleep(3000);} Shut(); Tidy();
-   Press(90); Thread.Sleep(3000); I($"{m}: opened by the button {Open()}"); Pic(tag+"N0"); Btn(Xbox360Button.Right); Pic(tag+"N1"); Btn(Xbox360Button.Right); Pic(tag+"N2"); Btn(Xbox360Button.A); Thread.Sleep(1500); Pic(tag+"N3"); I($"   still open {Open()}"); Btn(Xbox360Button.B,2); Thread.Sleep(800); I($"   after B B: open {Open()}"); Shut();
-   Tidy(); FseTest.Keys(0x5B,0x09); Thread.Sleep(2500); I("task view: front "+N(Native.GetForegroundWindow())); Pic(tag+"T0"); Btn(Xbox360Button.Right); Btn(Xbox360Button.Down); Pic(tag+"T1"); Btn(Xbox360Button.B); Thread.Sleep(1200); I("   after B: front "+N(Native.GetForegroundWindow())); if(!N(Native.GetForegroundWindow()).Contains("otepad")){FseTest.Keys(0x1B);Thread.Sleep(1000);}
-   foreach(var gap in new[]{60,100,150,200,300,400}) for(var r=0;r<3;r++){ Tidy(); Do($"{m}: twice, {gap} ms between, {r}",()=>{Press(70);Thread.Sleep(gap);Press(70);},1800); I($"   open {Open()}"); if(Open())Shut(); }
-   Tidy(); Do($"{m}: and once after all this",()=>Press(90),3000); I($"   open {Open()}"); Shut(); }
-  foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} Process.Start("notepad.exe"); Thread.Sleep(4000); pad.Connect(); Thread.Sleep(4000);
-  Round("DESKTOP"); I("XBOX MODE "+FseTest.Enter()); Thread.Sleep(3000); foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} Process.Start("notepad.exe"); Thread.Sleep(6000); Round("XBOX "+XboxMode.Active); on=false;
+  void Nav(string tag,string what,IXbox360Controller[] ps){ Tidy(); FseTest.Keys(0x5B,0x47); Thread.Sleep(3500); I($"{tag} {what}: open {Open()}"); Pic(tag+what+"0"); B(ps,Xbox360Button.Right); Pic(tag+what+"1"); B(ps,Xbox360Button.Right); Pic(tag+what+"2"); B(ps,Xbox360Button.B,2); Thread.Sleep(700); I($"   closed by B: {!Open()}"); Shut();
+   Tidy(); FseTest.Keys(0x5B,0x09); Thread.Sleep(2500); I("   task view: front "+N(Native.GetForegroundWindow())); Pic(tag+what+"3"); B(ps,Xbox360Button.Right); Pic(tag+what+"4"); B(ps,Xbox360Button.B); Thread.Sleep(1200); var f=N(Native.GetForegroundWindow()); I("   after B: front "+f); if(f.Contains("ShellHost")||f.Contains("XamlExplorer")||f.Contains("Multitasking")){FseTest.Keys(0x1B);Thread.Sleep(1000);} }
+  foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} for(var i=0;i<3;i++){Process.Start("notepad.exe");Thread.Sleep(1500);} pad.Connect(); Thread.Sleep(4000); FseTest.Keys(0x5B,0x47); Thread.Sleep(9000); Shut();
+  Nav("D","one",new[]{pad}); two.Connect(); Thread.Sleep(4000); Nav("D","second",new[]{two}); Nav("D","both",new[]{pad,two}); on=false;
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
