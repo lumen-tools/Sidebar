@@ -9,7 +9,7 @@ sealed class GipPad : IDisposable {
  static readonly byte[] Cfg1=H("09 02 2000 01 01 00 A0 FA 09 04 00 00 02 FF47D0 00 07 05 81 03 4000 04 07 05 01 03 4000 04");
  static readonly byte[] Compat=H("28000000 0001 0400 01 00000000000000 00 01 5847495031300000 0000000000000000 000000000000");
  static readonly byte[] Cfg3=H("09 02 4900 03 01 00 A0 FA 09 04 00 00 02 FF47D0 00 07 05 01 03 4000 04 07 05 81 03 4000 04 09 04 01 00 00 FF47D0 00 09 04 01 01 02 FF47D0 00 07 05 02 01 E400 01 07 05 82 01 4000 01 09 04 02 00 00 FF47D0 00");
- readonly byte[] Hello=H("7EED828BEC970000 5E04 120B 0500 1700 0600 0000 0804 0100 0100 0100");
+ readonly byte[] Hello=H("7EED828BEC970000 5E04 120B 0100 0200 0000 0000 0100 0100 0100 0100");
  static readonly byte[] Meta=H("10000100000000000000000000 00B600".Replace(" ","")+"770016001B001C0023002900460000000000000000000101000200000601020304060705010405060A011A0057696E646F77732E58626F782E496E7075742E47616D6570616403"+"56FF7697FD9B8145AD45B645BBA526D6"+"2C402E08DF07E145A5ABA3127AF197B5"+"E71FF3B88673E940A9F82F21263ACFB7"+"02"+"1700200E00010010000000000000000000000000000000"+"1700093C00010008000000000000000000000000000000");
  readonly TcpListener _l=new(IPAddress.Loopback,3240); NetworkStream? _s; readonly object _g=new(); readonly Queue<uint> _in=new(); readonly Queue<byte[]> _out=new(); byte _seq=1; volatile bool _run=true,_asked,_on; public readonly ConcurrentQueue<string> Heard=new(); byte[] _state=new byte[14];
  readonly bool _once; readonly int _vid,_pid,_speed; public int Reads,Told;
@@ -34,11 +34,11 @@ sealed class GipPad : IDisposable {
  void Announce(){ while(_run&&!_asked){ Send(Pack(2,0x20,Hello)); Thread.Sleep(500); while(_once&&_run&&!_asked)Thread.Sleep(100);} while(_run){ Thread.Sleep(8000); Send(Pack(3,0x20,new byte[]{0x80,0,0,0})); } }
  byte Seq(){ var v=_seq++; if(_seq==0)_seq=1; return v; }
  byte[] Pack(byte cmd,byte flags,byte[] d)=>new[]{cmd,flags,Seq(),(byte)d.Length}.Concat(d).ToArray();
- void Send(byte[] p){ lock(_g)_out.Enqueue(p); Pump(); }
+ void Send(byte[] p){ if(!_run)return; try{ lock(_g)_out.Enqueue(p); Pump(); }catch(Exception e){ if(_run)Heard.Enqueue("send: "+e.Message);} }
  void Pump(){ lock(_g)while(_in.Count>0&&_out.Count>0){ var p=_out.Dequeue(); Ret(_in.Dequeue(),0,p,p.Length); } }
  void Packet(byte[] p){ Told++; if(p.Length<4)return; Heard.Enqueue($"{p[0]:X2}/{p[1]:X2} {Convert.ToHexString(p.AsSpan(3,Math.Min(8,p.Length-3)))}");
    if((p[1]&0x10)!=0){ var got=(p[3]&0x7F); Send(new byte[]{1,0x20,p[2],9,0,p[0],0x20,(byte)got,0,0,0,0,0}); }
-   if(p[0]==4&&!_asked){ _asked=true; var sent=0; var n=0; while(true){ var left=Meta.Length-sent; var take=Math.Min(left,0x3A); var first=n==0; var ack=take>0&&(first||(n+1)%5==0||left<=0x3A); var at=first?Meta.Length:sent; var small=take!=0&&at<0x80; var b=new List<byte>{4,(byte)(0xA0|(first?0x40:0)|(ack?0x10:0)),p[2],(byte)(take|(small?0x80:0)),(byte)(small?0:(at&0x7F)|0x80),(byte)(small?at:at>>7)}; b.AddRange(Meta.Skip(sent).Take(take)); Send(b.ToArray()); sent+=take; n++; if(take==0)break; } } }
+   if(p[0]==4){ _asked=true; var sent=0; var n=0; while(true){ var left=Meta.Length-sent; var take=Math.Min(left,0x3A); var first=n==0; var ack=take>0&&(first||(n+1)%5==0||left<=0x3A); var at=first?Meta.Length:sent; var small=take!=0&&at<0x80; var b=new List<byte>{4,(byte)(0xA0|(first?0x40:0)|(ack?0x10:0)),p[2],(byte)(take|(small?0x80:0)),(byte)(small?0:(at&0x7F)|0x80),(byte)(small?at:at>>7)}; b.AddRange(Meta.Skip(sent).Take(take)); Send(b.ToArray()); sent+=take; n++; if(take==0)break; } } }
  public void Set(bool a,short rx){ _state=new byte[14]; if(a)_state[0]=0x10; BinaryPrimitives.WriteInt16LittleEndian(_state.AsSpan(10),rx); Send(Pack(0x20,0,_state)); }
  static string Cmd(string f,string a){ var p=Process.Start(new ProcessStartInfo(f,a){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true})!; var o=p.StandardOutput.ReadToEndAsync(); var e=p.StandardError.ReadToEndAsync(); if(!p.WaitForExit(25000)){p.Kill();return "timeout";} return (o.Result+" "+e.Result).Replace("\r"," ").Replace("\n"," ").Trim()+" ("+p.ExitCode+")"; }
  public bool Plug(){ var exe=@"C:\Program Files\USBip\usbip.exe"; if(!File.Exists(exe)){I("usbip is not there");return false;} I("usbip attach: "+Cmd(exe,"attach -r 127.0.0.1 -b 1-1")); Thread.Sleep(7000);
