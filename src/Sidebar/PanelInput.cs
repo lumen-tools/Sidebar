@@ -21,6 +21,9 @@ internal sealed class PanelInput : IDisposable
     private readonly double _scale; // pixels per CSS pixel
     private readonly object _gate = new();
     private int _x, _y;
+    private bool _used;
+    /// <summary>The mouse was moved for the first time since the panel opened.</summary>
+    public Action? MouseUsed { get; set; }
     private bool _moving; // a movement is on its way to the page already
     private int _buttons;
     private volatile bool _ended;
@@ -63,6 +66,7 @@ internal sealed class PanelInput : IDisposable
         {
             int px, py;
             lock (_gate) { _moving = false; (px, py) = (_x, _y); }
+            if (!_used) { _used = true; MouseUsed?.Invoke(); }
             if (!_pointer.IsVisible) _pointer.Show(); // only once the mouse is used
             _pointer.MoveTo(_left + px, _top + py);
             // Beside the panel no row stays under the pointer; a slider that is held follows it.

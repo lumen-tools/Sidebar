@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -10,7 +10,9 @@ jobs:
       - run: dotnet build src/PanelTest -c Release -v q -o out
       - shell: powershell
         run: |
-          $p = Start-Process out\PanelTest.exe -ArgumentList rest -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(200000)) { "T TIMEOUT"; Get-Process PanelTest | Stop-Process -Force }
-          Get-Content o.txt; Get-Content e.txt | ForEach-Object { "T STDERR $_" }
-          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | Where-Object { $_ -match 'ERROR|panel\] shown' } | Select-Object -First 6 | ForEach-Object { "T LOG $_" }
+          Copy-Item out outold -Recurse; Copy-Item src\PanelTest\oldui\* outold\ui -Force
+          foreach ($c in 'outold 1','outold 1.75','out 1','out 1.75','out 1.5') { $d,$z=$c.Split(' '); "T ===== $c"
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--force-device-scale-factor=$z"
+            $p = Start-Process "$d\PanelTest.exe" -ArgumentList rest -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+            if (!$p.WaitForExit(150000)) { "T TIMEOUT"; Get-Process PanelTest | Stop-Process -Force }
+            Get-Content o.txt | Where-Object { $_ -match 'BAD|screen|real|TOTAL|DONE|EXC|lights up  ' } | Select-Object -First 14; Get-Content o.txt | Select-Object -Last 4; Get-Content e.txt | Select-Object -First 5 | ForEach-Object { "T STDERR $_" } }
