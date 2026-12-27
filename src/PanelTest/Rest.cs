@@ -4,6 +4,7 @@ namespace Sidebar;
 static class Rest {
  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
+ const string Ring="(()=>{const a=document.activeElement,c=getComputedStyle(a);return (a===document.body||c.outlineStyle==='none'||!a.matches(':focus-visible')?'none':'FRAME')+' '+a.tagName+'#'+a.id+'.'+a.className+' '+c.outline})()";
  public static async Task Run(){
   int bad=0; void T(string n,bool v,string x=""){if(!v)bad++;Console.WriteLine($"T {(v?"ok ":"BAD")} {n} {x}");}
   var p=new PanelWindow(); var ready=new TaskCompletionSource(); p.MessageReceived+=m=>{if(m.GetProperty("type").GetString()=="ready")ready.TrySetResult();};
@@ -19,6 +20,7 @@ static class Rest {
    for(var i=0;i<3;i++){
     await Js("__f.length=0;__m.length=0"); p.Open(IntPtr.Zero); await Task.Delay(700); var fo=await Js("__f.join(' ')"); var a=await At(); var mo=await Js("__m.length+': '+__m.slice(0,5).concat('..',__m.slice(-3)).join(' ')");
     T($"{pg} -{dx},{dy} open {i}: selection as it was",a==(i==0||pg=="home"?0:0),$"at {a} moves[{fo}] mouse {mo}");
+    T($"{pg} open {i}: no frame around a button",(await Js(Ring)).Contains("none"),await Js(Ring));
     await Js("__f.length=0;__m.length=0"); p.Close(true); await Task.Delay(600); var b=await At(); T($"{pg} -{dx},{dy} close {i}: selection as it was",a==b&&await Js("__f.length")=="0",$"{a}>{b} moves[{await Js("__f.join(' ')")}] mouse {await Js("__m.length+': '+__m.slice(0,5).concat('..',__m.slice(-3)).join(' ')")}");
    }}
   // a real movement still chooses
