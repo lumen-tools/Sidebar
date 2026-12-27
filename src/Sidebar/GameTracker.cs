@@ -326,7 +326,7 @@ public sealed class GameTracker : IDisposable
         return new GameInfo(exe, FriendlyName(path, exe), path, hwnd);
     }
 
-    private static bool OnDesktopList(string exe) =>
+    internal static bool OnDesktopList(string exe) =>
         NotGames.Contains(exe) || LooksLikeHelper(exe) || exe.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsLargeWindow(IntPtr hwnd)
