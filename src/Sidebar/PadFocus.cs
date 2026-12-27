@@ -11,7 +11,7 @@ namespace Sidebar;
 /// </summary>
 internal sealed class PadFocus : IDisposable
 {
-    /// <summary>The panel is out over a game that keeps the focus, or the controller is the mouse.</summary>
+    /// <summary>The panel is out over a game that keeps the focus. Not in Desktop Mode: many games take no mouse without the focus.</summary>
     public volatile bool Wanted;
     /// <summary>The running game's process (0: none).</summary>
     public Func<uint> Game { get; set; } = () => 0;
@@ -19,43 +19,6 @@ internal sealed class PadFocus : IDisposable
     public bool Always { get; set; }
     /// <summary>What is pressed on the controller, on whatever way it is seen: buttons, and whether anything at all.</summary>
     public Func<(bool Buttons, bool Any)> Pressed { get; set; } = () => RealPad.InXboxMode ? PadSources.Used(PadSources.Read()) : (false, false);
-    /// <summary>
-    /// Desktop Mode over a game, the panel closed: the mouse is for the game. Windows gives it the mouse, but tells it that it
-    /// has lost the keyboard focus, and many games then ignore the mouse until they are told otherwise. So the game is told that
-    /// it has the focus. The controller goes by who really has it, and stays with Sidebar.
-    /// </summary>
-    public volatile bool Mouse;
-
-    /// <summary>The mouse starts to move after a rest.</summary>
-    public void MouseStarts() => _tell = true;
-
-    private volatile bool _tell;
-    private readonly List<long> _tellAt = new(); // Windows still sends the game a few changes of the focus after one was made
-
-    private void FocusChanged()
-    {
-        var now = Environment.TickCount64;
-        _tellAt.Clear();
-        foreach (var ms in new[] { 40, 200, 600 }) _tellAt.Add(now + ms);
-    }
-
-    private void TellGame()
-    {
-        if (Mouse != _wasMouse) { _wasMouse = Mouse; _told = false; _grabs = 0; FocusChanged(); }
-        var due = _tell;
-        _tell = false;
-        var now = Environment.TickCount64;
-        while (_tellAt.Count > 0 && now >= _tellAt[0]) { _tellAt.RemoveAt(0); due = true; }
-        if (!due || !Mouse || GetFocus() != _child) return;
-        if (!_told) Log.Info("[controller] Desktop Mode: the game keeps taking the mouse");
-        _told = true;
-        _toldAt = now;
-        PostMessageW(_game, 0x0007 /* WM_SETFOCUS */, IntPtr.Zero, IntPtr.Zero);
-    }
-    private bool _wasMouse, _told;
-    private long _toldAt = long.MinValue / 2;
-    private int _grabs;
-
     private readonly Thread _thread;
     private volatile bool _running = true;
     private IntPtr _game, _child;
@@ -95,14 +58,7 @@ internal sealed class PadFocus : IDisposable
         if (front != _game || !Native.IsWindow(_child)) { Release(); Take(front); }
         if (_child == IntPtr.Zero) return;
         // A click can give the focus back to the game's own window.
-        if (GetFocus() != _child)
-        {
-            SetFocus(_child);
-            // A game that takes it back whenever it is told so is not told again and again.
-            _grabs = Environment.TickCount64 - _toldAt < 300 ? _grabs + 1 : 0;
-            if (_grabs < 4) FocusChanged();
-        }
-        TellGame();
+        if (GetFocus() != _child) SetFocus(_child);
     }
 
     private long _pressedAt, _heldSince; // the last time a button was held, and since when
@@ -129,7 +85,6 @@ internal sealed class PadFocus : IDisposable
         _attached = Native.AttachThreadInput(Native.GetCurrentThreadId(), thread, true) ? thread : 0;
         (_game, _child) = (game, child);
         SetFocus(child);
-        FocusChanged();
         Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, the game stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
     }
 
@@ -152,7 +107,6 @@ internal sealed class PadFocus : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; public uint priv; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
-    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();

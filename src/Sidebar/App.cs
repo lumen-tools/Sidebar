@@ -96,6 +96,7 @@ public sealed class App : Application
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.Invoke(Quit), null, -1, true);
 
         DispatcherUnhandledException += (_, args) => { Log.Error("Unhandled error", args.Exception); args.Handled = true; };
+        CrashLog.Start();
         Log.Info($"Sidebar {VersionText} started{(UiAccess.Active() ? " (uiAccess: above full screen games)" : UiAccess.IsStarter ? " (without uiAccess)" : "")}");
 
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
@@ -103,7 +104,6 @@ public sealed class App : Application
         _bridge = new ControllerBridge();
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
-        _cursor.Starts += () => _padFocus?.MouseStarts();
         _padFocus = new PadFocus { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
@@ -285,15 +285,14 @@ public sealed class App : Application
         if (open) _lingerTimer.Stop(); else _lingerTimer.Start();
     }
 
-    private bool ReadsPage => (_cursor?.On == true || _panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
+    private bool ReadsPage => (_panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
 
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
-        if (_padFocus is not null) (_padFocus.Wanted, _padFocus.Mouse) = (mouse || _panel?.IsOpen == true, mouse && _panel?.IsOpen != true);
-        // Desktop Mode, too: the page often still gets the controller when Sidebar itself does not.
+        if (_padFocus is not null) _padFocus.Wanted = _panel?.IsOpen == true;
         var read = ReadsPage;
         _panel?.KeepPageAwake(read && !_panel.IsOpen);
         _panel?.Send(new { type = "pad", on = read });
@@ -1161,6 +1160,7 @@ public sealed class App : Application
     private void Quit()
     {
         Log.Info("Quit from the panel");
+        CrashLog.Ended();
         _openWait?.Unregister(null);
         _quitWait?.Unregister(null);
         _cursor?.Dispose();
