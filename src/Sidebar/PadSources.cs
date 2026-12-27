@@ -8,12 +8,12 @@ namespace Sidebar;
 /// </summary>
 internal static class PadSources
 {
-    public const int Raw = 0, XInput = 1, Page = 2, Device = 3;
-    private static readonly string[] Names = ["raw input", "XInput", "the panel's page", "the device itself"];
+    public const int Raw = 0, XInput = 1, Page = 2, Device = 3, GameInput = 4;
+    private static readonly string[] Names = ["raw input", "XInput", "the panel's page", "the device itself", "GameInput"];
     private static readonly object Gate = new();
-    private static readonly Native.XINPUT_GAMEPAD[] Pads = new Native.XINPUT_GAMEPAD[4];
-    private static readonly long[] Changed = new long[4];
-    private static readonly int[] Seen = new int[4];
+    private static readonly Native.XINPUT_GAMEPAD[] Pads = new Native.XINPUT_GAMEPAD[5];
+    private static readonly long[] Changed = new long[5];
+    private static readonly int[] Seen = new int[5];
     private static readonly long[] AskAgain = new long[4]; // empty slots are slow to ask
     private const int Alive = 250; // ms behind the way that changed last
 
@@ -32,11 +32,13 @@ internal static class PadSources
     {
         AskXInput();
         RawPad.Read(out _); // starts it
+        GameInputPad.Read(out var windows);
+        Set(GameInput, windows);
         lock (Gate)
         {
             var all = new Native.XINPUT_GAMEPAD();
             var newest = Changed.Max();
-            for (var i = 0; i < 4; i++) if (newest - Changed[i] <= Alive) Add(ref all, Pads[i]);
+            for (var i = 0; i < Pads.Length; i++) if (newest - Changed[i] <= Alive) Add(ref all, Pads[i]);
             return all;
         }
     }
@@ -46,7 +48,7 @@ internal static class PadSources
     {
         lock (Gate)
         {
-            var text = string.Join(", ", Enumerable.Range(0, 4).Select(i => $"{Names[i]} {Seen[i]}"));
+            var text = string.Join(", ", Enumerable.Range(0, Pads.Length).Select(i => $"{Names[i]} {Seen[i]}"));
             Array.Clear(Seen);
             return text;
         }
