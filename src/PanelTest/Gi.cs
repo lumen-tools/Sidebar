@@ -46,12 +46,11 @@ static unsafe class GiTest {
   void Search(){ FseTest.Keys(0x5B,0x53); Thread.Sleep(4000); }
   void Settings(){ Process.Start(new ProcessStartInfo("ms-settings:gaming-gamebar"){UseShellExecute=true}); Thread.Sleep(6000); }
   void Clean(){ foreach(var n in new[]{"WWAHost","SearchHost","StartMenuExperienceHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Thread.Sleep(2500); }
-  Clean(); Process.Start("notepad.exe"); Thread.Sleep(4000); Clean();
-  gip=new GipPad(); var there=gip.Plug(); I("USB Xbox controller there: "+there);
-  Round("DESKTOP, USB Xbox controller","plain"); Round("DESKTOP, USB Xbox controller","cursor");
-  var on=FseTest.Enter(); I("XBOX MODE "+on); Clean(); Thread.Sleep(2000);
-  Round("USB Xbox controller, XBOX MODE "+on,"plain"); Round("USB Xbox controller, XBOX MODE "+on,"cursor"); Round("USB Xbox controller, XBOX MODE "+on,"cursor");
-  I("Windows said to the controller: "+string.Join(" | ",gip.Heard.Skip(40).Take(20))); gip.Dispose(); gip=null; Thread.Sleep(3000);
+  Clean(); var on=FseTest.Enter(); I("XBOX MODE "+on); Clean(); Thread.Sleep(2000);
   pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(5000);
-  Round("Xbox 360 controller, XBOX MODE "+XboxMode.Active,"plain"); Round("Xbox 360 controller, XBOX MODE "+XboxMode.Active,"cursor");
+  void Front(string f,string a,string proc){ try{ Process.Start(new ProcessStartInfo(f,a){UseShellExecute=true}); }catch(Exception e){I(f+": "+e.Message);} Thread.Sleep(7000);
+   for(var t=0;t<6;t++){ var w=Native.GetForegroundWindow(); if(Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(w))??"").Equals(proc,StringComparison.OrdinalIgnoreCase))break; foreach(var q in Process.GetProcessesByName(proc))if(q.MainWindowHandle!=0){ FseTest.Keys(0x12); SetForegroundWindow(q.MainWindowHandle); } Thread.Sleep(1500); } }
+  Front("notepad.exe","","notepad"); foreach(var h in new[]{"plain","focus","plain","front"})Round($"XBOX MODE {XboxMode.Active}, Notepad",h);
+  Front("msedge.exe","--no-first-run --app=https://example.com","msedge"); foreach(var h in new[]{"plain","focus","plain"})Round($"XBOX MODE {XboxMode.Active}, Edge (Chromium, as Steam)",h);
+  Front("shell:AppsFolder\\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App","","XboxPcApp"); foreach(var h in new[]{"plain","focus","front"})Round($"XBOX MODE {XboxMode.Active}, Xbox app",h);
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
