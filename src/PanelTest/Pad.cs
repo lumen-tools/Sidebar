@@ -46,3 +46,4 @@ static class PadTest {
   try{ds.Disconnect();}catch{} Console.WriteLine($"T DONE bad {bad}");
  }catch(Exception e){Console.WriteLine("T EXC "+e);} }
 }
+static class PadSources { public const int Raw=0,XInput=1,Page=2; public static void Set(int w,Native.XINPUT_GAMEPAD p){} public static Native.XINPUT_GAMEPAD Read()=>default; public static (bool Buttons,bool Any) Used(Native.XINPUT_GAMEPAD p)=>(false,false); public static string TakeSeen()=>""; }
