@@ -1,0 +1,24 @@
+using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32;
+namespace Sidebar;
+/// Can this Windows be brought into Xbox mode without a restart?
+static class FseTest {
+ [StructLayout(LayoutKind.Sequential)] struct Update{public uint Id,Priority,State,StateOptions;public uint Variant,Reserved,PayloadKind,Payload,Operation;}
+ [DllImport("ntdll.dll")] static extern int RtlSetFeatureConfigurations(ref ulong stamp,uint type,Update[] u,int count);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryW(string n); [DllImport("kernel32.dll",CharSet=CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m,string n);
+ [DllImport("user32.dll")] static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
+ static void I(string s)=>Console.WriteLine("T     "+s);
+ public static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in k.Reverse()){keybd_event(b,0,2,0);Thread.Sleep(60);} }
+ public static bool Enter(){
+  using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!) I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
+  var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray();
+  foreach(var type in new uint[]{1,0}){ ulong stamp=0; I($"features type {type}: 0x{RtlSetFeatureConfigurations(ref stamp,type,u,u.Length):X8}"); }
+  using(var k=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\OEM")) k.SetValue("DeviceForm",46,RegistryValueKind.DWord);
+  var apps=Process.Start(new ProcessStartInfo("powershell","-NoProfile -Command \"Get-AppxPackage | Where-Object { $_.Name -match 'Xbox|Gaming' } | ForEach-Object { $_.Name + ' ' + $_.Version + ' ' + $_.PackageFamilyName }\""){RedirectStandardOutput=true,UseShellExecute=false})!; foreach(var l in apps.StandardOutput.ReadToEnd().Split('\n'))if(l.Trim().Length>0)I("app "+l.Trim());
+  using(var g=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GamingConfiguration")){ g.SetValue("GamingHomeApp","Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App"); }
+  var dll=LoadLibraryW("api-ms-win-gaming-experience-l1-1-0.dll"); I($"dll {dll!=0}; "+string.Join(" ",new[]{"IsGamingFullScreenExperienceActive","SetGamingFullScreenExperience","TrySetGamingFullScreenExperience","EnterGamingFullScreenExperience","RegisterGamingFullScreenExperienceChangeNotification"}.Select(n=>n+"="+(GetProcAddress(dll,n)!=0))));
+  bool Is()=>XboxMode.Active; I("active before: "+Is());
+  foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000); I("explorer "+Process.GetProcessesByName("explorer").Length);
+  for(var i=0;i<4&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); var f=Native.GetForegroundWindow(); I($"Windows+F11: active {Is()}, in front {Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"")} {Native.ClassOf(f)}"); if(!Is()&&i==1){Keys(0x0D);Thread.Sleep(3000);I("Enter: active "+Is());} }
+  return Is();
+ }
+}
