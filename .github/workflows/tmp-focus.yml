@@ -10,11 +10,11 @@ jobs:
       - shell: powershell
         run: |
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
-          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     HidHide setup $($q.ExitCode) $((Get-Service HidHide -ErrorAction SilentlyContinue).Status)"
-          Start-Service HidHide -ErrorAction SilentlyContinue; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status)"
+          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart /l*v hh.log' -PassThru; if(!$q.WaitForExit(120000)){ "T     HidHide setup hangs"; Get-Content hh.log -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { "T HH $_" }; Get-Process msiexec,h,HidHide* -ErrorAction SilentlyContinue | ForEach-Object { "T     running $($_.ProcessName) '$($_.MainWindowTitle)'" } } else { "T     HidHide setup $($q.ExitCode)" }
+           "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status)"
           Copy-Item out\PanelTest.exe out\GameA.exe
           $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(180000)) { "T TIMEOUT"; $p.Kill() }
+          if (!$p.WaitForExit(120000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
           exit 0
