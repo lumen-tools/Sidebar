@@ -31,6 +31,25 @@ static class GuideTest {
   void Tidy(){ foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Front(); }
   void Nav(string tag,string what,IXbox360Controller[] ps){ Tidy(); FseTest.Keys(0x5B,0x47); Thread.Sleep(3500); I($"{tag} {what}: open {Open()}"); Pic(tag+what+"0"); B(ps,Xbox360Button.Right); Pic(tag+what+"1"); B(ps,Xbox360Button.Right); Pic(tag+what+"2"); B(ps,Xbox360Button.B,2); Thread.Sleep(700); I($"   closed by B: {!Open()}"); Shut();
    Tidy(); FseTest.Keys(0x5B,0x09); Thread.Sleep(2500); I("   task view: front "+N(Native.GetForegroundWindow())); Pic(tag+what+"3"); B(ps,Xbox360Button.Right); Pic(tag+what+"4"); B(ps,Xbox360Button.B); Thread.Sleep(1200); var f=N(Native.GetForegroundWindow()); I("   after B: front "+f); if(f.Contains("ShellHost")||f.Contains("XamlExplorer")||f.Contains("Multitasking")){FseTest.Keys(0x1B);Thread.Sleep(1000);} }
-  foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} for(var i=0;i<3;i++){Process.Start("notepad.exe");Thread.Sleep(1500);} pad.Connect(); Thread.Sleep(4000); FseTest.Keys(0x5B,0x47); Thread.Sleep(9000); Shut();
-  Nav("D","one",new[]{pad}); two.Connect(); Thread.Sleep(4000); Nav("D","second",new[]{two}); Nav("D","both",new[]{pad,two}); on=false;
+  void Nap(int ms)=>Thread.Sleep(ms);
+  var slog=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Sidebar","log.txt"); var at=0;
+  void SLog(string n){ try{ using var f=new StreamReader(new FileStream(slog,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)); var ls=f.ReadToEnd().Split('\n'); I("---- "+n); foreach(var l in ls.Skip(at))if(l.Contains("[panel]")||l.Contains("[controller]")||l.Contains("ERROR"))I("   S "+l.Trim()); at=ls.Length-1; }catch(Exception e){I("log: "+e.Message);} }
+  void Dbl(int gap){ Press(80); Nap(gap); Press(80); }
+  foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} for(var i=0;i<2;i++){Process.Start("notepad.exe");Nap(1500);} pad.Connect(); Nap(4000); FseTest.Keys(0x5B,0x47); Nap(9000); Shut();
+  // Who has the controller open, and what taking it away does to Windows' own surfaces.
+  var paths=DriverPad.AllPaths().ToList(); var everyone=Process.GetProcesses().Select(q=>(uint)q.Id).ToList();
+  I("have the controller open: "+string.Join(", ",Handles.At(paths,everyone,false)));
+  var sp=new[]{"explorer","ShellHost","GameBar","XboxGameBarWidgets","GameBarFTServer"}.SelectMany(Process.GetProcessesByName).ToList();
+  for(var r=0;r<5;r++){ I("taken from: "+string.Join(", ",Handles.At(paths,sp.Select(q=>(uint)q.Id).ToList(),true))); Nap(1200); I("   again open: "+string.Join(", ",Handles.At(paths,sp.Select(q=>(uint)q.Id).ToList(),false))+"; ended: "+string.Join(", ",sp.Where(q=>q.HasExited).Select(q=>q.Id))); Press(90); Nap(2500); I("   the button opens the Game Bar: "+Open()); Shut(); }
+  // The real Sidebar.
+  void Side(string m,bool xbox){ Tidy(); SLog(m+": before");
+   foreach(var gap in new[]{70,150,300}){ Do($"{m}: twice, {gap} between",()=>Dbl(gap),2500); if(gap==70)Pic(m+"open"); SLog("Sidebar"); Do($"{m}: twice again",()=>Dbl(gap),2500); SLog("Sidebar"); Tidy(); }
+   Do($"{m}: once",()=>Press(90),3000); I($"   Game Bar open {Open()}"); SLog("Sidebar (nothing expected)"); B(new[]{pad},Xbox360Button.Right); Pic(m+"bar"); Shut();
+   Do($"{m}: twice",()=>Dbl(150),2500); Do($"{m}: once while the panel is open",()=>Press(90),2500); I($"   Game Bar open {Open()}"); B(new[]{pad},Xbox360Button.Right); Pic(m+"both"); Do($"{m}: once more",()=>Press(90),2000); I($"   Game Bar open {Open()}"); SLog("Sidebar"); Do($"{m}: twice",()=>Dbl(150),2500); SLog("Sidebar"); Tidy(); }
+  Process.Start(new ProcessStartInfo(Path.GetFullPath("out2\\Sidebar.exe")){UseShellExecute=true}); Nap(30000); Pic("start"); FseTest.Keys(0x1B); Nap(1500); Side("DESK",false);
+  I("XBOX MODE "+FseTest.Enter()); Nap(3000); foreach(var q in Process.GetProcessesByName("WWAHost"))try{q.Kill();}catch{} Process.Start("notepad.exe"); Nap(6000); Side("XBOX",true);
+  foreach(var q in Process.GetProcessesByName("Sidebar"))try{q.Kill();}catch{} Nap(1500); Tidy();
+  // Desktop Mode over a program in Xbox mode: Sidebar has the focus, and the Game Bar must still open and be used.
+  using(var w=new GameBarWatch()) using(var pf=new PadFocus{Always=true,Wanted=true,KeysPass=true,Game=()=>Native.PidOf(Native.GetForegroundWindow())}){ Nap(600); I($"Desktop Mode: Y {X(3)}/3"); Do("Desktop Mode: once",()=>Press(90),3000); I($"   Game Bar open {Open()}, told {GameBarWatch.Open}"); B(new[]{pad},Xbox360Button.Right); Pic("cursorbar"); I($"   open {Open()}"); Shut(); Nap(500); I($"   Y {X(3)}/3"); w.Twice+=()=>I("   TWICE"); Do("Desktop Mode: twice",()=>Dbl(150),2000); }
+  on=false;
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }

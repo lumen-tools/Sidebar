@@ -1,0 +1,97 @@
+using System.IO;
+using System.Runtime.InteropServices;
+
+namespace Sidebar;
+
+/// <summary>
+/// The Xbox button pressed twice opens and closes the panel. In Xbox mode Windows gives an Xbox controller only to the program
+/// with the keyboard focus, and one with its wireless adapter reaches Sidebar on no other way while a game runs: its own
+/// shortcut is not seen there. The Xbox button always does its work, though: once opens the Game Bar, twice opens it and
+/// closes it again. Sidebar sees that from the Game Bar's window alone, with any controller, on the desktop as well.
+/// </summary>
+internal sealed class GameBarWatch : IDisposable
+{
+    /// <summary>The Game Bar was open for a moment only: the Xbox button was pressed twice.</summary>
+    public event Action? Twice;
+    /// <summary>The setting: twice does something.</summary>
+    public static volatile bool Enabled = true;
+    public static bool Open { get; private set; }
+    /// <summary>The Game Bar or the task view is open: they are used with the controller.</summary>
+    public static bool TakesController => Open || Native.ClassOf(Native.GetForegroundWindow()) == "XamlExplorerHostIslandWindow";
+
+    // Measured: pressed twice with 60 to 400 ms between, it is to be seen for 110 to 500 ms.
+    private const int LongestMs = 700;
+    private static long _press, _pressBefore = long.MinValue / 2;
+
+    /// <summary>The Xbox button as the driver tells it (not in Xbox mode). One press alone is never taken for two.</summary>
+    public static void Pressed() { Interlocked.Exchange(ref _pressBefore, Interlocked.Exchange(ref _press, Environment.TickCount64)); }
+
+    private readonly Thread _thread;
+    private volatile bool _running = true;
+    private List<IntPtr> _windows = new();
+    private uint _pid;
+    private long _looked = long.MinValue / 2, _openedAt;
+
+    public GameBarWatch()
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.GameBarWatch" };
+        _thread.Start();
+    }
+
+    private void Loop()
+    {
+        while (_running)
+        {
+            try { Look(); }
+            catch (Exception ex) { Log.Once("game-bar", "[controller] Game Bar: " + ex.Message); }
+            Thread.Sleep(20);
+        }
+    }
+
+    private void Look()
+    {
+        var now = Environment.TickCount64;
+        if (now - _looked >= (Open ? 1000 : 300)) { _looked = now; Find(); }
+        var open = _windows.Any(IsShown);
+        if (open == Open) return;
+        Open = open;
+        if (open) { _openedAt = now; return; }
+        var ms = now - _openedAt;
+        if (ms > LongestMs || !Enabled) return;
+        // The driver has told of a press for this opening: then it must have told of two.
+        var (last, before) = (Interlocked.Read(ref _press), Interlocked.Read(ref _pressBefore));
+        if (_openedAt - last < 1000 && last - before > 1200) { Log.Info($"[controller] the Game Bar was open for {ms} ms only, after one press"); return; }
+        Log.Info($"[controller] Xbox button twice (Game Bar open for {ms} ms)");
+        Twice?.Invoke();
+    }
+
+    /// <summary>EnumWindows leaves the Game Bar out (it lies in a band of its own above the others), FindWindowEx has it.</summary>
+    private void Find()
+    {
+        if (_pid != 0 && _windows.Count > 1 && _windows.All(Native.IsWindow)) return; // its window and the frame that shows it
+        var found = new List<IntPtr>();
+        foreach (var kind in new[] { "ApplicationFrameWindow", "Windows.UI.Core.CoreWindow" })
+            for (IntPtr h = 0; (h = FindWindowExW(0, h, kind, null)) != 0 && found.Count < 50;)
+            {
+                var pid = Native.PidOf(h);
+                if (pid != _pid && !string.Equals(Path.GetFileName(Native.GetProcessPath(pid) ?? ""), "GameBar.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                _pid = pid;
+                found.Add(h);
+            }
+        if (found.Count == 0) _pid = 0;
+        _windows = found;
+    }
+
+    private static bool IsShown(IntPtr h) => IsWindowVisible(h) && DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0;
+
+    public void Dispose()
+    {
+        _running = false;
+        _thread.Join(500);
+        Open = false;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+}

@@ -86,7 +86,7 @@ public sealed class ControllerService : IDisposable
                 continue;
             }
 
-            if (!PanelOpen) continue;
+            if (!PanelOpen || GameBarWatch.Open) continue; // the Game Bar over the panel is what the controller moves in
             if ((pressed & A) != 0) Navigate?.Invoke("a");
             if ((pressed & B) != 0) Navigate?.Invoke("b");
             if ((pressed & LB) != 0) Navigate?.Invoke("lb");
@@ -98,7 +98,7 @@ public sealed class ControllerService : IDisposable
         if (open && !_wasOpen) _fromBefore = combined;
         _wasOpen = open;
         _fromBefore &= combined;
-        if (open) Directions((ushort)(combined & ~_fromBefore));
+        if (open && !GameBarWatch.Open) Directions((ushort)(combined & ~_fromBefore));
         else _held = 0;
     }
 

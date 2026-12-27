@@ -386,6 +386,7 @@ public sealed class ProfileStore
         // The keys that open the panel (virtual key codes, the last one is pressed while the others are held); null: the default.
         public uint[]? PanelKeys { get; set; }
         public int? PadButtons { get; set; } // the controller buttons that open it (PadChord); 0: none, null: the default
+        public bool XboxTwice { get; set; } = true; // the Xbox button pressed twice opens it, too
         public string Look { get; set; } = "vapor"; // the panel's colours, the same for every game
     }
 
@@ -394,6 +395,8 @@ public sealed class ProfileStore
         get => _model.PadButtons is { } chord && PadChord.Allowed(chord) ? chord : PadChord.Default;
         set { if (!PadChord.Allowed(value)) return; _model.PadButtons = value == PadChord.Default ? null : value; Save(); }
     }
+
+    public bool XboxTwice { get => _model.XboxTwice; set { _model.XboxTwice = value; Save(); } }
 
     public uint[] PanelKeys
     {
