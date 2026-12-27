@@ -9,16 +9,6 @@ jobs:
       - uses: actions/checkout@v4
       - shell: powershell
         continue-on-error: true
-        timeout-minutes: 4
-        run: |
-          $ErrorActionPreference='Continue'
-          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
-          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
-          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
-          Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
-          exit 0
-      - shell: powershell
-        continue-on-error: true
         timeout-minutes: 5
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -35,7 +25,7 @@ jobs:
           if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           Copy-Item out\PanelTest.exe out\GameA.exe
-          $p = Start-Process out\PanelTest.exe -ArgumentList 'gi' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'gip' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           if (!$p.WaitForExit(420000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
