@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
+using Nefarius.Utilities.DeviceManagement.PnP;
 
 namespace Sidebar;
 
 /// <summary>
 /// The controller for the panel in Xbox mode, from two sources: Windows' raw input, which also reaches a program that is
 /// not in front, and the panel's own page, whose web process is what Windows takes for the program in front while the
-/// panel is out. For the panel and Desktop Mode; games have the real controller themselves.
+/// panel is out. For the panel, Desktop Mode and the virtual controller.
 /// </summary>
 internal static class RawPad
 {
@@ -94,6 +95,41 @@ internal static class RawPad
         if (pad.wButtons != 0) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
     }
 
+    /// <summary>An Xbox controller that is no virtual one: read as well, Sidebar's own would answer itself.</summary>
+    private static bool IsReal(string name)
+    {
+        if (!name.Contains("IG_", StringComparison.OrdinalIgnoreCase)) return false;
+        try { if (PnPDevice.GetDeviceByInterfaceId(name) is { } device) return !device.IsVirtual(); }
+        catch { } // Windows does not know it (any more)
+        return !ControllerBridge.HasVirtual || !name.Contains("VID_045E&PID_028E", StringComparison.OrdinalIgnoreCase); // what ViGEmBus calls its own
+    }
+
+    /// <summary>Windows offers a real controller for raw input.</summary>
+    public static bool SeesReal()
+    {
+        uint count = 0;
+        var each = (uint)Marshal.SizeOf<RAWINPUTDEVICELIST>();
+        GetRawInputDeviceList(null, ref count, each);
+        if (count == 0) return false;
+        var list = new RAWINPUTDEVICELIST[count + 8];
+        count = (uint)list.Length;
+        var got = GetRawInputDeviceList(list, ref count, each);
+        if (got == uint.MaxValue) return false;
+        for (var i = 0; i < got; i++)
+        {
+            if (list[i].Type != 2) continue;
+            uint size = 0;
+            GetRawInputDeviceInfoW(list[i].Device, 0x20000007, IntPtr.Zero, ref size);
+            if (size == 0) continue;
+            var name = Marshal.AllocHGlobal((int)size * 2 + 2);
+            try { GetRawInputDeviceInfoW(list[i].Device, 0x20000007, name, ref size); if (IsReal(Marshal.PtrToStringUni(name) ?? "")) return true; }
+            finally { Marshal.FreeHGlobal(name); }
+        }
+        return false;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICELIST { public IntPtr Device; public uint Type; }
+    [DllImport("user32.dll")] private static extern uint GetRawInputDeviceList([Out] RAWINPUTDEVICELIST[]? list, ref uint count, uint size);
+
     private static IntPtr DescriptionOf(IntPtr device)
     {
         if (Devices.TryGetValue(device, out var known)) return known;
@@ -104,7 +140,7 @@ internal static class RawPad
         {
             var name = Marshal.AllocHGlobal((int)size * 2 + 2);
             GetRawInputDeviceInfoW(device, 0x20000007, name, ref size);
-            var xbox = (Marshal.PtrToStringUni(name) ?? "").Contains("IG_", StringComparison.OrdinalIgnoreCase);
+            var xbox = IsReal(Marshal.PtrToStringUni(name) ?? "");
             Marshal.FreeHGlobal(name);
             size = 0;
             GetRawInputDeviceInfoW(device, 0x20000005 /* HID description */, IntPtr.Zero, ref size);

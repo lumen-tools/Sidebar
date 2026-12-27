@@ -119,8 +119,9 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 - The setup installs HidHide and ViGEmBus (official, signed releases) where they are missing and asks for one restart.
   The uninstall removes them again only if Sidebar's setup installed them.
-- The controller is hidden when Sidebar starts, so start Sidebar before the game (it starts with Windows): a game that
-  has already opened the controller keeps it.
+- **On handhelds and in Xbox mode,** Windows plugs the controller out and in once when Sidebar starts, so it is gone for a moment. After
+  that every program has only the virtual one: games, launchers, Steam, the home app. Nothing counts twice.
+- **On other PCs,** start Sidebar before the game (it starts with Windows): a game that has already opened the controller keeps it.
 - When Sidebar ends, HidHide's settings are exactly as before (after a crash, on the next start). The virtual
   controller is unplugged before the PC sleeps (ViGEmBus can crash Windows when it sleeps with one plugged in).
 - If Handheld Companion runs, Sidebar leaves the controller to it.
@@ -384,11 +385,9 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
   (its fullscreen optimizations). A game that really owns the screen would hide the panel: Sidebar asks it to minimise, opens
   when it has (after 4 seconds in any case) and brings it back when the panel closes. If you have gone to another program
   meanwhile, it stays minimised.
-- **Controller and a Steam that was started before Sidebar** (desktop): the game in front gets the controller too. So the panel takes the
+- **Controller and a Steam that was started before Sidebar** (laptops and desktop PCs): the game in front gets the controller too. So the panel takes the
   focus there: a borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
-- **Desktop Mode in Xbox mode:** when Sidebar starts there (or Xbox mode does), Windows plugs the controller out and in once, so it is gone
-  for a moment.
 - **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. The one try there can minimise the game for a
   moment (see *Lossless Scaling*).
 - Without HidHide and ViGEmBus, the game still receives controller input while the panel is open (see *Controller*).

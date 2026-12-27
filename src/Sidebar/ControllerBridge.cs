@@ -30,6 +30,7 @@ internal sealed class ControllerBridge : IDisposable
 
     /// <summary>XInput slots of the virtual controllers (the panel and the bridge read only the real ones).</summary>
     private static readonly HashSet<int> VirtualSlots = new();
+    public static bool HasVirtual { get { lock (VirtualSlots) return VirtualSlots.Count > 0; } }
     public static bool IsVirtual(int slot) { lock (VirtualSlots) return VirtualSlots.Contains(slot); }
 
     /// <summary>True while the panel is out: the game gets "nothing pressed".</summary>
@@ -157,15 +158,14 @@ internal sealed class ControllerBridge : IDisposable
                 }
             if (!tookOver) _wasActive = _hidHide.IsActive;
             _xboxMode = RealPad.InXboxMode;
-            if (!_xboxMode && _hidden.Count == 0) NoteSteam(); // not hidden until now
-            _leftAlone = !_xboxMode && _steam is not null;
-            _lastText = LeftAloneText;
+            if (!Plugs && !_xboxMode && _hidden.Count == 0) NoteSteam(); // not hidden until now
+            _leftAlone = LeavesAlone;
+            _lastText = ModeText;
             if (_leftAlone)
             {
                 foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
                 _hidden.Clear();
             }
-            if (_xboxMode) AllowForXboxMode();
             HideRealControllers();
             _hidHide.IsActive = true;
             Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
@@ -173,7 +173,7 @@ internal sealed class ControllerBridge : IDisposable
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            Log.Info(_leftAlone || _xboxMode ? LeftAloneText : $"[controller] real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
+            Log.Info(ModeText);
         }
         catch (Exception ex)
         {
@@ -183,9 +183,10 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
-    private const string XboxModeText = "[controller] Xbox mode: games get the virtual controller, Steam and Windows' own surfaces keep the real one";
+    private const string XboxModeText = "[controller] Xbox mode: games and Steam have the real controller, Sidebar only reads along";
+    private const string HiddenText = "[controller] the real controller is hidden, every program gets the virtual one";
     private const string SteamText = "[controller] desktop: Steam has had the real controller since before; until it is started anew, everything keeps the real one and no virtual one is added";
-    private string LeftAloneText => _xboxMode ? XboxModeText : SteamText;
+    private string ModeText => (_leftAlone ? _xboxMode ? XboxModeText : SteamText : HiddenText) + (_xboxMode ? " (Xbox mode)" : " (desktop)");
     private volatile bool _xboxMode;
     private volatile bool _leftAlone; // nothing hidden, no virtual controller: Xbox mode, or a Steam that has the real one
 
@@ -210,7 +211,7 @@ internal sealed class ControllerBridge : IDisposable
     /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode and without HidHide nothing is hidden.
     /// </summary>
     public bool VisibleToProgramFrom(DateTime startedUtc) =>
-        _leftAlone || RealPad.InXboxMode || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
+        _leftAlone || _hidHide is null || !_pluggedAgain && startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
 
     /// <summary>A real controller is there, and this program gets its input whatever Sidebar does (in Xbox mode PadFocus keeps it away).</summary>
     public bool Reaches(uint pid)
@@ -225,96 +226,53 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>
-    /// In Xbox mode Windows gives a controller's input only to the program in front, but Sidebar reads it through raw input
-    /// (RawPad). So a game gets the virtual controller there, too. Steam (often the home app, running long before Sidebar)
-    /// and Windows' own surfaces keep the real one, and while they are in front the virtual one reports nothing: no press
-    /// counts twice. Only the Xbox part (XUSB) is hidden: Sidebar reads the HID part. Windows plugs the real one out and in
-    /// again once, as Handheld Companion does it: a game that has it open loses it, and the virtual one gets the first place.
+    /// Every program gets only the virtual controller, in Xbox mode as on the desktop: games, launchers, Steam or whatever
+    /// the home app is. So nothing counts twice, and nobody needs an exception. In Xbox mode Windows gives a controller's
+    /// input only to the program in front, so Sidebar reads the real one through raw input there (RawPad).
+    /// A program that had the real one open before keeps it, so Windows plugs it out and in once (PlugAgain), as Handheld
+    /// Companion does it. Where that is not done or fails, a Steam that has it is left alone with it, as before.
     /// </summary>
     private void CheckMode()
     {
         var xbox = RealPad.InXboxMode;
-        var changed = xbox != _xboxMode;
-        if (changed)
+        if (xbox != _xboxMode)
         {
+            // Raw input is read as the first place, on the desktop it is the slot Windows gives.
+            if (xbox && _virtual[0] is null)
+                for (var k = 1; k < 4; k++) if (_virtual[k] is { } pad) { (_virtual[0], _virtual[k]) = (pad, null); break; }
+            _knownReal.Clear();
+            Array.Clear(_packet);
             _xboxMode = xbox;
-            if (!xbox) NoteSteam();
+            if (!xbox && !Plugs && !_pluggedAgain) NoteSteam();
         }
         if (_steam is { HasExited: true }) { _steam.Dispose(); _steam = null; }
-        var leave = !xbox && _steam is not null;
-        if (leave == _leftAlone && !changed)
+        var leave = LeavesAlone;
+        if (leave == _leftAlone)
         {
-            if (leave && _lastText != LeftAloneText) { _lastText = LeftAloneText; Log.Info(LeftAloneText); }
+            if (_lastText != ModeText) { _lastText = ModeText; Log.Info(ModeText); }
             return;
         }
         for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
         _knownReal.Clear();
         _leftAlone = leave;
-        _pluggedAgain = false;
         foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
         _hidden.Clear();
-        if (xbox) AllowForXboxMode();
         HideRealControllers();
         Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
-        _lastText = LeftAloneText;
-        Log.Info(leave || xbox ? LeftAloneText : $"[controller] desktop: real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
+        _lastText = ModeText;
+        Log.Info(ModeText);
     }
 
-    /// <summary>Steam and the maker's own software (Legion Space) go on with the real controller in Xbox mode.</summary>
-    private void AllowForXboxMode()
-    {
-        foreach (var name in new[] { "steam", "LegionSpace", "LegionGoQuickSettings", "LSDaemon" })
-            foreach (var p in System.Diagnostics.Process.GetProcessesByName(name))
-                using (p)
-                    try
-                    {
-                        if (p.MainModule?.FileName is not { } exe || _hidHide!.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase)) continue;
-                        _hidHide.AddApplicationPath(exe);
-                        _allowed.Add(exe);
-                        Log.Info($"[controller] {Path.GetFileName(exe)} keeps the real controller");
-                    }
-                    catch { } // not ours to see
-        try // a Steam that is started later
-        {
-            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            if (k?.GetValue("SteamExe") is string s && Path.GetFullPath(s) is var exe && File.Exists(exe) && !_hidHide!.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
-            {
-                _hidHide.AddApplicationPath(exe);
-                _allowed.Add(exe);
-            }
-        }
-        catch (Exception ex) { Log.Info("[controller] Steam could not be allowed: " + ex.Message); }
-        AllowWindowsSurfaces();
-    }
+    /// <summary>The real controller is plugged out and in once: in Xbox mode, and on a handheld, whose own one is always there.</summary>
+    private bool Plugs => !_plugFailed && (_xboxMode || Handheld.Is);
+    private volatile bool _plugFailed;
+    private bool LeavesAlone => !Plugs && !_pluggedAgain && (_xboxMode || _steam is not null);
 
-    private uint _frontPid;
-    private long _frontAsked;
-    private bool _frontHasReal;
-
-    /// <summary>The program in front uses the real controller itself: the virtual one reports nothing meanwhile.</summary>
-    private bool FrontHasReal()
-    {
-        var pid = Native.PidOf(Native.GetForegroundWindow());
-        var now = Environment.TickCount64;
-        if (pid == _frontPid && now - _frontAsked < 1000) return _frontHasReal;
-        (_frontPid, _frontAsked) = (pid, now);
-        if (pid == 0) return _frontHasReal = true;
-        try
-        {
-            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
-            _frontHasReal = p.ProcessName.ToLowerInvariant() is "steam" or "steamwebhelper" or "explorer" or "shellhost" or "gamebar" or "xboxgamebarwidgets"
-                or "applicationframehost" or "legionspace" or "legiongoquicksettings" || HoldsReal(pid);
-        }
-        catch { _frontHasReal = false; }
-        return _frontHasReal;
-    }
-
-    /// <summary>Xbox mode: this program ran before the real controller was hidden and still has it open.</summary>
+    /// <summary>This program still has the real controller open, or nothing is hidden at all.</summary>
     public bool HoldsReal(uint pid)
     {
-        if (_hidHide is null || !_running || _hidden.Count == 0) return true;
-        if (_pluggedAgain) return false; // whatever was open is closed since
-        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.StartTime.ToUniversalTime().Ticks < Interlocked.Read(ref _hiddenSince); }
+        if (_hidHide is null || !_running || _hidden.Count == 0 || _leftAlone) return true;
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return VisibleToProgramFrom(p.StartTime.ToUniversalTime()); }
         catch { return false; }
     }
 
@@ -364,7 +322,7 @@ internal sealed class ControllerBridge : IDisposable
         {
             if (device.IsVirtual()) return;
             if (_leftAlone) return;
-            if (_xboxMode && device.InstanceId.StartsWith("HID", StringComparison.OrdinalIgnoreCase)) return;
+            if (_hidOpen && device.InstanceId.StartsWith("HID", StringComparison.OrdinalIgnoreCase)) return;
             ids.Add(device.InstanceId);
             if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
         }
@@ -406,7 +364,7 @@ internal sealed class ControllerBridge : IDisposable
                 if (_suspended) { Thread.Sleep(100); continue; }
                 try { CheckMode(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); }
                 if (_leftAlone) { Thread.Sleep(100); continue; }
-                var open = PanelOpen || CursorOn || _xboxMode && FrontHasReal();
+                var open = PanelOpen || CursorOn;
                 for (var slot = 0; slot < 4; slot++)
                 {
                     if (!_xboxMode && IsVirtual(slot)) continue; // in Xbox mode 0 is raw input, not a slot of Windows
@@ -492,7 +450,7 @@ internal sealed class ControllerBridge : IDisposable
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
             var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see SwitchRealOff)
-            var ready = new[] { !_xboxMode }; // plugged in again: only once it is clear which slot is the virtual one's
+            var ready = new[] { !Plugs }; // plugged in again: only once it is clear which slot is the virtual one's
             pad.FeedbackReceived += (_, e) =>
             {
                 if (!Volatile.Read(ref ready[0])) return;
@@ -529,8 +487,8 @@ internal sealed class ControllerBridge : IDisposable
             var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
             // Never on a handheld: its built-in controller gives no input after that until the maker's software sets it up
             // again (Legion Go S).
-            if (_xboxMode) { if (!_pluggedAgain) PlugAgain(); }
-            else if (firstFree > realSlot && !Handheld.Is) switchedOff = SwitchRealOff(realSlot);
+            if (Plugs && !_pluggedAgain) PlugAgain();
+            else if (firstFree > realSlot && !Plugs && !_xboxMode && !Handheld.Is) switchedOff = SwitchRealOff(realSlot);
             var before = ConnectedSlots();
             var falseError = false;
             try { pad.Connect(); }
@@ -573,7 +531,7 @@ internal sealed class ControllerBridge : IDisposable
             }
             _slotOf[pad] = virtualSlot;
             if (known) Volatile.Write(ref ready[0], true);
-            if (_xboxMode) SeeThatItIsBack();
+            SeeThatItIsBack();
             AllowWindowsSurfaces(); // before the real controller is switched on again: that is when they look for it
             if (!known && falseError)
             {
@@ -639,19 +597,32 @@ internal sealed class ControllerBridge : IDisposable
             _pluggedAgain |= done;
             Log.Info(done ? $"[controller] {pad.InstanceId}: plugged out and in again by Windows" : $"[controller] {pad.InstanceId} could not be plugged out and in ({error}): a program that has it open keeps it");
         }
-        if (!_pluggedAgain) return;
+        if (!_pluggedAgain) { _plugFailed = true; return; } // CheckMode leaves everybody the real one
         for (var i = 0; i < 80 && (ConnectedSlots() & before) == before && before != 0; i++) Thread.Sleep(25);
     }
 
     private void SeeThatItIsBack()
     {
-        if (!_pluggedAgain) return;
+        if (!_pluggedAgain || _seenBack) return;
+        _seenBack = true;
         var since = Environment.TickCount64;
         while (Environment.TickCount64 - since < 8000 && RealDevices().Count == 0) Thread.Sleep(100);
         var back = RealDevices().Count > 0;
         Log.Info(back ? $"[controller] the real controller is back after {Environment.TickCount64 - since} ms" : "[controller] the real controller has not come back within 8 s");
-        if (back) RawPad.Watch();
+        if (!back) return;
+        RawPad.Watch();
+        // Sidebar reads it through raw input in Xbox mode. If Windows does not offer it there any more, its HID part is shown again.
+        while (Environment.TickCount64 - since < 8000 && !RawPad.SeesReal()) Thread.Sleep(100);
+        if (RawPad.SeesReal()) return;
+        var parts = _hidden.Where(id => id.StartsWith("HID", StringComparison.OrdinalIgnoreCase)).ToList();
+        Log.Info($"[controller] raw input does not see the hidden controller: {parts.Count} HID entries shown again");
+        foreach (var id in parts) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
+        _hidOpen = true;
+        SaveState();
+        _pluggedAgain = false;
+        PlugAgain();
     }
+    private bool _seenBack, _hidOpen;
 
     /// <summary>Switches the real controllers off (their XInput devices) and waits until the slot is free.</summary>
     private List<PnPDevice> SwitchRealOff(int realSlot)
