@@ -1,9 +1,6 @@
 namespace Sidebar;
 
-/// <summary>
-/// Reads the real controller: through XInput, and in Xbox mode, where Windows gives a controller's input only to the
-/// program in front, through raw input and the panel's own page (RawPad). Only reading: nothing is changed on it.
-/// </summary>
+/// <summary>Reads the real controllers: always from their driver, on the desktop as in Xbox mode (DriverPad). Only reading: nothing is changed on them.</summary>
 internal static class RealPad
 {
     private static long _modeAsked = -10_000;
@@ -24,12 +21,17 @@ internal static class RealPad
         }
     }
 
-    /// <summary>Like XInputGetState (0 = connected), for a slot that holds a real controller.</summary>
-    public static uint Read(uint slot, out Native.XINPUT_STATE state)
+    /// <summary>Like XInputGetState (0 = connected), for the place (0 to 3) of a real controller. The virtual ones are never here.</summary>
+    public static uint Read(uint place, out Native.XINPUT_STATE state) => DriverPad.Read(place, out state);
+
+    /// <summary>Whether a button (or trigger) is held on any real controller.</summary>
+    public static bool ButtonHeld
     {
-        if (!InXboxMode) return Native.XInputGetStateWithGuide(slot, out state);
-        if (slot == 0) { RawPad.Read(out state); return 0; }
-        state = default;
-        return 1167; // not connected
+        get
+        {
+            for (uint place = 0; place < 4; place++)
+                if (Read(place, out var s) == 0 && (s.Gamepad.wButtons != 0 || s.Gamepad.bLeftTrigger > 40 || s.Gamepad.bRightTrigger > 40)) return true;
+            return false;
+        }
     }
 }

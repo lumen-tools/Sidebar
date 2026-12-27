@@ -50,13 +50,10 @@ internal sealed class GamepadCursor : IDisposable
                 _told = false;
                 double x = 0, y = 0, scroll = 0;
                 byte rightTrigger = 0, leftTrigger = 0;
-                var xbox = RealPad.InXboxMode;
-                for (uint slot = 0; slot < (xbox ? 1 : 4); slot++)
+                for (uint place = 0; place < 4; place++)
                 {
-                    Native.XINPUT_GAMEPAD pad;
-                    if (xbox) pad = PadSources.Read();
-                    else if (ControllerBridge.IsVirtual((int)slot) || RealPad.Read(slot, out var state) != 0) continue;
-                    else pad = state.Gamepad;
+                    if (RealPad.Read(place, out var state) != 0) continue;
+                    var pad = state.Gamepad;
                     var (px, py) = Stick(pad.sThumbRX, pad.sThumbRY);
                     if (Math.Abs(px) + Math.Abs(py) > Math.Abs(x) + Math.Abs(y)) (x, y) = (px, py);
                     var (_, w) = Stick(0, pad.sThumbLY);
@@ -110,7 +107,7 @@ internal sealed class GamepadCursor : IDisposable
     {
         if (_told) return;
         _told = true;
-        if (RealPad.InXboxMode) Log.Info($"[cursor] moved the mouse {_moves} times; the controller came through: {PadSources.TakeSeen()}");
+        Log.Info($"[cursor] moved the mouse {_moves} times{(RealPad.InXboxMode ? " (Xbox mode)" : "")}");
         _moves = 0;
     }
 

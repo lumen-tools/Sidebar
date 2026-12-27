@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -11,14 +12,14 @@ namespace Sidebar;
 
 /// <summary>
 /// The game gets no controller input while Sidebar's panel is out - the way Handheld Companion does it: the real
-/// controller is hidden from every program but Sidebar (HidHide), and Sidebar passes its input on to a virtual Xbox
-/// controller (ViGEmBus) that the games use. While the panel is out, the virtual controller reports nothing pressed
-/// and the panel alone gets the input; the game keeps running.
+/// controllers are hidden from every program but Sidebar (HidHide), and Sidebar passes their input on to virtual Xbox
+/// controllers (ViGEmBus) that everything else uses. While the panel is out, or the controller is the mouse, the virtual ones
+/// report nothing pressed. One way for all: the desktop and Xbox mode, launchers and games, controllers built in or plugged in.
 ///
-/// Needs both drivers (HidHide and ViGEmBus, installed by the user from their official pages). The real controller is
-/// hidden when Sidebar starts, before a game opens it (a controller a game has already opened stays open for it).
-/// When Sidebar ends it is shown again; after a crash, the next start shows it again first. Not started while Handheld
-/// Companion runs (both would handle the same controller).
+/// Hidden when Sidebar starts, shown again when it ends; after a crash its watcher shows them at once (Watch). A program that
+/// was there first keeps the real controller: a virtual one beside it would count everything twice there, so nothing is
+/// hidden until no such program is left (PadUsers). The built-in controller is never switched off or plugged out. Not started
+/// while Handheld Companion runs (both would handle the same controller).
 /// </summary>
 internal sealed class ControllerBridge : IDisposable
 {
@@ -26,10 +27,8 @@ internal sealed class ControllerBridge : IDisposable
     private static readonly Guid XusbInterface = new("EC87F1E3-C13B-4100-B5F7-8B84D54260CB");
     private static readonly Guid HidInterface = new("4D1E55B2-F16F-11CF-88CB-001111000030");
     private static string StateFile => Path.Combine(AppPaths.DataDir, "controller-hidden.txt");
-
-    /// <summary>XInput slots of the virtual controllers (the panel and the bridge read only the real ones).</summary>
-    private static readonly HashSet<int> VirtualSlots = new();
-    public static bool IsVirtual(int slot) { lock (VirtualSlots) return VirtualSlots.Contains(slot); }
+    private static string UpdateMarker => Path.Combine(AppPaths.DataDir, "controllers-stay-hidden"); // the setup asks for it
+    private static string KeptMarker => Path.Combine(AppPaths.DataDir, "controllers-kept");          // Sidebar has done it
 
     /// <summary>True while the panel is out: the game gets "nothing pressed".</summary>
     public volatile bool PanelOpen;
@@ -48,28 +47,27 @@ internal sealed class ControllerBridge : IDisposable
         if (sent > 0) Log.Info($"[controller] rumble since the panel was last open: {sent} commands from the game{(failed > 0 ? $", {failed} not accepted by the controller" : "")}");
     }
 
-    /// <summary>A connected real (not virtual) controller's slot other than <paramref name="not"/>, or null.</summary>
-    private static int? RealSlot(int not)
-    {
-        for (var i = 0; i < 4; i++)
-            if (i != not && !IsVirtual(i) && Native.XInputGetState((uint)i, out _) == 0) return i;
-        return null;
-    }
-
     public string Status { get; private set; } = "";
 
     private readonly HidHideControlService? _hidHide;
     private readonly List<string> _hidden = new();
     private readonly List<string> _allowed = new();
-    private DateTime _lastPlug = DateTime.MinValue;       // when the last virtual controller was plugged in
-    private readonly HashSet<int> _knownReal = new();     // slots already known as real controllers
     private bool _wasActive;
     private ViGEmClient? _client;
+    private readonly Thread? _thread;
+    private volatile bool _running = true, _suspended;
+
+    // By the real controller's place (0 to 3).
     private readonly IXbox360Controller?[] _virtual = new IXbox360Controller?[4];
     private readonly uint[] _packet = new uint[4];
-    private readonly Thread? _thread;
-    private volatile bool _running = true;
-    private volatile bool _suspended;
+    private readonly long[] _missingSince = new long[4], _notBefore = new long[4];
+    private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
+    private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
+
+    private volatile bool _leftAlone; // a program had the real controller first: nothing hidden, no virtual one
+    private List<(uint Pid, DateTime Started, string Name)> _users = new();
+    private long _askedUsers;
+    private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC
 
     /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
     public static void Restore() { ShowAgainAfterCrash(); XboxCursor.Restore(); }
@@ -78,33 +76,44 @@ internal sealed class ControllerBridge : IDisposable
     public static bool HidHideInstalled() => AppListed("HidHide");
     public static bool ViGEmBusInstalled() => AppListed("ViGEm Bus Driver");
 
-    private static string UpdateMarker => Path.Combine(AppPaths.DataDir, "controllers-stay-hidden");
-
     /// <summary>The setup ends Sidebar for an update: a program that runs meanwhile (Steam) would take the controller if it were shown.</summary>
     public static void StayHiddenForUpdate()
     {
         try { File.WriteAllText(UpdateMarker, ""); } catch (Exception ex) { Log.Error("[controller] update", ex); }
     }
 
-    private static bool Updating()
+    private static bool Fresh(string marker, double minutes)
     {
-        try
-        {
-            var marker = new FileInfo(UpdateMarker);
-            if (!marker.Exists) return false;
-            var fresh = DateTime.UtcNow - marker.LastWriteTimeUtc < TimeSpan.FromMinutes(1);
-            marker.Delete();
-            return fresh;
-        }
+        try { return File.Exists(marker) && DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) < TimeSpan.FromMinutes(minutes); }
         catch { return false; }
     }
 
     /// <summary>No Sidebar took over after an update: the controllers are shown again.</summary>
     public static void Release() => ShowAgainAfterCrash();
 
+    /// <summary>
+    /// A small process beside Sidebar (SidebarStart.exe --watch): waits until Sidebar has ended, however it ended, and shows
+    /// the controllers again if Sidebar could not do it itself. So a crash never leaves anyone without a controller.
+    /// </summary>
+    public static int Watch(string[] args)
+    {
+        if (args.Length < 2 || !int.TryParse(args[1], out var pid)) return 1;
+        try { using var sidebar = Process.GetProcessById(pid); sidebar.WaitForExit(); } catch { }
+        if (!File.Exists(StateFile) || Fresh(KeptMarker, 10)) return 0;
+        ShowAgainAfterCrash();
+        return 0;
+    }
+
+    private static void StartWatcher()
+    {
+        try { using var p = Process.Start(new ProcessStartInfo(UiAccess.StarterExe, $"--watch {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory }); }
+        catch (Exception ex) { Log.Error("[controller] no watcher", ex); }
+    }
+
     /// <summary>What an earlier Sidebar left hidden (an update, or it did not end cleanly) becomes this one's, without showing it in between.</summary>
     private bool TakeOver()
     {
+        try { File.Delete(KeptMarker); File.Delete(UpdateMarker); } catch { }
         if (!File.Exists(StateFile)) return false;
         var lines = File.ReadAllLines(StateFile).Where(l => l.Length > 0).ToList();
         var blocked = _hidHide!.BlockedInstanceIds.ToList();
@@ -129,7 +138,7 @@ internal sealed class ControllerBridge : IDisposable
             Log.Info("[controller] HidHide or ViGEmBus not installed: the game still sees the controller while the panel is out");
             return;
         }
-        if (System.Diagnostics.Process.GetProcessesByName("HandheldCompanion").Length > 0)
+        if (Process.GetProcessesByName("HandheldCompanion").Length > 0)
         {
             ShowAgainAfterCrash();
             Status = "Handheld Companion handles the controller";
@@ -147,6 +156,7 @@ internal sealed class ControllerBridge : IDisposable
                 return;
             }
             var tookOver = TakeOver();
+            if (!tookOver) _wasActive = _hidHide.IsActive;
             // Sidebar may look through the cloak (both of its exe names).
             foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
@@ -154,24 +164,14 @@ internal sealed class ControllerBridge : IDisposable
                     _hidHide.AddApplicationPath(exe);
                     _allowed.Add(exe);
                 }
-            if (!tookOver) _wasActive = _hidHide.IsActive;
-            _xboxMode = RealPad.InXboxMode;
-            if (!_xboxMode && _hidden.Count == 0) NoteSteam(); // not hidden until now
-            _leftAlone = _xboxMode || _steam is not null;
-            _lastText = LeftAloneText;
-            if (_leftAlone)
-            {
-                foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
-                _hidden.Clear();
-            }
-            HideRealControllers();
-            _hidHide.IsActive = true;
-            Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
+            SaveState();
+            StartWatcher(); // before anything is hidden
+            if (tookOver && _hidden.Count > 0) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
+            else HideUnlessUsed();
             _client = new ViGEmClient();
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            Log.Info(_leftAlone ? LeftAloneText : $"[controller] real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
         }
         catch (Exception ex)
         {
@@ -181,76 +181,47 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
-    private const string XboxModeText = "[controller] Xbox mode: games and Steam have the real controller, Sidebar only reads along";
-    private const string SteamText = "[controller] desktop: Steam has had the real controller since before; until it is started anew, everything keeps the real one and no virtual one is added";
-    private string LeftAloneText => _xboxMode ? XboxModeText : SteamText;
-    private volatile bool _xboxMode;
-    private volatile bool _leftAlone; // nothing hidden, no virtual controller: Xbox mode, or a Steam that has the real one
+    private string HiddenText => $"[controller] real controllers hidden ({_hidden.Count} device entries), every program gets virtual ones";
 
-    // A Steam that ran while the real controller could be seen keeps it. A virtual one beside it would be a second
-    // controller for Steam: every press counted twice.
-    private System.Diagnostics.Process? _steam;
-    private string _lastText = "";
-
-    private void NoteSteam()
+    /// <summary>Hides the real controllers, or leaves them alone as long as a program runs that has them already.</summary>
+    private void HideUnlessUsed()
     {
-        _steam?.Dispose();
-        _steam = null;
-        var pads = 0;
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) if (!device.IsVirtual()) pads++;
-        if (pads == 0) return;
-        _steam = SteamInput.Steam();
+        _askedUsers = Environment.TickCount64;
+        _users = RealIds().Count > 0 ? PadUsers.Find() : new();
+        var before = _leftAlone;
+        _leftAlone = _users.Count > 0;
+        if (_leftAlone)
+        {
+            var text = "[controller] left as they are: " + string.Join(", ", _users.Select(u => u.Name).Distinct()) + " had the controller before Sidebar; nothing counts twice this way";
+            if (!before || text != _usersText) Log.Info(_usersText = text);
+            return;
+        }
+        HideRealControllers();
+        _hidHide!.IsActive = true;
+        Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
+        Log.Info(HiddenText);
+    }
+    private string _usersText = "";
+
+    /// <summary>A program that was running before the controller was hidden keeps the one it had open.</summary>
+    public bool VisibleToProgramFrom(DateTime startedUtc) =>
+        _leftAlone || _hidHide is null || !_running || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
+
+    /// <summary>This program has the real controller whatever Sidebar does.</summary>
+    public bool HoldsReal(uint pid)
+    {
+        if (_leftAlone || _hidHide is null || _alone.Any(a => a)) return true;
+        try { using var p = Process.GetProcessById((int)pid); return VisibleToProgramFrom(p.StartTime.ToUniversalTime()); }
+        catch { return false; }
     }
 
-    private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC
-
-    /// <summary>
-    /// A program that was running before the controller was hidden keeps the one it had open; in Xbox mode and without HidHide nothing is hidden.
-    /// </summary>
-    public bool VisibleToProgramFrom(DateTime startedUtc) =>
-        _leftAlone || RealPad.InXboxMode || _hidHide is null || startedUtc.Ticks < Interlocked.Read(ref _hiddenSince);
-
-    /// <summary>A real controller is there, and this program gets its input whatever Sidebar does (in Xbox mode PadFocus keeps it away).</summary>
+    /// <summary>A real controller is there, and this program gets its input while the panel is out (in Xbox mode PadFocus keeps it away).</summary>
     public bool Reaches(uint pid)
     {
         if (RealPad.InXboxMode) return false;
         var connected = false;
-        for (var slot = 0; slot < 4 && !connected; slot++) connected = !IsVirtual(slot) && RealPad.Read((uint)slot, out _) == 0;
-        if (!connected) return false;
-        var started = DateTime.MaxValue;
-        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); started = p.StartTime.ToUniversalTime(); } catch { }
-        return VisibleToProgramFrom(started);
-    }
-
-    /// <summary>
-    /// In Xbox mode Windows gives a controller's input only to the program in front. A virtual controller fed by Sidebar
-    /// stayed empty there, so nothing is passed on: games have the real controller, with everything on it. Not
-    /// even its HID part may be hidden: through it Steam gets the input for games played with Steam Input.
-    /// </summary>
-    private void CheckMode()
-    {
-        var xbox = RealPad.InXboxMode;
-        if (xbox != _xboxMode)
-        {
-            _xboxMode = xbox;
-            if (!xbox) NoteSteam();
-        }
-        if (_steam is { HasExited: true }) { _steam.Dispose(); _steam = null; }
-        var leave = xbox || _steam is not null;
-        if (leave == _leftAlone)
-        {
-            if (leave && _lastText != LeftAloneText) { _lastText = LeftAloneText; Log.Info(LeftAloneText); }
-            return;
-        }
-        for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
-        _knownReal.Clear();
-        _leftAlone = leave;
-        foreach (var id in _hidden) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
-        _hidden.Clear();
-        HideRealControllers();
-        Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
-        _lastText = LeftAloneText;
-        Log.Info(leave ? LeftAloneText : $"[controller] desktop: real controllers hidden from games ({_hidden.Count} devices), passed on through a virtual Xbox controller");
+        for (uint place = 0; place < 4 && !connected; place++) connected = RealPad.Read(place, out _) == 0;
+        return connected && HoldsReal(pid);
     }
 
     private bool _surfacesAllowed;
@@ -289,41 +260,40 @@ internal sealed class ControllerBridge : IDisposable
         catch (Exception ex) { Log.Error("[controller] Windows' own surfaces could not be allowed", ex); }
     }
 
-    /// <summary>Every real (not virtual) XInput or XInput-over-HID device is added to HidHide's list.</summary>
-    private void HideRealControllers()
+    /// <summary>The device entries of all real controllers: as Handheld Companion does it, the device and its parent (the USB or Bluetooth node).</summary>
+    private static List<string> RealIds()
     {
-        // The device and its parent (the USB/Bluetooth node), as Handheld Companion does: XInput reads the XUSB node.
         var ids = new List<string>();
-        var pads = 0;
+        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++) if (DriverPad.IsReal(device)) Take(device);
+        for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out PnPDevice device, i); i++)
+        {
+            if (SonyPad.Kind(device.InstanceId) > 0) { if (DriverPad.IsReal(device)) ids.Add(device.InstanceId); }
+            else if (device.InstanceId.Contains("IG_", StringComparison.OrdinalIgnoreCase) && DriverPad.IsReal(device)) Take(device);
+        }
+        return ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
         void Take(PnPDevice device)
         {
-            if (device.IsVirtual()) return;
-            if (_leftAlone) return;
             ids.Add(device.InstanceId);
             if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
         }
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
-            if (!device.IsVirtual()) { pads++; Take(device); }
-        for (var i = 0; Devcon.FindByInterfaceGuid(HidInterface, out PnPDevice device, i); i++)
-            if (device.InstanceId.Contains("IG_", StringComparison.OrdinalIgnoreCase)) Take(device);
-        foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (_hidHide!.BlockedInstanceIds.Contains(id, StringComparer.OrdinalIgnoreCase)) continue; // the user's own entry
-            _hidHide.AddBlockedInstanceId(id);
-            _hidden.Add(id);
-        }
-        SaveState();
-        if (pads != _realPads) Log.Info($"[controller] {pads} real controller(s) found, {_hidden.Count} device entries hidden");
-        _realPads = pads;
     }
 
-    // Real controllers (XInput devices that are not virtual): never more virtual controllers than these. A controller
-    // Windows lists in a slot without a real one behind it (a virtual one whose slot was not known yet, one left over
-    // by a failed plug-in) was copied again and again: a second, third, fourth controller.
-    private volatile int _realPads;
-    private DateTime _lastScan;
-    private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
-    private int VirtualCount() { var n = 0; for (var i = 0; i < 4; i++) if (_virtual[i] is not null) n++; return n; }
+    /// <summary>Hides every real controller that is there; true if there was one that had not been hidden.</summary>
+    private bool HideRealControllers()
+    {
+        var added = false;
+        var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in RealIds())
+        {
+            if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
+            _hidHide.AddBlockedInstanceId(id);
+            _hidden.Add(id);
+            added = true;
+        }
+        if (added) SaveState();
+        return added;
+    }
 
     // What Sidebar added to HidHide, so a later start (after a crash) or the uninstall takes it out again.
     private void SaveState() =>
@@ -338,76 +308,20 @@ internal sealed class ControllerBridge : IDisposable
             while (_running)
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
-                try { CheckMode(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); }
-                if (_leftAlone) { Thread.Sleep(100); continue; }
-                var open = PanelOpen || CursorOn;
-                for (var slot = 0; slot < 4; slot++)
+                if (_leftAlone)
                 {
-                    if (IsVirtual(slot)) continue;
-                    if (RealPad.Read((uint)slot, out var state) != 0)
-                    {
-                        if (_virtual[slot] is { } gone) Remove(slot, gone);
-                        _knownReal.Remove(slot);
-                        continue;
-                    }
-                    // The real controller came back later than Add waited for it: its virtual controller is still kept
-                    // under the slot that is the virtual one's own by now.
-                    if (_virtual[slot] is null)
-                        for (var k = 0; k < 4; k++)
-                            if (k != slot && IsVirtual(k) && _virtual[k] is { } waiting)
-                            {
-                                _virtual[k] = null;
-                                _virtual[slot] = waiting;
-                                _knownReal.Remove(k);
-                                _knownReal.Add(slot);
-                                _packet[slot] = 0;
-                                Log.Info($"[controller] the real controller is back in slot {slot + 1}");
-                                break;
-                            }
-                    // A controller that showed up just after a virtual one was plugged in is most likely that
-                    // virtual one, still without its reported slot: never copied (it would become a second, third ...
-                    // virtual controller for the same real one).
-                    if (_virtual[slot] is null && DateTime.UtcNow - _lastPlug < TimeSpan.FromSeconds(3) && !_knownReal.Contains(slot)) continue;
-                    if (_virtual[slot] is null && VirtualCount() >= _realPads)
-                    {
-                        // Perhaps a real controller just turned on: the device list is checked again (every 2 s at most).
-                        if (DateTime.UtcNow - _lastScan < TimeSpan.FromSeconds(2)) continue;
-                        _lastScan = DateTime.UtcNow;
-                        try { HideRealControllers(); } catch (Exception ex) { Log.Error("[controller] device check failed", ex); }
-                        if (VirtualCount() >= _realPads) continue;
-                    }
-                    var pad = _virtual[slot] ??= Add(slot);
-                    if (pad is null) continue;
-                    if (_movedTo is int to)
-                    {
-                        // The real controller came back in another slot (the virtual one took the first): its
-                        // virtual controller now belongs to that slot.
-                        _movedTo = null;
-                        if (to != slot)
-                        {
-                            _virtual[slot] = null;
-                            _virtual[to] = pad;
-                            _knownReal.Remove(slot);
-                            _knownReal.Add(to);
-                            _packet[to] = 0;
-                            continue;
-                        }
-                    }
-                    var seen = PadChord.Buttons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
-                    var kept = seen & ~_shortcut[slot].ForGame(seen, ControllerService.Shortcut, open);
-                    state.Gamepad.wButtons &= (ushort)~kept;
-                    if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
-                    if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
-                    if (open)
-                    {
-                        if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
-                        continue;
-                    }
-                    if (state.dwPacketNumber == _packet[slot] && wasOpen == open) continue;
-                    _packet[slot] = state.dwPacketNumber;
-                    Copy(state.Gamepad, pad);
-                    pad.SubmitReport();
+                    Thread.Sleep(100);
+                    if (Environment.TickCount64 - _askedUsers < 2000) continue;
+                    _askedUsers = Environment.TickCount64;
+                    // All who had it are gone: whoever came meanwhile has it now, too.
+                    try { if (!_users.Any(u => PadUsers.Runs(u.Pid, u.Started))) HideUnlessUsed(); }
+                    catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
+                    continue;
                 }
+                var open = PanelOpen || CursorOn;
+                for (var place = 0; place < 4; place++)
+                    try { Pass(place, open, wasOpen); }
+                    catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
                 Thread.Sleep(1);
             }
@@ -416,227 +330,121 @@ internal sealed class ControllerBridge : IDisposable
         finally { timeEndPeriod(1); }
     }
 
-    private IXbox360Controller? Add(int realSlot)
+    private void Pass(int place, bool open, bool wasOpen)
     {
-        var switchedOff = new List<PnPDevice>(); // real controllers switched off for a moment (always switched on again)
+        var now = Environment.TickCount64;
+        if (RealPad.Read((uint)place, out var state) != 0)
+        {
+            if (_virtual[place] is null) { _alone[place] = false; return; }
+            // Away for a moment (Windows sets it up anew): the virtual one stays, with nothing pressed, or a game would lose it.
+            if (_missingSince[place] == 0) { _missingSince[place] = now; Neutral(_virtual[place]!); _virtual[place]!.SubmitReport(); _packet[place] = 0; }
+            else if (now - _missingSince[place] > 5000) Remove(place);
+            return;
+        }
+        _missingSince[place] = 0;
+        if (_alone[place]) return;
+        if (_virtual[place] is not { } pad)
+        {
+            if (now < _notBefore[place]) return;
+            _notBefore[place] = now + 5000;
+            Add(place);
+            return;
+        }
+        var seen = PadChord.Buttons(state.Gamepad.wButtons, state.Gamepad.bLeftTrigger, state.Gamepad.bRightTrigger);
+        var kept = seen & ~_shortcut[place].ForGame(seen, ControllerService.Shortcut, open);
+        state.Gamepad.wButtons &= (ushort)~kept;
+        if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
+        if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
+        if (open)
+        {
+            if (!wasOpen) { Neutral(pad); pad.SubmitReport(); } // once: the game sees nothing pressed
+            return;
+        }
+        if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
+        _packet[place] = state.dwPacketNumber;
+        Copy(state.Gamepad, pad);
+        pad.SubmitReport();
+    }
+
+    private void Add(int place)
+    {
         try
         {
-            HideRealControllers(); // a controller plugged in after Sidebar started
-            _knownReal.Add(realSlot);
+            // Plugged in while Sidebar runs, and there was a program that takes every new controller at once.
+            if (HideRealControllers() && PadUsers.Find().Count > 0 && !LetGo(place))
+            {
+                _alone[place] = true;
+                Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
+                return;
+            }
+            var before = DriverPad.AllPaths();
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
-            var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see SwitchRealOff)
             pad.FeedbackReceived += (_, e) =>
             {
-                // Rumble from the game goes to the real controller.
                 Interlocked.Increment(ref _rumbleCommands);
-                var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
-                var result = Native.XInputSetState((uint)rumbleTo[0], ref v);
-                if (result != 0)
-                {
-                    // The real controller is not where it was (it reconnected in another slot): found again and sent there.
-                    var other = RealSlot(rumbleTo[0]);
-                    if (other is int to && Native.XInputSetState((uint)to, ref v) == 0)
-                    {
-                        Log.Info($"[controller] rumble: the real controller moved from slot {rumbleTo[0] + 1} to {to + 1}, sent there");
-                        rumbleTo[0] = to;
-                        result = 0;
-                    }
-                }
-                if (result != 0) { Interlocked.Increment(ref _rumbleFailed); Log.Once("rumble-fail", $"[controller] rumble could not be sent to slot {rumbleTo[0] + 1} (0x{result:X}), logged once"); }
-                else
-                {
-                    Log.Clear("rumble-fail");
-                    Log.Once("rumble", $"[controller] rumble from the game reaches the real controller (slot {rumbleTo[0] + 1})");
-                }
+                if (DriverPad.Rumble((uint)place, e.LargeMotor, e.SmallMotor)) Log.Once("rumble", "[controller] rumble from the game reaches the real controller");
+                else Interlocked.Increment(ref _rumbleFailed);
             };
-            _lastPlug = DateTime.UtcNow;
-            // Windows gives the first free slot. If the real controller holds an earlier one, the virtual controller
-            // would land behind it, where games that read only the first slot never look: the real controller is
-            // switched off while the virtual one is plugged in, and switched on again right after.
-            var firstFree = System.Numerics.BitOperations.TrailingZeroCount(~ConnectedSlots());
-            // Never on a handheld: its built-in controller gives no input after that until the maker's software sets it up
-            // again (Legion Go S).
-            if (firstFree > realSlot && !Handheld.Is) switchedOff = SwitchRealOff(realSlot);
-            var before = ConnectedSlots();
-            var falseError = false;
+            // ViGEmBus can report success as an error ("The operation completed successfully"): it IS plugged in then.
+            // Taken as a failure, a second one was plugged in right after.
             try { pad.Connect(); }
-            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 0)
+            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 0) { }
+            catch { try { pad.Disconnect(); } catch { } throw; }
+            _virtual[place] = pad;
+            _packet[place] = 0;
+            Neutral(pad);
+            string? path = null;
+            for (var i = 0; i < 80 && path is null; i++)
             {
-                // ViGEmBus reports success as an error ("Der Vorgang wurde erfolgreich beendet"): the controller IS
-                // plugged in. Taken as plugged in; treated as a failure, a second one was plugged in right after.
-                Log.Info("[controller] ViGEmBus reported success as an error: virtual controller kept");
-                falseError = true;
+                path = DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+                if (path is null) Thread.Sleep(50);
             }
-            catch
-            {
-                // ViGEmBus may have plugged it in all the same: unplugged, so no unknown virtual controller stays.
-                try { pad.Disconnect(); } catch { }
-                SwitchRealOn(switchedOff);
-                _lastPlug = DateTime.UtcNow;
-                throw;
-            }
-            _lastPlug = DateTime.UtcNow;
-            var virtualSlot = FindSlotOf(pad);
-            var known = virtualSlot >= 0;
-            if (known) lock (VirtualSlots) VirtualSlots.Add(virtualSlot);
-            for (var i = 0; i < 40 && !known; i++)
-            {
-                try { lock (VirtualSlots) VirtualSlots.Add(pad.UserIndex); known = true; }
-                catch
-                {
-                    // The slot is reported a moment after connecting. After a "success as an error" ViGEm never
-                    // reports it: then the slot that newly appeared is the virtual controller's.
-                    var added = ConnectedSlots() & ~before;
-                    if (falseError && added != 0)
-                    {
-                        var slot = System.Numerics.BitOperations.TrailingZeroCount(added);
-                        lock (VirtualSlots) VirtualSlots.Add(slot);
-                        known = true;
-                        break;
-                    }
-                    Thread.Sleep(50);
-                }
-            }
-            _slotOf[pad] = virtualSlot;
-            AllowWindowsSurfaces(); // before the real controller is switched on again: that is when they look for it
-            if (!known && falseError)
-            {
-                // Cannot be unplugged after a false error (ViGEm takes it for not plugged in): it stays and counts as
-                // the virtual controller, so no second one is plugged in.
-                Log.Info("[controller] virtual controller plugged in, its slot unknown: kept (no second one)");
-                SwitchRealOn(switchedOff);
-                return pad;
-            }
-            if (!known)
-            {
-                // Without its slot the virtual controller would be taken for a real one (and copied again).
-                pad.Disconnect();
-                SwitchRealOn(switchedOff);
-                Log.Info("[controller] virtual controller got no XInput slot: removed");
-                return null;
-            }
-            if (virtualSlot < 0) try { virtualSlot = pad.UserIndex; } catch { lock (VirtualSlots) virtualSlot = VirtualSlots.Count > 0 ? VirtualSlots.Max() : -1; }
-            _slotOf[pad] = virtualSlot;
-            if (switchedOff.Count > 0)
-            {
-                var newReal = SwitchRealOn(switchedOff, virtualSlot);
-                if (newReal is int moved) { rumbleTo[0] = moved; _movedTo = moved; }
-                Log.Info($"[controller] virtual controller in slot {virtualSlot + 1} (games read it first), real one now in slot {(newReal is int n ? n + 1 : 0)}");
-            }
-            else Log.Info($"[controller] virtual controller (slot {virtualSlot + 1}) for the real one in slot {realSlot + 1}");
-            _lastPlug = DateTime.UtcNow;
-            return pad;
+            var first = path is not null && DriverPad.GivePlace(path, place);
+            Log.Info($"[controller] virtual controller for place {place + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
+            AllowWindowsSurfaces();
         }
-        catch (Exception ex)
-        {
-            Log.Error("[controller] virtual controller could not be added", ex);
-            SwitchRealOn(switchedOff);
-            return null;
-        }
-    }
-
-    private readonly Dictionary<IXbox360Controller, int> _slotOf = new(); // each virtual controller's slot (-1: not found)
-
-    private int? _movedTo; // set by Add when the real controller came back in another slot
-
-    /// <summary>Switches the real controllers off (their XInput devices) and waits until the slot is free.</summary>
-    private List<PnPDevice> SwitchRealOff(int realSlot)
-    {
-        var off = new List<PnPDevice>();
-        try
-        {
-            foreach (var device in RealDevices())
-            {
-                // A program can have it open and refuse (error 23): then it stays on, and the virtual controller comes after
-                // it. It must not be plugged in anew through its USB port: the controller built into the Legion Go S gives
-                // no input after that until Legion Space sets it up again (Handheld Companion sends it those commands).
-                try { device.Disable(); off.Add(device); }
-                catch (Exception ex) { Log.Info($"[controller] {device.InstanceId} is in use and stays on ({ex.Message})"); }
-            }
-            if (off.Count > 0)
-                for (var i = 0; i < 60 && (ConnectedSlots() & (1 << realSlot)) != 0; i++) Thread.Sleep(50);
-        }
-        catch (Exception ex) { Log.Error("[controller] real controllers could not be switched off", ex); }
-        return off;
-    }
-
-    private static List<PnPDevice> RealDevices()
-    {
-        var found = new List<PnPDevice>();
-        for (var i = 0; Devcon.FindByInterfaceGuid(XusbInterface, out PnPDevice device, i); i++)
-            if (!device.IsVirtual()) found.Add(device);
-        return found;
+        catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
 
     /// <summary>
-    /// Finds the virtual controller's slot by what it reports: the sticks are moved a little (far inside every dead zone)
-    /// and the slot that shows exactly that is the one. -1 if none does.
+    /// Takes a new controller away from the programs that have opened it already: switched off and on once, it is hidden when
+    /// it comes back. Never done to a handheld's built-in one, which is known from the start.
     /// </summary>
-    private static int FindSlotOf(IXbox360Controller pad)
+    private static bool LetGo(int place)
     {
-        const short lx = 2311, ly = -1777, rx = 1933;
-        var found = -1;
+        if (DriverPad.IdOf(place) is not { } id) return false;
+        if (Handheld.Is && DriverPad.Count < 2) return true; // the built-in one, set up anew by its maker's software
         try
         {
-            pad.SetAxisValue(Xbox360Axis.LeftThumbX, lx); pad.SetAxisValue(Xbox360Axis.LeftThumbY, ly); pad.SetAxisValue(Xbox360Axis.RightThumbX, rx);
-            for (var i = 0; i < 60 && found < 0; i++)
+            var device = PnPDevice.GetDeviceByInstanceId(id);
+            DriverPad.LetGo(place);
+            try { device.Disable(); Thread.Sleep(200); }
+            finally
             {
-                pad.SubmitReport();
-                Thread.Sleep(25);
-                for (var slot = 0; slot < 4 && found < 0; slot++)
-                    if (Native.XInputGetState((uint)slot, out var s) == 0 && s.Gamepad.sThumbLX == lx && s.Gamepad.sThumbLY == ly && s.Gamepad.sThumbRX == rx) found = slot;
+                for (var i = 0; i < 5; i++) try { device.Enable(); break; } catch when (i < 4) { Thread.Sleep(300); }
             }
+            Log.Info($"[controller] place {place + 1}: new controller, taken away from the programs that had opened it");
+            for (var i = 0; i < 100; i++) { if (RealPad.Read((uint)place, out _) == 0) return true; Thread.Sleep(50); }
+            return true;
         }
-        catch (Exception ex) { Log.Error("[controller] the virtual controller takes no input", ex); }
-        try { Neutral(pad); pad.SubmitReport(); } catch { }
-        return found;
+        catch (Exception ex) { Log.Info($"[controller] {id} is in use ({ex.Message})"); return false; }
     }
 
-    /// <summary>Switches the real controllers on again; returns the real controller's new slot (null if unknown).</summary>
-    private static int? SwitchRealOn(List<PnPDevice> off, int virtualSlot = -1)
+    private void Remove(int place)
     {
-        if (off.Count == 0) return null;
-        var before = ConnectedSlots();
-        foreach (var d in off)
-            try { d.Enable(); } catch (Exception ex) { Log.Error($"[controller] {d.InstanceId} could not be switched on again", ex); }
-        off.Clear(); // switched on: never twice
-        for (var i = 0; i < 80; i++)
-        {
-            var added = ConnectedSlots() & ~before;
-            if (virtualSlot >= 0) added &= ~(1 << virtualSlot);
-            if (added != 0) return System.Numerics.BitOperations.TrailingZeroCount(added);
-            Thread.Sleep(50);
-        }
-        return null;
-    }
-
-    private static int ConnectedSlots()
-    {
-        var mask = 0;
-        for (var i = 0; i < 4; i++) if (Native.XInputGetState((uint)i, out _) == 0) mask |= 1 << i;
-        return mask;
-    }
-
-    private void Remove(int slot, IXbox360Controller pad)
-    {
-        _virtual[slot] = null;
-        var known = _slotOf.Remove(pad, out var its) && its >= 0;
-        try
-        {
-            if (!known) { its = pad.UserIndex; known = true; }
-        }
-        catch { }
+        if (_virtual[place] is not { } pad) return;
+        _virtual[place] = null;
+        _missingSince[place] = _notBefore[place] = 0;
         var unplugged = false;
         try { pad.Disconnect(); unplugged = true; } catch { }
-        if (!unplugged && VirtualCount() == 0)
+        if (!unplugged && _virtual.All(v => v is null))
         {
             // After a "success as an error" ViGEm does not know it as plugged in: closing the connection unplugs it.
-            try { _client?.Dispose(); _client = new ViGEmClient(); unplugged = true; }
+            try { _client?.Dispose(); _client = new ViGEmClient(); }
             catch (Exception ex) { Log.Error("[controller] ViGEmBus connection could not be renewed", ex); }
         }
-        if (unplugged && known) lock (VirtualSlots) VirtualSlots.Remove(its);
-        Log.Info($"[controller] real controller in slot {slot + 1} gone: virtual one removed");
+        Log.Info($"[controller] virtual controller for place {place + 1} removed");
     }
 
     private static void Neutral(IXbox360Controller pad)
@@ -672,10 +480,10 @@ internal sealed class ControllerBridge : IDisposable
         {
             _suspended = true;
             Thread.Sleep(50);
-            for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
+            for (var place = 0; place < 4; place++) Remove(place);
             Log.Info("[controller] sleep: virtual controllers unplugged");
         }
-        else if (e.Mode == PowerModes.Resume) _suspended = false;
+        else if (e.Mode == PowerModes.Resume) { DriverPad.LookNow(); _suspended = false; }
     }
 
     /// <summary>Takes Sidebar's entries out of HidHide's list again (the user's own entries stay).</summary>
@@ -692,6 +500,7 @@ internal sealed class ControllerBridge : IDisposable
             _hidden.Clear();
             _allowed.Clear();
             if (File.Exists(StateFile)) File.Delete(StateFile);
+            DriverPad.FirstPlaces();
         }
         catch (Exception ex) { Log.Error("[controller] controller could not be shown again", ex); }
     }
@@ -712,9 +521,11 @@ internal sealed class ControllerBridge : IDisposable
                     else if (line.StartsWith("app:")) Try(() => hh.RemoveApplicationPath(line[4..]));
                     else Try(() => hh.RemoveBlockedInstanceId(line));
                 }
-                Log.Info("[controller] HidHide entries of an earlier Sidebar taken out again");
+                DriverPad.FirstPlaces();
+                Log.Info("[controller] the controllers that an earlier Sidebar had hidden are shown again");
             }
             File.Delete(StateFile);
+            File.Delete(KeptMarker);
         }
         catch (Exception ex) { Log.Error("[controller] earlier entries could not be removed", ex); }
     }
@@ -724,10 +535,11 @@ internal sealed class ControllerBridge : IDisposable
         _running = false;
         _thread?.Join(500);
         SystemEvents.PowerModeChanged -= OnPower;
-        for (var slot = 0; slot < 4; slot++) if (_virtual[slot] is { } pad) Remove(slot, pad);
+        for (var place = 0; place < 4; place++) Remove(place);
         try { _client?.Dispose(); } catch { }
-        if (_hidHide is not null && Updating())
+        if (_hidHide is not null && _hidden.Count > 0 && Fresh(UpdateMarker, 1))
         {
+            try { File.WriteAllText(KeptMarker, ""); File.Delete(UpdateMarker); } catch { }
             Log.Info("[controller] update: real controllers stay hidden until the new Sidebar runs");
             return;
         }

@@ -533,6 +533,26 @@ begin
   UninstallButton.Visible := False;
 end;
 
+{ The real controllers are visible again after the uninstall whatever happened to Sidebar itself: the file with what it had
+  hidden is still there only if Sidebar could not do it, then HidHide's own tool does it. }
+procedure ShowControllers;
+var
+  Lines: TArrayOfString;
+  ListFile, Tool: String;
+  I, Code: Integer;
+begin
+  ListFile := ExpandConstant('{localappdata}\Sidebar\controller-hidden.txt');
+  Tool := ExpandConstant('{commonpf64}\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe');
+  if not FileExists(ListFile) or not FileExists(Tool) then exit;
+  if LoadStringsFromFile(ListFile, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Lines[I] = 'deactivate' then
+        Exec(Tool, '--cloak-off', '', SW_HIDE, ewWaitUntilTerminated, Code)
+      else if (Lines[I] <> '') and (Pos('app:', Lines[I]) <> 1) then
+        Exec(Tool, '--dev-unhide "' + Lines[I] + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  DeleteFile(ListFile);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command, List: String;
@@ -541,7 +561,8 @@ begin
   if CurUninstallStep = usPostUninstall then
   begin
     SetSigningCertificate(False);
-    { Sidebar's --uninstall (run before) has already taken its entries out of HidHide. }
+    { Sidebar's --uninstall (run before) has already taken its entries out of HidHide. If it could not: done here. }
+    ShowControllers;
     RemovedHidHide := InstalledBySidebar('HidHide');
     RemovedViGEmBus := InstalledBySidebar('ViGEmBus');
     UninstallDriver('HidHide', 'HidHide');
