@@ -123,9 +123,10 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
   input only to one program anyway: there it is not hidden, and Sidebar takes the input while the panel is out. The makers' own software (Legion Space, Armoury Crate) may keep running; the built-in controller is never switched off.
 - **Controllers:** Xbox controllers and all that present themselves as one, and PlayStation 4 and 5 controllers by cable or Bluetooth.
   Games see an Xbox controller: Xbox button names, no adaptive triggers, touchpad, gyro or vibration in the triggers.
-- **A launcher or game that was there before Sidebar keeps the real controller.** Then Sidebar hides nothing and adds no virtual one, so
-  nothing counts twice, until that program is closed. This happens when a launcher starts faster than Sidebar, after Xbox mode, and right
-  after the installation. A PlayStation controller by cable is taken over at any time; by Bluetooth, switch it off and on once.
+- **Whatever started first:** a launcher that already has the real controller (Steam, for example) is parted from it when Sidebar hides it,
+  and uses the virtual one like all others, so nothing counts twice. PlayStation controllers are remembered and hidden before they connect.
+- **A game is never touched** (anti-cheat). One that was started in Xbox mode and goes on when you change to the desktop keeps the real
+  controller: there the panel takes the focus, and exclusive fullscreen is minimised while it is out. Started anew, it behaves like the others.
 - **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. The virtual controller is
   unplugged before the PC sleeps (ViGEmBus can crash Windows when it sleeps with one plugged in).
 - If Handheld Companion runs, Sidebar leaves the controller to it.
@@ -389,9 +390,9 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
   (its fullscreen optimizations). A game that really owns the screen would hide the panel: Sidebar asks it to minimise, opens
   when it has (after 4 seconds in any case) and brings it back when the panel closes. If you have gone to another program
   meanwhile, it stays minimised.
-- **A program that had the controller before Sidebar** (see *Controller*): on the desktop a game in front gets the controller too. So the
-  panel takes the focus there: a borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes
-  back after it. Desktop Mode is not available in such a game.
+- **A game that was started before Sidebar, or in Xbox mode before a change to the desktop** (see *Controller*): the panel takes the focus
+  there. A borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it. Desktop
+  Mode is not available in such a game.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
 - **Other controllers** (Nintendo Switch, old ones without Xbox mode) are not hidden and do not move the panel; games still see them.
 - **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. The one try there can minimise the game for a
