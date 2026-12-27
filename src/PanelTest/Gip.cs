@@ -22,10 +22,10 @@ sealed class GipPad : IDisposable {
  void Urbs(NetworkStream s){ var h=new byte[48]; while(_run){ Fill(s,h); uint cmd=R32(h,0),seq=R32(h,4),dir=R32(h,12),ep=R32(h,16); int len=(int)R32(h,24);
    if(cmd==2){ var un=R32(h,20); bool was; lock(_g){ was=_in.Contains(un); if(was){var k=_in.Where(x=>x!=un).ToArray(); _in.Clear(); foreach(var x in k)_in.Enqueue(x);} } var b=new byte[48]; W32(b,0,4);W32(b,4,seq);W32(b,20,was?unchecked((uint)-104):0); lock(_g)s.Write(b); continue; }
    var data=dir==0&&len>0?new byte[len]:null; if(data!=null)Fill(s,data);
-   if(ep==0)Control(seq,h.AsSpan(40,8).ToArray(),dir,len); else if(dir==1){ lock(_g)_in.Enqueue(seq); Pump(); } else { Ret(seq,0,null,len); Packet(data!); } } }
+   if(ep==0)Control(seq,h.AsSpan(40,8).ToArray(),dir,len); else if(dir==1){ lock(_g)_in.Enqueue(seq); if(!_on){_on=true; Heard.Enqueue("reads from the controller, "+len); new Thread(Announce){IsBackground=true}.Start();} Pump(); } else { Ret(seq,0,null,len); Packet(data!); } } }
  void Control(uint seq,byte[] q,uint dir,int len){ byte[]? a=null; var ok=true; int value=q[2]|q[3]<<8,index=q[4]|q[5]<<8;
    if(q[0]==0x80&&q[1]==6)a=(value>>8) switch{1=>Dev,2=>Cfg,3=>(value&255) switch{0=>new byte[]{4,3,9,4},1=>Str("Microsoft"),2=>Str("Controller"),3=>Str("3039373130383031323334"),0xEE=>H("12 03 4D00530046005400310030003000 20 00"),_=>null},_=>null};
-   else if(q[0]==0xC0&&q[1]==0x20&&index==4)a=Compat; else if((q[0]&0x80)!=0&&q[1]==0)a=new byte[2]; else if(q[1]==9||q[1]==11||q[1]==1||q[1]==3){ if(q[1]==9&&!_on){_on=true; new Thread(Announce){IsBackground=true}.Start();} } else ok=false;
+   else if(q[0]==0xC0&&q[1]==0x20&&index==4)a=Compat; else if((q[0]&0x80)!=0&&q[1]==0)a=new byte[2]; else if(q[1]==9||q[1]==11||q[1]==1||q[1]==3){ Heard.Enqueue("set "+Convert.ToHexString(q)); } else ok=false;
    if(dir==1&&a==null)ok=false; if(!ok){ Heard.Enqueue("no answer to "+Convert.ToHexString(q)); Ret(seq,-32,null,0); return; } if(a!=null&&a.Length>len)a=a[..len]; Ret(seq,0,dir==1?a:null,dir==1?a!.Length:len); }
  static byte[] Str(string s){ var b=Encoding.Unicode.GetBytes(s); return new[]{(byte)(b.Length+2),(byte)3}.Concat(b).ToArray(); }
  void Announce(){ while(_run&&!_asked){ Send(Pack(2,0x20,Hello)); Thread.Sleep(500);} while(_run){ Thread.Sleep(8000); Send(Pack(3,0x20,new byte[]{0x80,0,0,0})); } }
