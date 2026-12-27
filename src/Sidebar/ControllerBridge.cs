@@ -492,11 +492,17 @@ internal sealed class ControllerBridge : IDisposable
             var pad = _client!.CreateXbox360Controller();
             pad.AutoSubmitReport = false;
             var rumbleTo = new[] { realSlot }; // the real controller's slot (it can change, see SwitchRealOff)
+            var ready = new[] { !_xboxMode }; // plugged in again: only once it is clear which slot is the virtual one's
             pad.FeedbackReceived += (_, e) =>
             {
+                if (!Volatile.Read(ref ready[0])) return;
                 // Rumble from the game goes to the real controller.
                 Interlocked.Increment(ref _rumbleCommands);
                 var v = new Native.XINPUT_VIBRATION { wLeftMotorSpeed = (ushort)(e.LargeMotor * 257), wRightMotorSpeed = (ushort)(e.SmallMotor * 257) };
+                // Plugged in again, the real one has another slot and the virtual one may have its old one: sent there, it
+                // would come back here again and again.
+                if (rumbleTo[0] < 0 || IsVirtual(rumbleTo[0])) rumbleTo[0] = RealSlot(-1) ?? -1;
+                if (rumbleTo[0] < 0) { Interlocked.Increment(ref _rumbleFailed); return; }
                 var result = Native.XInputSetState((uint)rumbleTo[0], ref v);
                 if (result != 0)
                 {
@@ -566,6 +572,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             }
             _slotOf[pad] = virtualSlot;
+            if (known) Volatile.Write(ref ready[0], true);
             if (_xboxMode) SeeThatItIsBack();
             AllowWindowsSurfaces(); // before the real controller is switched on again: that is when they look for it
             if (!known && falseError)
