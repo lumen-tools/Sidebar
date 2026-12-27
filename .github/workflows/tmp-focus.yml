@@ -10,8 +10,6 @@ jobs:
       - shell: powershell
         run: |
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
-          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_arm64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart /l*v hh.log' -PassThru; if(!$q.WaitForExit(60000)){ "T     HidHide setup hangs"; Get-Content hh.log -ErrorAction SilentlyContinue | Select-Object -Last 4 | ForEach-Object { "T HH $_" }; Get-Process msiexec,h,HidHide* -ErrorAction SilentlyContinue | ForEach-Object { "T     running $($_.ProcessName) '$($_.MainWindowTitle)'" } } else { "T     HidHide setup $($q.ExitCode)" }
-           "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status)"
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           Copy-Item out\PanelTest.exe out\GameA.exe
           $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
