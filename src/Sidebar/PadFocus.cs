@@ -27,8 +27,10 @@ internal sealed class PadFocus : IDisposable
     private readonly Thread _thread;
     private volatile bool _running = true;
     private IntPtr _game, _child, _had; // the window in front, Sidebar's in it, and the one in it that had the focus
-    private const int TypingMs = 1500;
-    private long _typedAt = long.MinValue / 2;
+    // How long the program keeps the focus after a key. On a real keyboard the next one follows soon; one from an on-screen
+    // keyboard is clicked with the controller itself, which must go on at once.
+    private const int TypingMs = 1500, ScreenKeyMs = 200;
+    private long _typingUntil = long.MinValue / 2;
     private IntPtr _hook;
     private readonly HookProc _onKey;
     private uint _attached;
@@ -69,7 +71,7 @@ internal sealed class PadFocus : IDisposable
         if (_child == IntPtr.Zero) return;
         if (KeysPass && _hook == IntPtr.Zero) _hook = SetWindowsHookExW(13 /* keyboard, low level */, _onKey, GetModuleHandleW(null), 0);
         // A click can give the focus back to the game's own window.
-        if (KeysPass && Environment.TickCount64 - _typedAt < TypingMs) return;
+        if (KeysPass && Environment.TickCount64 < _typingUntil) return;
         if (GetFocus() is var has && has != _child) { if (has != IntPtr.Zero) _had = has; SetFocus(_child); }
     }
 
@@ -79,7 +81,8 @@ internal sealed class PadFocus : IDisposable
         if (KeysPass && code >= 0 && (message == 0x0100 || message == 0x0104) /* down */ && _child != IntPtr.Zero)
             try
             {
-                _typedAt = Environment.TickCount64;
+                var byProgram = (Marshal.ReadInt32(data, 8) & 0x10 /* LLKHF_INJECTED */) != 0;
+                _typingUntil = Math.Max(_typingUntil, Environment.TickCount64 + (byProgram ? ScreenKeyMs : TypingMs));
                 if (GetFocus() == _child && !IsHungAppWindow(_game)) SetFocus(Native.IsWindow(_had) ? _had : _game);
             }
             catch (Exception ex) { Log.Once("pad-focus-key", "[controller] keyboard focus: " + ex.Message); }
@@ -109,7 +112,7 @@ internal sealed class PadFocus : IDisposable
         if (child == IntPtr.Zero) { Log.Once("pad-focus-window", $"[controller] no window in the game (Windows error {Marshal.GetLastWin32Error()})"); return; }
         _attached = Native.AttachThreadInput(Native.GetCurrentThreadId(), thread, true) ? thread : 0;
         (_game, _child, _had) = (game, child, GetFocus());
-        _typedAt = long.MinValue / 2;
+        _typingUntil = long.MinValue / 2;
         SetFocus(child);
         Log.Info($"[controller] Xbox mode: the controller goes to Sidebar, {Path.GetFileName(Native.GetProcessPath(Native.PidOf(game)) ?? "")} stays in front ({(GetFocus() == child ? "focus taken" : "the game kept the focus")})");
     }
