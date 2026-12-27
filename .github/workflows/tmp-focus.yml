@@ -33,3 +33,6 @@ jobs:
           Get-ChildItem C:\Windows\INF -Filter xbox*.inf | % { "T INF $($_.Name)" }
           "T testsigning $((bcdedit /enum | Select-String testsigning)) secureboot $(try{Confirm-SecureBootUEFI}catch{$_.Exception.Message})"
           exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: 'C:\shots', if-no-files-found: ignore }

@@ -43,7 +43,6 @@ static unsafe class GiTest {
   void Settings(){ Process.Start(new ProcessStartInfo("ms-settings:gaming-gamebar"){UseShellExecute=true}); Thread.Sleep(6000); }
   void Clean(){ foreach(var n in new[]{"WWAHost","SearchHost","StartMenuExperienceHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Thread.Sleep(2500); }
   Clean(); Process.Start("notepad.exe"); Thread.Sleep(4000); Clean();
-  foreach(var how in new[]{"plain","front","plain"})Round("notepad",how);
-  Settings(); foreach(var how in new[]{"front","plain","policy","focus","system"})Round("settings app",how);
-  var on=FseTest.Enter(); I("XBOX MODE "+on); if(on){ Thread.Sleep(3000); foreach(var how in new[]{"plain","front","policy","focus","system"})Round("XBOX MODE",how); }
+  Round("notepad","plain");
+  var on=FseTest.Enter(); I("XBOX MODE "+on); FseTest.Shot("after"); if(on){ Thread.Sleep(3000); foreach(var how in new[]{"plain","front","policy","focus","system"})Round("XBOX MODE",how); }
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
