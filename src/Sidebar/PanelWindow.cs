@@ -865,7 +865,7 @@ public sealed class PanelWindow : Window
         }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
-        if (back == IntPtr.Zero || !Native.IsWindow(back)) return;
+        if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
         if (_openedOverGame) RestoreGame(back);
         GiveFocus(back);
         KeepFocusOnGame(back, _openedOverGame);

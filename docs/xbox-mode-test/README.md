@@ -25,7 +25,8 @@ das Sidebars Quellen mit einbindet (Branch `tmp-focus-test`, `src/PanelTest`).
 ## Fallen
 
 - **Immer eine Kontrolle mitmessen.** `WWAHost.exe` (Einrichtungsfenster) und `SearchHost.exe` halten auf dem Runner den
-  Controller fest. Dann liest jedes Programm 0, auch das ganz vorne, und jeder Schluss daraus ist falsch. Vorher beenden.
+  Controller fest. Dann liest jedes Programm 0, auch das ganz vorne, und jeder Schluss daraus ist falsch. Vor dem Umschalten
+  beenden, im Xbox-Modus nicht mehr.
 - Bilder als Artefakt lassen sich aus der Claude-Umgebung nicht unbedingt herunterladen. Ergebnisse als Text ausgeben.
 
 ## Gemessen: wer bekommt im Xbox-Modus den Controller im Hintergrund?
@@ -42,6 +43,16 @@ Nachgebildeter Xbox-360-Controller (ViGEmBus), ein anderes Programm vorne, 10 Ma
 
 **Nicht geprüft:** ein echter Xbox-One- oder Series-Controller (GIP, Kabel oder Wireless Adapter). Auf einem Laptop mit
 Wireless Adapter kamen im Xbox-Modus auch Raw Input und das HID-Gerät auf 0. Ob GameInput dort liefert, muss ein echtes Gerät zeigen.
+
+## Der Weg, der die Sperre überwindet: der Tastaturfokus
+
+XInput und der Treiber liefern im Xbox-Modus nur dem Programm mit dem Tastaturfokus etwas. Ein winziges Kindfenster von Sidebar
+im Fenster des vorderen Programms (`PadFocus.cs`) holt den Fokus, das andere Programm bleibt vorne: XInput 0 -> 10 von 10, auch
+über der Xbox-App. Tippen geht weiter: Ein Tastatur-Hook gibt den Fokus zurück, bevor die Taste ankommt.
+GameInput im Hintergrund brachte mit einem echten Series-Controller (Wireless Adapter) nichts.
+
+Im Xbox-Modus auf dem Runner `SearchHost` und `StartMenuExperienceHost` **nicht** beenden: Danach kommt nirgends mehr etwas an.
+Vorne `WWAHost.exe` (CoreWindow): kein Kindfenster möglich (Fehler 5).
 
 ## GIP-Controller nachbilden: geht nur halb
 

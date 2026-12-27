@@ -109,7 +109,7 @@ public sealed class App : Application
         _cursor = new GamepadCursor();
         // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.
         _cursorTimer.Tick += (_, _) => CheckCursor();
-        _padFocus = new PadFocus { Game = () => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
+        _padFocus = new PadFocus { Game = () => _panel?.IsOpen != true && _cursor?.On == true ? CursorProgram() : _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -298,7 +298,7 @@ public sealed class App : Application
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
-        if (_padFocus is not null) _padFocus.Wanted = _panel?.IsOpen == true;
+        if (_padFocus is not null) { _padFocus.KeysPass = mouse && _panel?.IsOpen != true; _padFocus.Wanted = mouse || _panel?.IsOpen == true; }
         var read = ReadsPage;
         _panel?.KeepPageAwake(read && !_panel.IsOpen);
         _panel?.Send(new { type = "pad", on = read });
@@ -315,6 +315,15 @@ public sealed class App : Application
     private string _cursorRefusedOver = "", _cursorWantedOver = "";
     private bool CursorEndsIn(GameInfo game) => !GameTracker.OnDesktopList(game.Exe) && !game.Exe.Equals(_cursorWantedOver, StringComparison.OrdinalIgnoreCase);
     private bool GameInFront => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid) && CursorEndsIn(g);
+    /// <summary>Desktop Mode: the program in front, unless it is a game (it goes off there), Sidebar or a part of Windows.</summary>
+    private uint CursorProgram()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front == IntPtr.Zero || GameInFront || Native.IsShellSurface(front) || Native.ClassOf(front) is "Progman" or "WorkerW") return 0;
+        var pid = Native.PidOf(front);
+        return pid == (uint)Environment.ProcessId ? 0 : pid;
+    }
+
     private void CheckCursor()
     {
         if (_cursor?.On != true || _panel?.IsOpen == true || !GameInFront) return;
