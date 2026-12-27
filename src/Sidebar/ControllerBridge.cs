@@ -170,6 +170,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             SaveState();
             StartWatcher(); // before anything is hidden
+            HideKnown();
             if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
             else HideUnlessUsed();
             _client = new ViGEmClient();
@@ -299,6 +300,38 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
+    // PlayStation controllers that were here once: hidden from the start, before they connect, so that no launcher gets them first.
+    private static string KnownFile => Path.Combine(AppPaths.DataDir, "playstation-controllers.txt");
+    private void HideKnown()
+    {
+        try
+        {
+            if (!File.Exists(KnownFile)) return;
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var there = RealIds().ToHashSet(StringComparer.OrdinalIgnoreCase); // connected already: Add sees to it that nobody keeps them
+            foreach (var id in File.ReadAllLines(KnownFile).Where(l => SonyPad.Kind(l) > 0 && !blocked.Contains(l) && !there.Contains(l)))
+            {
+                _hidHide.AddBlockedInstanceId(id);
+                _hidden.Add(id);
+            }
+            _hidHide.IsActive = true;
+            SaveState();
+        }
+        catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
+    }
+
+    private static void Remember(string id)
+    {
+        try
+        {
+            var known = File.Exists(KnownFile) ? File.ReadAllLines(KnownFile).ToList() : new();
+            if (known.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
+            known.Add(id);
+            File.WriteAllLines(KnownFile, known.TakeLast(20));
+        }
+        catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
+    }
+
     /// <summary>Hides every real controller that is there; true if there was one that had not been hidden.</summary>
     private bool HideRealControllers(bool sonyOnly = false)
     {
@@ -310,6 +343,7 @@ internal sealed class ControllerBridge : IDisposable
             if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
             _hidHide.AddBlockedInstanceId(id);
             _hidden.Add(id);
+            if (SonyPad.Kind(id) > 0) Remember(id);
             added = true;
         }
         if (added) SaveState();

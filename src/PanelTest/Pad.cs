@@ -50,6 +50,9 @@ static class PadTest {
    var st=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"steam.exe"),"padholder"){RedirectStandardOutput=true,RedirectStandardInput=true,UseShellExecute=false})!; var l0=st.StandardOutput.ReadLine(); T("Steam has it first",l0=="HOLDER has it",l0??"");
    var h=StartHost(); st.StandardInput.WriteLine("go"); var l1=st.StandardOutput.ReadLine(); T("Xbox mode: taken away from Steam",l1 is "HOLDER lost it" or "HOLDER gets nothing",l1??""); var x=Child(); T("Xbox mode: hidden from others",x.Contains("sony refused"),x);
    Ds(false); await Task.Delay(100); Ds(true); await Task.Delay(100); h.StandardInput.WriteLine("read"); var l=h.StandardOutput.ReadLine(); T("Xbox mode: Sidebar reads it",l=="HOST 1000 32767",l??""); h.StandardInput.WriteLine("quit"); h.WaitForExit(); await Task.Delay(500); x=Child(); T("Xbox mode: ended, visible again",x.Contains("sony opened"),x); try{st.Kill();}catch{} }
+  if(hid&&ControllerBridge.HidHideInstalled()){ // known controller, connected while Steam waits for it
+   ds.Disconnect(); await Task.Delay(1500); var h=StartHost(); T("remembered",File.Exists(Path.Combine(AppPaths.DataDir,"playstation-controllers.txt"))); Up(ds.Connect); var ever=false; for(var i=0;i<12;i++){ if(Child().Contains("sony opened"))ever=true; }
+   T("a known one is hidden from its first moment",!ever); await Task.Delay(3000); Ds(false); await Task.Delay(100); Ds(true); await Task.Delay(100); h.StandardInput.WriteLine("read"); var l=h.StandardOutput.ReadLine(); T("and Sidebar has it",l=="HOST 1000 32767",l??""); h.StandardInput.WriteLine("quit"); h.WaitForExit(); }
   try{ds.Disconnect();}catch{} Console.WriteLine($"T DONE bad {bad}");
  }catch(Exception e){Console.WriteLine("T EXC "+e);} }
 }
