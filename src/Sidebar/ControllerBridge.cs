@@ -14,7 +14,10 @@ namespace Sidebar;
 /// The game gets no controller input while Sidebar's panel is out - the way Handheld Companion does it: the real
 /// controllers are hidden from every program but Sidebar (HidHide), and Sidebar passes their input on to virtual Xbox
 /// controllers (ViGEmBus) that everything else uses. While the panel is out, or the controller is the mouse, the virtual ones
-/// report nothing pressed. One way for all: the desktop and Xbox mode, launchers and games, controllers built in or plugged in.
+/// report nothing pressed. For every launcher and game, and for controllers built in or plugged in.
+/// In Xbox mode nothing is hidden: Windows gives a controller's input only to the program in front there, so Sidebar could not
+/// pass it on. PadFocus keeps it from the game while the panel is out.
+/// PlayStation controllers Sidebar reads itself: they are hidden and passed on always, in Xbox mode too, whoever had them.
 ///
 /// Hidden when Sidebar starts, shown again when it ends; after a crash its watcher shows them at once (Watch). A program that
 /// was there first keeps the real controller: a virtual one beside it would count everything twice there, so nothing is
@@ -166,7 +169,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             SaveState();
             StartWatcher(); // before anything is hidden
-            if (tookOver && _hidden.Count > 0) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
+            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
             else HideUnlessUsed();
             _client = new ViGEmClient();
             SystemEvents.PowerModeChanged += OnPower;
@@ -183,16 +186,32 @@ internal sealed class ControllerBridge : IDisposable
 
     private string HiddenText => $"[controller] real controllers hidden ({_hidden.Count} device entries), every program gets virtual ones";
 
-    /// <summary>Hides the real controllers, or leaves them alone as long as a program runs that has them already.</summary>
+    private volatile bool _xbox;
+
+    /// <summary>Hides the real controllers, or leaves them alone in Xbox mode and as long as a program runs that has them already.</summary>
     private void HideUnlessUsed()
     {
+        _xbox = RealPad.InXboxMode;
+        if (_xbox)
+        {
+            for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) Remove(place);
+            foreach (var id in _hidden.Where(id => SonyPad.Kind(id) == 0).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
+            _hidHide!.IsActive = true;
+            SaveState();
+            DriverPad.FirstPlaces();
+            _leftAlone = true;
+            _users = new();
+            Log.Info(_usersText = "[controller] Xbox mode: every program has the real controller, Sidebar reads along");
+            return;
+        }
         _askedUsers = Environment.TickCount64;
-        _users = RealIds().Count > 0 ? PadUsers.Find() : new();
+        _users = RealIds().Any(id => SonyPad.Kind(id) == 0) ? PadUsers.Find() : new();
         var before = _leftAlone;
         _leftAlone = _users.Count > 0;
         if (_leftAlone)
         {
             var text = "[controller] left as they are: " + string.Join(", ", _users.Select(u => u.Name).Distinct()) + " had the controller before Sidebar; nothing counts twice this way";
+            _hidHide!.IsActive = true; // for PlayStation controllers
             if (!before || text != _usersText) Log.Info(_usersText = text);
             return;
         }
@@ -280,12 +299,13 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>Hides every real controller that is there; true if there was one that had not been hidden.</summary>
-    private bool HideRealControllers()
+    private bool HideRealControllers(bool sonyOnly = false)
     {
         var added = false;
         var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var id in RealIds())
         {
+            if (sonyOnly && SonyPad.Kind(id) == 0) continue;
             if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
             _hidHide.AddBlockedInstanceId(id);
             _hidden.Add(id);
@@ -308,22 +328,28 @@ internal sealed class ControllerBridge : IDisposable
             while (_running)
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
-                if (_leftAlone)
+                if (_xbox != RealPad.InXboxMode)
+                    try { HideUnlessUsed(); } catch (Exception ex) { Log.Error("[controller] change of mode failed", ex); Thread.Sleep(1000); }
+                if (_leftAlone && !_xbox && Environment.TickCount64 - _askedUsers >= 2000)
                 {
-                    Thread.Sleep(100);
-                    if (Environment.TickCount64 - _askedUsers < 2000) continue;
                     _askedUsers = Environment.TickCount64;
                     // All who had it are gone: whoever came meanwhile has it now, too.
                     try { if (!_users.Any(u => PadUsers.Runs(u.Pid, u.Started))) HideUnlessUsed(); }
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
-                    continue;
                 }
                 var open = PanelOpen || CursorOn;
+                var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
-                    try { Pass(place, open, wasOpen); }
+                    try
+                    {
+                        // Left alone are only the Xbox controllers; a PlayStation one may also just be away for a moment.
+                        if (_leftAlone && !DriverPad.IsSony((uint)place) && _virtual[place] is null) continue;
+                        any = true;
+                        Pass(place, open, wasOpen);
+                    }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
-                Thread.Sleep(1);
+                Thread.Sleep(any ? 1 : 50);
             }
         }
         catch (Exception ex) { Log.Error("[controller] bridge stopped", ex); }
@@ -333,7 +359,7 @@ internal sealed class ControllerBridge : IDisposable
     private void Pass(int place, bool open, bool wasOpen)
     {
         var now = Environment.TickCount64;
-        if (RealPad.Read((uint)place, out var state) != 0)
+        if (DriverPad.Read((uint)place, out var state) != 0)
         {
             if (_virtual[place] is null) { _alone[place] = false; return; }
             // Away for a moment (Windows sets it up anew): the virtual one stays, with nothing pressed, or a game would lose it.
@@ -342,6 +368,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         _missingSince[place] = 0;
+        if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
         if (_virtual[place] is not { } pad)
         {
@@ -371,7 +398,7 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             // Plugged in while Sidebar runs, and there was a program that takes every new controller at once.
-            if (HideRealControllers() && PadUsers.Find().Count > 0 && !LetGo(place))
+            if (HideRealControllers(_leftAlone) && PadUsers.Find().Count > 0 && !LetGo(place))
             {
                 _alone[place] = true;
                 Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
@@ -414,7 +441,7 @@ internal sealed class ControllerBridge : IDisposable
     private static bool LetGo(int place)
     {
         if (DriverPad.IdOf(place) is not { } id) return false;
-        if (Handheld.Is && DriverPad.Count < 2) return true; // the built-in one, set up anew by its maker's software
+        if (Handheld.Is && DriverPad.Count < 2 && !DriverPad.IsSony((uint)place)) return true; // the built-in one, set up anew by its maker's software
         try
         {
             var device = PnPDevice.GetDeviceByInstanceId(id);
@@ -425,7 +452,7 @@ internal sealed class ControllerBridge : IDisposable
                 for (var i = 0; i < 5; i++) try { device.Enable(); break; } catch when (i < 4) { Thread.Sleep(300); }
             }
             Log.Info($"[controller] place {place + 1}: new controller, taken away from the programs that had opened it");
-            for (var i = 0; i < 100; i++) { if (RealPad.Read((uint)place, out _) == 0) return true; Thread.Sleep(50); }
+            for (var i = 0; i < 100; i++) { if (DriverPad.Read((uint)place, out _) == 0) return true; Thread.Sleep(50); }
             return true;
         }
         catch (Exception ex) { Log.Info($"[controller] {id} is in use ({ex.Message})"); return false; }

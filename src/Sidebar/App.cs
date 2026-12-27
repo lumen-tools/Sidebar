@@ -290,12 +290,18 @@ public sealed class App : Application
         if (open) _lingerTimer.Stop(); else _lingerTimer.Start();
     }
 
+    private bool ReadsPage => (_panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
+
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
         if (_padFocus is not null) _padFocus.Wanted = _panel?.IsOpen == true;
+        var read = ReadsPage;
+        _panel?.KeepPageAwake(read && !_panel.IsOpen);
+        _panel?.Send(new { type = "pad", on = read });
+        if (!read) PadSources.Set(PadSources.Page, default); // nothing stays pressed
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
         if (mouse) _cursorTimer.Start(); else _cursorTimer.Stop();
     }
@@ -454,6 +460,19 @@ public sealed class App : Application
                 _pageReady = true;
                 _pageReadyAt = DateTime.UtcNow;
                 OpenIfWaiting();
+                break;
+            case "pad" when ReadsPage && msg.TryGetProperty("buttons", out var pb) && pb.TryGetUInt16(out var pageButtons):
+                RawPad.FromPage(pageButtons);
+                if (msg.TryGetProperty("sticks", out var sticks) && sticks.ValueKind == JsonValueKind.Array && sticks.GetArrayLength() == 6)
+                {
+                    short Axis(int i, int sign) => (short)Math.Clamp(sticks[i].GetDouble() * 32767 * sign, -32767, 32767);
+                    PadSources.Set(PadSources.Page, new Native.XINPUT_GAMEPAD
+                    {
+                        wButtons = msg.TryGetProperty("only", out var only) && only.TryGetUInt16(out var pure) ? pure : pageButtons,
+                        sThumbLX = Axis(0, 1), sThumbLY = Axis(1, -1), sThumbRX = Axis(2, 1), sThumbRY = Axis(3, -1), // down is positive on a page
+                        bLeftTrigger = (byte)Math.Clamp(sticks[4].GetDouble() * 255, 0, 255), bRightTrigger = (byte)Math.Clamp(sticks[5].GetDouble() * 255, 0, 255),
+                    });
+                }
                 break;
             case "close":
                 ClosePanel();

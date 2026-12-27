@@ -203,6 +203,13 @@ internal static class DriverPad
     }
 
     public static int Count { get { lock (Gate) return Pads.Count; } }
+    /// <summary>A PlayStation controller has this place.</summary>
+    public static bool IsSony(uint place)
+    {
+        if (!_started) Start();
+        lock (Gate) { foreach (var pad in Pads) if (pad.Place == place) return pad.Sony is not null; }
+        return false;
+    }
     public static string? IdOf(int place) { lock (Gate) return Pads.FirstOrDefault(p => p.Place == place)?.Id; }
 
     /// <summary>Closed for a moment, so that it can be switched off.</summary>
