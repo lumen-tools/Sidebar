@@ -6,7 +6,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: dotnet build src/PanelTest -c Release -v q -o out
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
