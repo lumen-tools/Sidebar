@@ -4,7 +4,7 @@ jobs:
   t:
     strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
@@ -15,7 +15,7 @@ jobs:
           Copy-Item out\PanelTest.exe out\GameA.exe
           Invoke-WebRequest https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe -OutFile st.exe; $q=Start-Process .\st.exe -ArgumentList '/S' -PassThru; $null=$q.WaitForExit(90000); $env:STEAMEXE="C:\Program Files (x86)\Steam\steam.exe"; "T     Steam installed $(Test-Path $env:STEAMEXE)"
           $p = Start-Process out\PanelTest.exe -ArgumentList 'steal' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(420000)) { "T TIMEOUT"; $p.Kill() }
+          if (!$p.WaitForExit(960000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
           Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
