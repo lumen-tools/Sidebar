@@ -31,7 +31,22 @@ internal sealed class SteamInput : IDisposable
         _thread.Start();
     }
 
-    public void PanelChanged(bool open) { _wanted = open; _signal.Set(); }
+    public void PanelChanged(bool open)
+    {
+        // Told again although nothing changed (the button that closed the panel is let go): that must not cut GiveBack's pause short.
+        if (!open && !_wanted) return;
+        _wanted = open;
+        _signal.Set();
+    }
+
+    /// <summary>Waits, but not when the panel opens again or Sidebar ends.</summary>
+    private void Pause(int ms)
+    {
+        for (var until = Environment.TickCount64 + ms; !_wanted && Environment.TickCount64 < until; ) Thread.Sleep(20);
+    }
+
+    /// <summary>Nothing is in front yet, or still the panel that is just closing.</summary>
+    private static bool Changing() => Native.GetForegroundWindow() is var front && (front == IntPtr.Zero || Native.PidOf(front) == Environment.ProcessId);
 
     private void Loop()
     {
@@ -47,7 +62,8 @@ internal sealed class SteamInput : IDisposable
                 else if (!_wanted && _held)
                 {
                     // The focus is back at the game or Steam first, and the button that closed the panel is let go.
-                    Thread.Sleep(200);
+                    Pause(200);
+                    for (var until = Environment.TickCount64 + 1500; !_wanted && Changing() && Environment.TickCount64 < until; ) Thread.Sleep(20);
                     if (!_wanted) GiveBack();
                 }
             }
@@ -71,7 +87,7 @@ internal sealed class SteamInput : IDisposable
         {
             // Steam does not always choose anew on 0 ("whatever is in front"), so it is told once what is in front.
             var app = SteamInFront() ? SteamInterface : RunningApp();
-            if (app != 0) { Tell(steam, app); _signal.WaitOne(500); if (_wanted && _running) { Tell(steam, Nothing); return; } }
+            if (app != 0) { Tell(steam, app); Pause(500); if (_wanted && _running) { Tell(steam, Nothing); return; } }
             Tell(steam, 0);
         }
         _held = false;
@@ -138,6 +154,9 @@ internal sealed class SteamInput : IDisposable
                 var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* USESHOWWINDOW */ }; // hidden
                 if (!CreateProcessWithTokenW(own, 0, exe, new StringBuilder($"\"{exe}\" -- steam://forceinputappid/{app}"), 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
                     throw new System.ComponentModel.Win32Exception();
+                // One after the other: two of them on their way at once can arrive in the wrong order, and Steam then kept
+                // ignoring the controller until another window came to the front.
+                WaitForSingleObject(process.hProcess, 1000);
                 Native.CloseHandle(process.hThread);
                 Native.CloseHandle(process.hProcess);
                 return true;
@@ -167,6 +186,7 @@ internal sealed class SteamInput : IDisposable
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint ms);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr attributes, int level, int type, out IntPtr copy);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
