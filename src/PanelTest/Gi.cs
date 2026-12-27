@@ -1,4 +1,4 @@
-using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Windows; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets.Xbox360;
+using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Windows; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.Xbox360;
 namespace Sidebar;
 /// Which ways bring a controller to a program that is not in front, on the desktop and in Xbox mode?
 static unsafe class GiTest {
