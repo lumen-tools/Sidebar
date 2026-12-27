@@ -578,6 +578,9 @@ public sealed class PanelWindow : Window
     /// <summary>Slides the panel in on the monitor that shows the given window (the game), or the foreground one.</summary>
     public void Open(IntPtr gameWindow) => Open(gameWindow, screenIsFree: false);
 
+    /// <summary>The panel is out and lies over this window's program.</summary>
+    public bool OpenedOver(IntPtr window) => _open && _openedOverGame && Native.PidOf(_returnFocusTo) == Native.PidOf(window);
+
     private void Open(IntPtr gameWindow, bool screenIsFree, bool cleared = false)
     {
         if (_open || _minimizing) return;

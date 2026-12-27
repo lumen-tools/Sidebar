@@ -134,11 +134,10 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 ### Desktop Mode
 
-A plugin that makes the controller a mouse (off by default): **right stick** mouse, **left stick** wheel,
-**right trigger** left click, **left trigger** right click. It can be switched on at any time, also in a game and in Xbox
-mode, and stays on until it is switched off (or a game is in front that has the real controller, as always in Xbox mode). Switching it on closes the panel. Games and other programs get nothing from the
-controller meanwhile, in Xbox mode too. Windows' prompt for administrator rights (the dark screen) takes no input
-from any program.
+A plugin that makes the controller a mouse (off by default), for the desktop and for launchers, also in Xbox mode: **right stick**
+mouse, **left stick** wheel, **right trigger** left click, **left trigger** right click. Switching it on closes the panel. It stays on
+until it is switched off, or a game comes to the front: in games it goes off by itself. Windows' prompt for administrator rights (the
+dark screen) takes no input from any program.
 
 Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
 
@@ -391,8 +390,7 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
   when it has (after 4 seconds in any case) and brings it back when the panel closes. If you have gone to another program
   meanwhile, it stays minimised.
 - **A game that was started before Sidebar, or in Xbox mode before a change to the desktop** (see *Controller*): the panel takes the focus
-  there. A borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it. Desktop
-  Mode is not available in such a game.
+  there. A borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
 - **Other controllers** (Nintendo Switch, old ones without Xbox mode) are not hidden and do not move the panel; games still see them.
 - **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. The one try there can minimise the game for a

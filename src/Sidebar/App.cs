@@ -306,16 +306,16 @@ public sealed class App : Application
         if (mouse) _cursorTimer.Start(); else _cursorTimer.Stop();
     }
 
-    // Desktop Mode in a game that has the real controller: it would react to it. So it goes off by itself there.
+    // Desktop Mode is for the desktop and launchers: in a game it goes off by itself, on the desktop as in Xbox mode.
     private readonly System.Windows.Threading.DispatcherTimer _cursorTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private string _cursorNote = "";
-    private bool GameHasController => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid) && _bridge?.HoldsReal(pid) != false;
+    private bool GameInFront => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid);
     private void CheckCursor()
     {
-        if (_cursor?.On != true || _panel?.IsOpen == true || !GameHasController) return;
-        Log.Info($"[cursor] off: {_games?.Current?.Exe} has the controller itself");
+        if (_cursor?.On != true || _panel?.IsOpen == true || !GameInFront) return;
+        Log.Info($"[cursor] off: {_games?.Current?.Exe} is in front");
         SetCursor(false);
-        _cursorNote = "Switched off: the game would react to the controller, too";
+        _cursorNote = "Switched off: not in games";
         PushState();
     }
 
@@ -775,9 +775,9 @@ public sealed class App : Application
                 break;
             case "cursor" when msg.TryGetProperty("value", out var cu):
                 _cursorNote = "";
-                if (cu.ValueKind == JsonValueKind.True && _games?.Current is { } over && Native.IsWindow(over.Window) && _bridge?.HoldsReal(Native.PidOf(over.Window)) != false)
+                if (cu.ValueKind == JsonValueKind.True && _games?.Current is { } over && Native.IsWindow(over.Window) && (Native.InFront(Native.PidOf(over.Window)) || _panel?.OpenedOver(over.Window) == true))
                 {
-                    _cursorNote = "Not in this game: it would react to the controller, too";
+                    _cursorNote = "Not in games";
                     PushState();
                     break;
                 }

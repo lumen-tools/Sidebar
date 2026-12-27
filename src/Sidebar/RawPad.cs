@@ -22,6 +22,7 @@ internal static class RawPad
             if (!_started)
             {
                 _started = true;
+                HidPad.Start();
                 new Thread(Loop) { IsBackground = true, Name = "Sidebar.RawPad" }.Start();
             }
             state = new Native.XINPUT_STATE { dwPacketNumber = _packet, Gamepad = _pad };
@@ -78,15 +79,21 @@ internal static class RawPad
         var report = new byte[length];
         Buffer.BlockCopy(buffer, data + (count - 1) * length, report, 0, length); // the latest one
         var pad = Decode(report, description);
-        lock (Gate)
-        {
-            if (pad.wButtons == _pad.wButtons && pad.sThumbLX == _pad.sThumbLX && pad.sThumbLY == _pad.sThumbLY
-                && pad.sThumbRX == _pad.sThumbRX && pad.sThumbRY == _pad.sThumbRY && pad.bLeftTrigger == _pad.bLeftTrigger && pad.bRightTrigger == _pad.bRightTrigger) return;
-            _pad = pad;
-            _packet++;
-        }
+        Take(pad);
         PadSources.Set(PadSources.Raw, pad);
         if (pad.wButtons != 0) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
+    }
+
+    /// <summary>The latest state, from raw input or from the device itself (HidPad): they bring the same. False if nothing is new.</summary>
+    internal static bool Take(Native.XINPUT_GAMEPAD pad)
+    {
+        lock (Gate)
+        {
+            if (PadSources.Same(pad, _pad)) return false;
+            _pad = pad;
+            _packet++;
+            return true;
+        }
     }
 
     private static IntPtr DescriptionOf(IntPtr device)
@@ -123,7 +130,7 @@ internal static class RawPad
     private static readonly ushort[] Bits = [0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0x0020, 0x0010, 0x0040, 0x0080];
     private static readonly ushort[] Hat = [0, 0x1, 0x1 | 0x8, 0x8, 0x8 | 0x2, 0x2, 0x2 | 0x4, 0x4, 0x4 | 0x1];
 
-    private static Native.XINPUT_GAMEPAD Decode(byte[] report, IntPtr description)
+    internal static Native.XINPUT_GAMEPAD Decode(byte[] report, IntPtr description)
     {
         var pad = new Native.XINPUT_GAMEPAD();
         var usages = new ushort[32];
