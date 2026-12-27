@@ -8,12 +8,12 @@ sealed class GipPad : IDisposable {
  readonly byte[] Dev=H("12 01 0002 FF47D0 40 5E04 120B 0905 01 02 03 01"), Cfg;
  static readonly byte[] Cfg1=H("09 02 2000 01 01 00 A0 FA 09 04 00 00 02 FF47D0 00 07 05 81 03 4000 04 07 05 01 03 4000 04");
  static readonly byte[] Compat=H("28000000 0001 0400 01 00000000000000 00 01 5847495031300000 0000000000000000 000000000000");
- static readonly byte[] Cfg3=H("09 02 4F00 03 01 00 A0 FA 09 04 00 00 02 FF47D0 00 07 05 01 03 4000 04 07 05 81 03 4000 04 09 04 01 00 00 FF47D0 00 09 04 01 01 02 FF47D0 00 07 05 02 01 E400 01 07 05 82 01 4000 01 09 04 02 00 00 FF47D0 00 00").Take(0x4F).ToArray();
- readonly byte[] Hello=H("1122334455667788 5E04 120B 0500 1700 0000 0000 0100 0100 0100 0100");
+ static readonly byte[] Cfg3=H("09 02 4900 03 01 00 A0 FA 09 04 00 00 02 FF47D0 00 07 05 01 03 4000 04 07 05 81 03 4000 04 09 04 01 00 00 FF47D0 00 09 04 01 01 02 FF47D0 00 07 05 02 01 E400 01 07 05 82 01 4000 01 09 04 02 00 00 FF47D0 00");
+ readonly byte[] Hello=H("7EED828BEC970000 5E04 120B 0500 1700 0600 0000 0804 0100 0100 0100");
  static readonly byte[] Meta=H("10000100000000000000000000 00B600".Replace(" ","")+"770016001B001C0023002900460000000000000000000101000200000601020304060705010405060A011A0057696E646F77732E58626F782E496E7075742E47616D6570616403"+"56FF7697FD9B8145AD45B645BBA526D6"+"2C402E08DF07E145A5ABA3127AF197B5"+"E71FF3B88673E940A9F82F21263ACFB7"+"02"+"1700200E00010010000000000000000000000000000000"+"1700093C00010008000000000000000000000000000000");
  readonly TcpListener _l=new(IPAddress.Loopback,3240); NetworkStream? _s; readonly object _g=new(); readonly Queue<uint> _in=new(); readonly Queue<byte[]> _out=new(); byte _seq=1; volatile bool _run=true,_asked,_on; public readonly ConcurrentQueue<string> Heard=new(); byte[] _state=new byte[14];
- readonly int _vid,_pid,_speed; public int Reads,Told;
- public GipPad(int vid=0x045E,int pid=0x0B12,bool three=false,int speed=2){ _vid=vid;_pid=pid;_speed=speed; Cfg=three?Cfg3:Cfg1; foreach(var (b,o) in new[]{(Dev,8),(Hello,8)}){ b[o]=(byte)vid;b[o+1]=(byte)(vid>>8);b[o+2]=(byte)pid;b[o+3]=(byte)(pid>>8);} _l.Start(); new Thread(Serve){IsBackground=true}.Start(); }
+ readonly bool _once; readonly int _vid,_pid,_speed; public int Reads,Told;
+ public GipPad(int vid=0x045E,int pid=0x0B12,bool three=false,int speed=2,bool once=false){ _once=once; _vid=vid;_pid=pid;_speed=speed; Cfg=three?Cfg3:Cfg1; foreach(var (b,o) in new[]{(Dev,8),(Hello,8)}){ b[o]=(byte)vid;b[o+1]=(byte)(vid>>8);b[o+2]=(byte)pid;b[o+3]=(byte)(pid>>8);} _l.Start(); new Thread(Serve){IsBackground=true}.Start(); }
  static void Fill(NetworkStream s,byte[] b)=>s.ReadExactly(b);
  static void W32(byte[] b,int o,uint v)=>BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(o),v); static void W16(byte[] b,int o,ushort v)=>BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(o),v); static uint R32(byte[] b,int o)=>BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(o));
  byte[] Info(){ var b=new byte[312]; Encoding.ASCII.GetBytes("/sys/devices/test/usb1/1-1").CopyTo(b,0); Encoding.ASCII.GetBytes("1-1").CopyTo(b,256); W32(b,288,1); W32(b,292,2); W32(b,296,(uint)_speed); W16(b,300,(ushort)_vid); W16(b,302,(ushort)_pid); W16(b,304,0x0509); b[306]=0xFF;b[307]=0x47;b[308]=0xD0;b[309]=1;b[310]=1;b[311]=Cfg[4]; return b; }
@@ -31,7 +31,7 @@ sealed class GipPad : IDisposable {
    else if(q[0]==0xC0&&q[1]==0x20&&index==4)a=Compat; else if((q[0]&0x80)!=0&&q[1]==0)a=new byte[2]; else if(q[1]==9||q[1]==11||q[1]==1||q[1]==3){ Heard.Enqueue("set "+Convert.ToHexString(q)); } else ok=false;
    if(dir==1&&a==null)ok=false; if(!ok){ Heard.Enqueue("no answer to "+Convert.ToHexString(q)); Ret(seq,-32,null,0); return; } if(a!=null&&a.Length>len)a=a[..len]; Ret(seq,0,dir==1?a:null,dir==1?a!.Length:len); }
  static byte[] Str(string s){ var b=Encoding.Unicode.GetBytes(s); return new[]{(byte)(b.Length+2),(byte)3}.Concat(b).ToArray(); }
- void Announce(){ while(_run&&!_asked){ Send(Pack(2,0x20,Hello)); Thread.Sleep(500);} while(_run){ Thread.Sleep(8000); Send(Pack(3,0x20,new byte[]{0x80,0,0,0})); } }
+ void Announce(){ while(_run&&!_asked){ Send(Pack(2,0x20,Hello)); Thread.Sleep(500); while(_once&&_run&&!_asked)Thread.Sleep(100);} while(_run){ Thread.Sleep(8000); Send(Pack(3,0x20,new byte[]{0x80,0,0,0})); } }
  byte Seq(){ var v=_seq++; if(_seq==0)_seq=1; return v; }
  byte[] Pack(byte cmd,byte flags,byte[] d)=>new[]{cmd,flags,Seq(),(byte)d.Length}.Concat(d).ToArray();
  void Send(byte[] p){ lock(_g)_out.Enqueue(p); Pump(); }
@@ -43,8 +43,8 @@ sealed class GipPad : IDisposable {
  static string Cmd(string f,string a){ var p=Process.Start(new ProcessStartInfo(f,a){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true})!; var o=p.StandardOutput.ReadToEndAsync(); var e=p.StandardError.ReadToEndAsync(); if(!p.WaitForExit(25000)){p.Kill();return "timeout";} return (o.Result+" "+e.Result).Replace("\r"," ").Replace("\n"," ").Trim()+" ("+p.ExitCode+")"; }
  public bool Plug(){ var exe=@"C:\Program Files\USBip\usbip.exe"; if(!File.Exists(exe)){I("usbip is not there");return false;} I("usbip attach: "+Cmd(exe,"attach -r 127.0.0.1 -b 1-1")); Thread.Sleep(7000);
    I("devices: "+Cmd("powershell","-NoProfile -Command \"Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'PID_"+_pid.ToString("X4")+"' } | ForEach-Object { '['+$_.Status+' '+$_.Class+' '+$_.FriendlyName+' '+$_.InstanceId+' '+$_.Service+' '+$_.Problem+']' }\"")); I("Windows said to the controller: "+string.Join(" | ",Heard.Take(40))); return DriverPad.AllPaths().Count>0; }
- public static void Try(){ DriverPad.CountsAsReal=_=>true; foreach(var (n,v,p,t,sp) in new[]{("pdp full speed",0x0E6F,0x02A4,false,2),("series full speed",0x045E,0x0B12,false,2),("series three interfaces",0x045E,0x0B12,true,2),("one s high speed",0x045E,0x02EA,false,3)})try{
-   I("---- "+n); using var g=new GipPad(v,p,t,sp); var ok=g.Plug(); I($"there {ok}, Windows read {g.Reads} times, told it {g.Told} things"); if(ok){ var hits=0; for(var i=0;i<10;i++){ g.Set(true,0); Thread.Sleep(100); for(uint k=0;k<4;k++)if(Native.XInputGetState(k,out var s)==0&&(s.Gamepad.wButtons&0x1000)!=0){hits++;break;} g.Set(false,0); Thread.Sleep(100);} I("A came through "+hits+"/10"); }
+ public static void Try(){ DriverPad.CountsAsReal=_=>true; foreach(var (n,v,p,t,sp,o) in new[]{("series",0x045E,0x0B12,false,2,false),("series three interfaces",0x045E,0x0B12,true,2,false),("series three interfaces, hello once",0x045E,0x0B12,true,2,true),("one s three interfaces, hello once",0x045E,0x02EA,true,2,true)})try{
+   I("---- "+n); using var g=new GipPad(v,p,t,sp,o); var ok=g.Plug(); I($"there {ok}, Windows read {g.Reads} times, told it {g.Told} things"); if(ok){ var hits=0; for(var i=0;i<10;i++){ g.Set(true,0); Thread.Sleep(100); for(uint k=0;k<4;k++)if(Native.XInputGetState(k,out var s)==0&&(s.Gamepad.wButtons&0x1000)!=0){hits++;break;} g.Set(false,0); Thread.Sleep(100);} I("A came through "+hits+"/10"); }
   }catch(Exception e){I("EXC "+e.Message);} }
  public void Dispose(){ I("usbip detach: "+Cmd(@"C:\Program Files\USBip\usbip.exe","detach -p 1")); _run=false; try{_l.Stop();_s?.Close();}catch{} }
 }
