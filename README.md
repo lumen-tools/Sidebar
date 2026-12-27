@@ -135,7 +135,7 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 A plugin that makes the controller a mouse (off by default): **right stick** mouse, **left stick** wheel,
 **right trigger** left click, **left trigger** right click. It can be switched on at any time, also in a game and in Xbox
-mode, and stays on until it is switched off. Switching it on closes the panel. Games and other programs get nothing from the
+mode, and stays on until it is switched off (or a game is in front that had the controller before Sidebar). Switching it on closes the panel. Games and other programs get nothing from the
 controller meanwhile, in Xbox mode too. Windows' prompt for administrator rights (the dark screen) takes no input
 from any program.
 
