@@ -7,7 +7,7 @@ static class FseTest {
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryW(string n); [DllImport("kernel32.dll",CharSet=CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m,string n);
  [DllImport("user32.dll")] static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
  static void I(string s)=>Console.WriteLine("T     "+s);
- public static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in k.Reverse()){keybd_event(b,0,2,0);Thread.Sleep(60);} }
+ public static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(60);} }
  public static bool Enter(){
   using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!) I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
   var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray();
