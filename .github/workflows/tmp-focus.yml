@@ -29,6 +29,11 @@ jobs:
           $p = Start-Process out\PanelTest.exe -ArgumentList 'guide' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           if (!$p.WaitForExit(420000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
+          Get-CimInstance Win32_VideoController | % { "T GPU $($_.Name) $($_.CurrentHorizontalResolution)" }
+          Get-ChildItem "$env:LOCALAPPDATA\CrashDumps","C:\ProgramData\Microsoft\Windows\WER\ReportArchive" -ErrorAction SilentlyContinue | % { "T CRASH $($_.Name)" }
+          Get-Process GameBar*,XboxGameBar*,gameinput* -ErrorAction SilentlyContinue | % { "T PROC $($_.Name) $($_.Id) session $($_.SessionId)" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
           Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
           foreach($n in 'xboxgip.sys','xusb22.sys','usbip2_ude.sys'){ "T FILE $n system32 $(Test-Path C:\Windows\System32\drivers\$n) store $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Recurse -Filter $n -ErrorAction SilentlyContinue | Select-Object -First 1).FullName)" }
