@@ -135,6 +135,7 @@ public sealed class App : Application
         {
             Log.Info($"Game: {game?.Exe ?? "none"}");
             _scaling?.GameChanged(game?.Exe);
+            if (game is null) _cursorRefusedOver = _cursorWantedOver = _cursorNote = ""; // asked anew the next time
             ApplyCurrent();
             PushState();
         };
@@ -309,13 +310,18 @@ public sealed class App : Application
     // Desktop Mode is for the desktop and launchers: in a game it goes off by itself, on the desktop as in Xbox mode.
     private readonly System.Windows.Threading.DispatcherTimer _cursorTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private string _cursorNote = "";
-    private bool GameInFront => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid);
+    // A launcher can draw its window like a game and be taken for one: the known ones never count here, and any other keeps
+    // Desktop Mode if it is switched on a second time over it.
+    private string _cursorRefusedOver = "", _cursorWantedOver = "";
+    private bool CursorEndsIn(GameInfo game) => !GameTracker.OnDesktopList(game.Exe) && !game.Exe.Equals(_cursorWantedOver, StringComparison.OrdinalIgnoreCase);
+    private bool GameInFront => _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && Native.InFront(pid) && CursorEndsIn(g);
     private void CheckCursor()
     {
         if (_cursor?.On != true || _panel?.IsOpen == true || !GameInFront) return;
         Log.Info($"[cursor] off: {_games?.Current?.Exe} is in front");
         SetCursor(false);
-        _cursorNote = "Switched off: not in games";
+        _cursorRefusedOver = _games?.Current?.Exe ?? "";
+        _cursorNote = "Switched off: not in games \u00b7 a launcher? Switch it on once more";
         PushState();
     }
 
@@ -775,11 +781,18 @@ public sealed class App : Application
                 break;
             case "cursor" when msg.TryGetProperty("value", out var cu):
                 _cursorNote = "";
-                if (cu.ValueKind == JsonValueKind.True && _games?.Current is { } over && Native.IsWindow(over.Window) && (Native.InFront(Native.PidOf(over.Window)) || _panel?.OpenedOver(over.Window) == true))
+                if (cu.ValueKind == JsonValueKind.True && _games?.Current is { } over && Native.IsWindow(over.Window) && CursorEndsIn(over)
+                    && (Native.InFront(Native.PidOf(over.Window)) || _panel?.OpenedOver(over.Window) == true))
                 {
-                    _cursorNote = "Not in games";
-                    PushState();
-                    break;
+                    if (!over.Exe.Equals(_cursorRefusedOver, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _cursorRefusedOver = over.Exe;
+                        _cursorNote = "Not in games \u00b7 a launcher? Switch it on once more";
+                        PushState();
+                        break;
+                    }
+                    _cursorWantedOver = over.Exe;
+                    Log.Info($"[cursor] {over.Exe}: switched on a second time, stays on there");
                 }
                 SetCursor(cu.ValueKind == JsonValueKind.True);
                 // Switched on to be used now: while the panel is out the controller moves in the panel.

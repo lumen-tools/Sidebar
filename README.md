@@ -136,7 +136,7 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 
 A plugin that makes the controller a mouse (off by default), for the desktop and for launchers, also in Xbox mode: **right stick**
 mouse, **left stick** wheel, **right trigger** left click, **left trigger** right click. Switching it on closes the panel. It stays on
-until it is switched off, or a game comes to the front: in games it goes off by itself. Windows' prompt for administrator rights (the
+until it is switched off, or a game comes to the front: in games it goes off by itself. If a launcher is taken for a game, switch it on a second time: it stays on there. Windows' prompt for administrator rights (the
 dark screen) takes no input from any program.
 
 Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
