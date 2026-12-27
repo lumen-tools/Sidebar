@@ -3,31 +3,44 @@ namespace Sidebar;
 /// Which ways bring a controller to a program that is not in front, on the desktop and in Xbox mode?
 static unsafe class GiTest {
  static void I(string s)=>Console.WriteLine("T     "+s);
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("gameinput.dll")] static extern int GameInputCreate(out IntPtr gi);
  [StructLayout(LayoutKind.Sequential)] struct Pad{public uint Buttons;public float LT,RT,LX,LY,RX,RY;}
  static IntPtr V(IntPtr o,int i)=>(*(IntPtr**)o)[i];
  static bool Gi(IntPtr gi,out Pad pad){ pad=default; IntPtr r; if(((delegate* unmanaged[Stdcall]<IntPtr,uint,IntPtr,IntPtr*,int>)V(gi,4))(gi,0x40000,0,&r)<0)return false; Pad p; var ok=((delegate* unmanaged[Stdcall]<IntPtr,Pad*,byte>)V(r,22))(r,&p)!=0; ((delegate* unmanaged[Stdcall]<IntPtr,uint>)V(r,2))(r); pad=p; return ok; }
+ // A program with the rights of the system: in the user's session, or as a service (session 0).
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr p,uint a,out IntPtr t);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool DuplicateTokenEx(IntPtr t,uint a,IntPtr s,int l,int k,out IntPtr n);
+ [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool CreateProcessWithTokenW(IntPtr t,uint f,string? app,char[] cmd,uint c,IntPtr e,string? d,ref SI si,out PI pi);
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct SI{public int cb;public string? r,desk,title;public int x,y,w,h,cx,cy,fill,flags;public short show,cb2;public IntPtr r2,i,o,e;}
+ [StructLayout(LayoutKind.Sequential)] struct PI{public IntPtr p,t;public int pid,tid;}
+ static string AsSystem(string how,string file){ var exe=Path.Combine(AppContext.BaseDirectory,"GameA.exe"); var line=$"cmd /c \"\"{exe}\" gireader {how} > \"{file}\" 2>&1\"";
+  if(how=="service"){ File.WriteAllText(@"C:\gi.cmd",$"\"{exe}\" gireader {how} > \"{file}\" 2>&1"); foreach(var a in new[]{"/create /f /tn gi /ru SYSTEM /sc once /st 00:00 /tr C:\\gi.cmd","/run /tn gi"}){ var q=Process.Start(new ProcessStartInfo("schtasks",a){UseShellExecute=false,RedirectStandardOutput=true})!; q.StandardOutput.ReadToEnd(); q.WaitForExit(); } return "started"; }
+  Process.EnterDebugMode(); var me=Process.GetCurrentProcess().SessionId; var w=Process.GetProcessesByName("winlogon").First(z=>z.SessionId==me);
+  if(!OpenProcessToken(w.Handle,0x000A|0x0001,out var t)||!DuplicateTokenEx(t,0x02000000,0,2,1,out var n))return "token "+Marshal.GetLastWin32Error();
+  var si=new SI{cb=Marshal.SizeOf<SI>(),desk="winsta0\\default"}; return CreateProcessWithTokenW(n,0,null,(line+"\0").ToCharArray(),0x08000000,0,null,ref si,out _)?"started":"start "+Marshal.GetLastWin32Error(); }
  /// Another program, never in front: counts how often the A button goes down on each way.
  public static void Reader(string how){
   RealPad.Always=true; HidPad.Always=true; DriverPad.CountsAsReal=_=>true;
   var hr=GameInputCreate(out var gi); if(how=="policy"&&hr>=0)((delegate* unmanaged[Stdcall]<IntPtr,uint,void>)V(gi,21))(gi,0x40);
+  if(how=="front"){ var rdy=new ManualResetEvent(false); var th=new Thread(()=>{ var w=new Window{Title="reader",Width=2,Height=2,Left=0,Top=0,WindowStyle=WindowStyle.None,ShowInTaskbar=false,Topmost=true}; w.Loaded+=(_,_)=>{ var h=new System.Windows.Interop.WindowInteropHelper(w).Handle; FseTest.Keys(0x12); SetForegroundWindow(h); w.Activate(); rdy.Set(); }; w.ShowDialog(); }){IsBackground=true}; th.SetApartmentState(ApartmentState.STA); th.Start(); rdy.WaitOne(); }
   PadFocus? focus=null; if(how=="focus")focus=new PadFocus{Always=true,Wanted=true,Game=()=>Native.PidOf(Native.GetForegroundWindow())};
-  bool x0=false,g0=false; int x=0,g=0,gany=0; var sw=Stopwatch.StartNew(); PadSources.Read();
+  bool x0=false,g0=false,d0=false; int dr=0; int x=0,g=0,gany=0; var sw=Stopwatch.StartNew(); PadSources.Read();
   while(sw.ElapsedMilliseconds<12000){ PadSources.Read();
    var xd=false; for(uint k=0;k<4;k++)if(Native.XInputGetState(k,out var s)==0&&(s.Gamepad.wButtons&0x1000)!=0)xd=true; if(xd&&!x0)x++; x0=xd;
+   var dd=false; for(uint k=0;k<4;k++)if(DriverPad.Read(k,out var q)==0&&(q.Gamepad.wButtons&0x1000)!=0)dd=true; if(dd&&!d0)dr++; d0=dd;
    if(hr>=0&&Gi(gi,out var p)){ gany++; var d=(p.Buttons&4)!=0; if(d&&!g0)g++; g0=d; } Thread.Sleep(4); }
-  Console.WriteLine($"READ {how}: A down XInput {x}, GameInput {g} (readings {gany}); Sidebar's ways {PadSources.TakeSeen()}");
+  Console.WriteLine($"READ {how}: (user {Environment.UserName}, session {Process.GetCurrentProcess().SessionId}) A down driver {dr}, XInput {x}, GameInput {g} (readings {gany}); Sidebar's ways {PadSources.TakeSeen()}");
  }
  public static void Run(){ try{
   using var c=new ViGEmClient(); var pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; pad.Connect(); Thread.Sleep(4000);
-  void Round(string n,string how){ var p=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"gireader "+how){RedirectStandardOutput=true,UseShellExecute=false,CreateNoWindow=true})!; Thread.Sleep(5000);
+  void Round(string n,string how){ var sys=how is "system" or "service"; var file=$@"C:\gi-{Guid.NewGuid():N}.txt"; Process? p=null;
+   if(sys)I(n+" "+how+": "+AsSystem(how,file)); else p=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"gireader "+how){RedirectStandardOutput=true,UseShellExecute=false,CreateNoWindow=true})!; Thread.Sleep(5000);
    var fronts=new List<string>(); for(var i=0;i<20;i++){ pad.SetButtonState(Xbox360Button.A,i%2==0); pad.SubmitReport(); Thread.Sleep(200); var f=Native.GetForegroundWindow(); fronts.Add(f==0?"nobody":Path.GetFileName(Native.GetProcessPath(Native.PidOf(f))??"?")+" "+Native.ClassOf(f)); }
-   var o=p.StandardOutput.ReadToEnd(); p.WaitForExit(); foreach(var l in o.Split('\n'))if(l.StartsWith("READ"))I(n+", "+l.Trim()[5..]); I(n+": in front "+string.Join(", ",fronts.GroupBy(x=>x).Select(g=>g.Count()+"x "+g.Key))); }
+   string o; if(p!=null){o=p.StandardOutput.ReadToEnd(); p.WaitForExit();} else { Thread.Sleep(7000); try{using var fs=new StreamReader(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)); o=fs.ReadToEnd();}catch(Exception ex){o="READ "+ex.Message;} if(!o.Contains("READ"))o="READ nothing: "+o.Replace("\n"," "); } foreach(var l in o.Split('\n'))if(l.StartsWith("READ"))I(n+", "+l.Trim()[5..]); I(n+": in front "+string.Join(", ",fronts.GroupBy(x=>x).Select(g=>g.Count()+"x "+g.Key))); }
   void Close(){ FseTest.Keys(0x1B); Thread.Sleep(1500); FseTest.Keys(0x1B); Thread.Sleep(1500); }
   void Search(){ FseTest.Keys(0x5B,0x53); Thread.Sleep(4000); }
   void Settings(){ Process.Start(new ProcessStartInfo("ms-settings:gaming-gamebar"){UseShellExecute=true}); Thread.Sleep(6000); }
-  Close(); Round("nothing","plain");
-  foreach(var how in new[]{"plain","policy","focus"}){ Search(); Round("search",how); Close(); }
-  foreach(var how in new[]{"plain","policy","focus"}){ Settings(); Round("settings app",how); }
-  Round("settings app again","plain");
+  Close(); var np=Process.Start("notepad.exe"); Thread.Sleep(5000); foreach(var how in new[]{"plain","system","service"})Round("notepad",how);
+  Settings(); foreach(var how in new[]{"plain","system","service","front","plain"})Round("settings app",how);
  }catch(Exception e){Console.WriteLine("T EXC "+e);} } }
