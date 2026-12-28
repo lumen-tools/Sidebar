@@ -324,7 +324,7 @@ public sealed class App : Application
     private uint CursorProgram()
     {
         var front = Native.GetForegroundWindow();
-        if (front == IntPtr.Zero || GameInFront || Native.IsShellSurface(front) || Native.ClassOf(front) is "Progman" or "WorkerW") return 0;
+        if (front == IntPtr.Zero || GameInFront || Native.IsWindowsOwn(front)) return 0;
         var pid = Native.PidOf(front);
         return pid == (uint)Environment.ProcessId ? 0 : pid;
     }
