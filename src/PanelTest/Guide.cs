@@ -4,11 +4,11 @@ namespace Sidebar;
 static class GuideTest {
  static void I(string s)=>Console.WriteLine("T     "+s);
  delegate bool EP(IntPtr h,IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(EP p,IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int a,out int v,int s); [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h,System.Text.StringBuilder s,int n);
- static string N(IntPtr h){ if(h==0)return "nobody"; var t=new System.Text.StringBuilder(80); GetWindowTextW(h,t,80); return Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(h))??"?")+"/"+Native.ClassOf(h)+(t.Length>0?"'"+t+"'":""); }
+ public static string N(IntPtr h){ if(h==0)return "nobody"; var t=new System.Text.StringBuilder(80); GetWindowTextW(h,t,80); return Path.GetFileNameWithoutExtension(Native.GetProcessPath(Native.PidOf(h))??"?")+"/"+Native.ClassOf(h)+(t.Length>0?"'"+t+"'":""); }
  /// Windows of the Game Bar that are really to be seen.
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p,IntPtr a,string? c,string? n);
  /// EnumWindows leaves the Game Bar out (it lies in a band of its own), FindWindowEx has it.
- static List<IntPtr> BarWindows(){ var l=new List<IntPtr>(); IntPtr h=0; for(var i=0;i<4000&&(h=FindWindowExW(0,h,null,null))!=0;i++) if(Path.GetFileName(Native.GetProcessPath(Native.PidOf(h))??"").Contains("GameBar",StringComparison.OrdinalIgnoreCase))l.Add(h); return l; }
+ public static List<IntPtr> BarWindows(){ var l=new List<IntPtr>(); IntPtr h=0; for(var i=0;i<4000&&(h=FindWindowExW(0,h,null,null))!=0;i++) if(Path.GetFileName(Native.GetProcessPath(Native.PidOf(h))??"").Contains("GameBar",StringComparison.OrdinalIgnoreCase))l.Add(h); return l; }
  public static string Bars(){ var l=BarWindows().Where(h=>{DwmGetWindowAttribute(h,14,out var c,4);return IsWindowVisible(h)&&c==0;}).Select(N).ToList(); return l.Count==0?"-":string.Join("+",l); }
  public static bool Open()=>Bars()!="-";
  public static void Run(){ try{ using var c=new ViGEmClient(); var pad=c.CreateXbox360Controller(); pad.AutoSubmitReport=false; 
