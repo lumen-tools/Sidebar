@@ -279,6 +279,20 @@ internal static class DriverPad
     /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>
     public static HashSet<string> AllPaths() => Listed(Interface).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Windows' Xbox interface is on this very device; asked also of one that is not there now.</summary>
+    public static bool HasXboxInterface(string instanceId)
+    {
+        var of = Interface;
+        return CM_Get_Device_Interface_List_SizeW(out var length, ref of, instanceId, 1 /* all, not only those that are there */) == 0 && length > 1;
+    }
+
+    /// <summary>The device this one belongs to (null: not told).</summary>
+    public static string? ParentOf(string instanceId)
+    {
+        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent ? parent : null; }
+        catch { return null; }
+    }
+
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_List_SizeW(out int length, ref Guid of, string? device, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_ListW(ref Guid of, string? device, [Out] char[] names, int length, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint create, uint flags, IntPtr template);

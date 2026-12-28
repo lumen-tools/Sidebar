@@ -247,6 +247,8 @@ To use a desktop version, quit Sidebar first (Settings → Quit Sidebar). Lossle
 
 - **Opening the panel:** **View + Y** (or the shortcut you chose), the same as everywhere else. Pressing the Xbox button
   twice can open it, too (*Settings* → *Xbox button twice*, off by default). Pressed once, it opens the Game Bar as always.
+  If View + Y does not work in Xbox mode because the controller was switched on during a game on the desktop, switch it off
+  and on once without a game.
 - **Start with Windows:** Sidebar starts through a scheduled task at sign-in, not through the startup apps list, which
   Xbox mode holds back until the desktop.
 - **Windows:** the panel, the overlay, the shader and Lossless Scaling's picture are tool windows above the game, not

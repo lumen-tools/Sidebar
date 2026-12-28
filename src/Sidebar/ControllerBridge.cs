@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -55,7 +56,9 @@ internal sealed class ControllerBridge : IDisposable
     public string Status { get; private set; } = "";
 
     private readonly HidHideControlService? _hidHide;
-    private readonly List<string> _hidden = new();
+    private readonly List<string> _hidden = new(); // within _list
+    private readonly object _list = new();
+    private PadArrivals? _arrivals;
     private readonly List<string> _allowed = new();
     private bool _wasActive;
     private readonly VirtualPad?[] _plugged = new VirtualPad?[4];
@@ -189,6 +192,8 @@ internal sealed class ControllerBridge : IDisposable
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
+            _arrivals = new PadArrivals((came, id) => { if (came) Came(id); else Went(id); });
+            ShowAbsent();
         }
         catch (Exception ex)
         {
@@ -238,10 +243,111 @@ internal sealed class ControllerBridge : IDisposable
     }
     private string _usersText = "";
 
+    // ---------- a controller that is switched on while Sidebar runs ----------
+    //
+    // Windows opens a controller for its raw input once, when it connects. Hidden at that moment, it is never heard again until
+    // it connects anew, also not after it is shown; hidden only afterwards, it goes on. In Xbox mode raw input is all that
+    // comes from an Xbox One or Series controller while a game is in front: without it the controller's shortcut is dead there.
+    // So such a controller is not hidden while it is away, and hidden again the moment Windows knows it. Nothing is ever
+    // switched off on it.
+
+    /// <summary>For tests.</summary>
+    internal static Func<string, bool>? CountsAsOwn { get; set; }
+
+    /// <summary>
+    /// The controllers this is about (Xbox One and later): Windows' Xbox interface is on their own device. Older ones and those
+    /// built into handhelds have it on the USB device; they can be read in Xbox mode without raw input and stay hidden.
+    /// </summary>
+    private static bool IsOwn(string id) => CountsAsOwn?.Invoke(id) ??
+        (id.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase) && id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && DriverPad.HasXboxInterface(id));
+
+    private readonly ConcurrentDictionary<string, string> _parents = new(StringComparer.OrdinalIgnoreCase); // of such a controller that is hidden
+
+    /// <summary>A game (or what may be one) is running: it could take the real controller in the moment it is to be seen, and is never parted from it.</summary>
+    private bool GameRuns()
+    {
+        if (Game() != 0) return true;
+        var games = DetectedGames.Read();
+        return PadUsers.Find().Any(u => !u.Name.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) && games?.Contains(u.Pid) != false);
+    }
+
+    private void Went(string id)
+    {
+        if (!_running || _xbox || !IsOwn(id)) return;
+        lock (_list) if (!_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
+        if (GameRuns()) { Log.Info($"[controller] {id} is off while a game runs: it stays hidden (after that its shortcut may not work in Xbox mode until it is switched on without a game)"); return; }
+        var with = new List<string> { id };
+        if (_parents.TryGetValue(id, out var parent) || (parent = DriverPad.ParentOf(id)) is not null) with.Add(parent);
+        lock (_list)
+        {
+            foreach (var entry in _hidden.Where(h => with.Contains(h, StringComparer.OrdinalIgnoreCase)).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(entry)); _hidden.Remove(entry); }
+            SaveState();
+        }
+    }
+
+    /// <summary>Those an earlier Sidebar left hidden and that are not there now.</summary>
+    private void ShowAbsent()
+    {
+        try
+        {
+            if (RealPad.InXboxMode) return;
+            var there = RealIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            List<string> away;
+            lock (_list) away = _hidden.Where(id => !there.Contains(id) && IsOwn(id)).ToList();
+            foreach (var id in away) Went(id);
+        }
+        catch (Exception ex) { Log.Error("[controller] controllers that are not there", ex); }
+    }
+
+    private void Came(string id)
+    {
+        // _first: Sidebar has just started, and hides everything itself in a moment.
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || !IsOwn(id)) return;
+        lock (_list) if (_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return; // it had gone while a game ran
+        var began = Environment.TickCount64;
+        if (GameRuns()) return; // hidden as always, once it has settled (Add): the game may have it by then, and Add sees to that
+        while (!RawPad.Knows(id) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
+        var known = RawPad.Knows(id);
+        var parent = DriverPad.ParentOf(id);
+        lock (_list)
+        {
+            if (!_running || _xbox) return;
+            foreach (var entry in new[] { id, parent }.OfType<string>())
+            {
+                if (_hidHide!.BlockedInstanceIds.Contains(entry, StringComparer.OrdinalIgnoreCase)) continue;
+                _hidHide.AddBlockedInstanceId(entry);
+                _hidden.Add(entry);
+            }
+            SaveState();
+        }
+        if (parent is not null) _parents[id] = parent;
+        Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(known ? "Windows listens to it" : "Windows does not listen to it: its shortcut may not work in Xbox mode")}");
+        // Whoever was quick enough to open it meanwhile (Steam) is parted from it.
+        Thread.Sleep(300);
+        lock (_taking) { if (PadUsers.Find().Count > 0 && !TakeFromLaunchers()) _unparted[id] = true; TakeFromSurfaces(); }
+    }
+
+    private readonly object _taking = new();
+    private readonly ConcurrentDictionary<string, bool> _unparted = new(StringComparer.OrdinalIgnoreCase); // a program has kept it
+
+    /// <summary>Shows this one again: a program keeps it, so all have it.</summary>
+    private void Show(string id)
+    {
+        var with = new[] { id, DriverPad.ParentOf(id) };
+        lock (_list)
+        {
+            foreach (var entry in _hidden.Where(h => with.Contains(h, StringComparer.OrdinalIgnoreCase)).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(entry)); _hidden.Remove(entry); }
+            SaveState();
+        }
+    }
+
     private void ShowXbox()
     {
-        foreach (var id in _hidden.Where(id => SonyPad.Kind(id) == 0).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
-        SaveState();
+        lock (_list)
+        {
+            foreach (var id in _hidden.Where(id => SonyPad.Kind(id) == 0).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
+            SaveState();
+        }
     }
 
     /// <summary>The running game's process (0: none).</summary>
@@ -394,23 +500,29 @@ internal sealed class ControllerBridge : IDisposable
     private bool HideRealControllers(bool sonyOnly = false)
     {
         var added = false;
-        var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var id in RealIds())
+        var ids = RealIds(); // asking Windows takes a moment: not within the lock
+        lock (_list)
         {
-            if (sonyOnly && SonyPad.Kind(id) == 0) continue;
-            if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
-            _hidHide.AddBlockedInstanceId(id);
-            _hidden.Add(id);
-            if (SonyPad.Kind(id) > 0) Remember(id);
-            added = true;
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in ids)
+            {
+                if (sonyOnly && SonyPad.Kind(id) == 0) continue;
+                if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
+                _hidHide.AddBlockedInstanceId(id);
+                _hidden.Add(id);
+                if (SonyPad.Kind(id) > 0) Remember(id);
+                added = true;
+            }
+            if (added) SaveState();
         }
-        if (added) SaveState();
         return added;
     }
 
     // What Sidebar added to HidHide, so a later start (after a crash) or the uninstall takes it out again.
-    private void SaveState() =>
-        File.WriteAllLines(StateFile, _hidden.Concat(_allowed.Select(a => "app:" + a)).Append(_wasActive ? "" : "deactivate"));
+    private void SaveState()
+    {
+        lock (_list) File.WriteAllLines(StateFile, _hidden.Concat(_allowed.Select(a => "app:" + a)).Append(_wasActive ? "" : "deactivate"));
+    }
 
     private void Loop()
     {
@@ -522,13 +634,17 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             // Plugged in while Sidebar runs, and there was a program that takes every new controller at once.
-            if (HideRealControllers(_leftAlone) && PadUsers.Find().Count > 0 && !LetGo(place))
+            bool kept;
+            var own = DriverPad.IdOf(place) is { } its && IsOwn(its) ? its : null;
+            lock (_taking) kept = (HideRealControllers(_leftAlone) | (own is not null && _unparted.TryRemove(own, out _))) && PadUsers.Find().Count > 0 && !LetGo(place);
+            if (kept)
             {
+                if (own is not null) Show(own);
                 _alone[place] = true;
                 Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
                 return;
             }
-            TakeFromSurfaces();
+            lock (_taking) TakeFromSurfaces();
             var plugged = VirtualPad.PlugIn(pad =>
             {
                 pad.AutoSubmitReport = false;
@@ -561,7 +677,7 @@ internal sealed class ControllerBridge : IDisposable
         if (DriverPad.IdOf(place) is not { } id) return false;
         var sony = DriverPad.IsSony((uint)place);
         if (TakeFromLaunchers()) return true;
-        if (Handheld.Is && DriverPad.Count < 2 && !sony) return false; // the built-in one: never switched off
+        if (Handheld.Is && DriverPad.Count < 2 && !sony || IsOwn(id)) return false; // the built-in one, and Xbox One and later: nothing is ever done to these
         foreach (var (name, take) in new (string, Func<string, bool>)[] { ("plugged out and in", PluggedOutAndIn) })
         {
             DriverPad.LetGo(place);
@@ -651,11 +767,11 @@ internal sealed class ControllerBridge : IDisposable
         {
             if (_hidHide is not null)
             {
-                foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
+                lock (_list) foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
                 foreach (var app in _allowed) Try(() => _hidHide.RemoveApplicationPath(app));
                 if (!_wasActive) _hidHide.IsActive = false;
             }
-            _hidden.Clear();
+            lock (_list) _hidden.Clear();
             _allowed.Clear();
             if (File.Exists(StateFile)) File.Delete(StateFile);
             DriverPad.FirstPlaces();
@@ -691,6 +807,7 @@ internal sealed class ControllerBridge : IDisposable
     public void Dispose()
     {
         _running = false;
+        _arrivals?.Dispose();
         _thread?.Join(500);
         SystemEvents.PowerModeChanged -= OnPower;
         for (var place = 0; place < 4; place++) Remove(place);
