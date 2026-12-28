@@ -438,7 +438,7 @@ internal sealed class LsController : IDisposable
             {
                 // One that is only just starting has no window to be closed yet, and takes the front as soon as it has one:
                 // ended at once, before it gets that far. With its window there it is asked, but not waited for so long; and
-                // not asked at all under the task view or the Game Bar, which would close when it takes the front meanwhile.
+                // not asked at all under the task view or the Game Bar, which close when it takes the front meanwhile.
                 var starting = _ours && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(4);
                 bool bar; lock (_gate) bar = _barOpen;
                 if (starting && (bar || !WindowsOf((uint)p.Id).Any(IsWindowVisible))) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] was only just starting; ended at once"); continue; }
@@ -686,65 +686,15 @@ internal sealed class LsController : IDisposable
         }
     }
 
-    /// <summary>
-    /// Starts it with its window shown but not activated, so the game keeps the focus, and with the rights it has when the
-    /// user starts it. Started plainly it would get Sidebar's own (uiAccess, for the panel above full screen games): with
-    /// them it may take the front from everything, the task view too, whenever it likes. So Explorer counts as its parent.
-    /// </summary>
+    /// <summary>Starts it with its window shown but not activated, so the game keeps the focus.</summary>
     private static void StartWithoutFocus(string exe)
     {
-        if (StartAsUser(exe)) return;
         var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 4 /* SW_SHOWNOACTIVATE */ };
         if (!CreateProcessW(exe, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         Native.CloseHandle(process.hThread);
         Native.CloseHandle(process.hProcess);
     }
-
-    private static bool StartAsUser(string exe)
-    {
-        IntPtr explorer = IntPtr.Zero, list = IntPtr.Zero, value = IntPtr.Zero;
-        var ready = false;
-        try
-        {
-            var pid = Native.PidOf(Native.GetShellWindow());
-            if (pid == 0)
-            {
-                using var own = Process.GetCurrentProcess();
-                foreach (var p in Process.GetProcessesByName("explorer")) using (p) if (pid == 0 && p.SessionId == own.SessionId) pid = (uint)p.Id;
-            }
-            if (pid == 0 || (explorer = OpenProcess(0x0080 /* PROCESS_CREATE_PROCESS */, false, pid)) == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            nint size = 0;
-            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
-            list = Marshal.AllocHGlobal(size);
-            if (!(ready = InitializeProcThreadAttributeList(list, 1, 0, ref size))) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            value = Marshal.AllocHGlobal(IntPtr.Size);
-            Marshal.WriteIntPtr(value, explorer);
-            if (!UpdateProcThreadAttribute(list, 0, 0x00020000 /* PROC_THREAD_ATTRIBUTE_PARENT_PROCESS */, value, IntPtr.Size, IntPtr.Zero, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            var info = new STARTUPINFOEX { Info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFOEX>(), dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 4 /* SW_SHOWNOACTIVATE */ }, List = list };
-            if (!CreateProcessExW(exe, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x00080000 /* EXTENDED_STARTUPINFO_PRESENT */, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            Native.CloseHandle(process.hThread);
-            Native.CloseHandle(process.hProcess);
-            return true;
-        }
-        catch (Exception ex) { Log.Info("[lossless] started with Sidebar's rights, not the user's: " + ex.Message); return false; }
-        finally
-        {
-            if (ready) DeleteProcThreadAttributeList(list);
-            if (list != IntPtr.Zero) Marshal.FreeHGlobal(list);
-            if (value != IntPtr.Zero) Marshal.FreeHGlobal(value);
-            if (explorer != IntPtr.Zero) Native.CloseHandle(explorer);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)] private struct STARTUPINFOEX { public STARTUPINFO Info; public IntPtr List; }
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref nint size);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, nint attribute, IntPtr value, nint size, IntPtr previous, IntPtr returned);
-    [DllImport("kernel32.dll")] private static extern void DeleteProcThreadAttributeList(IntPtr list);
-    [DllImport("kernel32.dll", EntryPoint = "CreateProcessW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateProcessExW(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string? directory, ref STARTUPINFOEX startupInfo, out PROCESS_INFORMATION process);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct STARTUPINFO

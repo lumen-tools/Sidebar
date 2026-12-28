@@ -10,6 +10,7 @@ static class FseTest {
   [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int SetFn();
  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
  public static void Shot(string n){ try{ Directory.CreateDirectory(@"C:\shots"); var q=Process.Start(new ProcessStartInfo("powershell",$"-NoProfile -Command \"Add-Type -A System.Drawing;$b=New-Object Drawing.Bitmap {GetSystemMetrics(0)},{GetSystemMetrics(1)};$g=[Drawing.Graphics]::FromImage($b);$g.CopyFromScreen(0,0,0,0,$b.Size);$b.Save('C:\\shots\\{n}.png')\""){UseShellExecute=false,CreateNoWindow=true}); q!.WaitForExit(8000); }catch(Exception e){I("shot "+e.Message);} }
+ public static void Down(byte b)=>keybd_event(b,0,0,0); public static void Up(byte b)=>keybd_event(b,0,2,0);
  public static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(60);} }
  public static bool Enter(){
   using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!) I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
