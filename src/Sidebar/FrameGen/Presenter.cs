@@ -36,7 +36,7 @@ internal sealed class Presenter : IDisposable
     private readonly ID3D11Device _d;
     private readonly ID3D11DeviceContext _c;
     private readonly PresentOptions _o;
-    private readonly WndProc _proc; // kept alive for the window's lifetime
+    private static readonly WndProc _proc = (hwnd, msg, wp, lp) => msg == 0x0084 /* WM_NCHITTEST */ ? new IntPtr(-1) /* HTTRANSPARENT */ : DefWindowProcW(hwnd, msg, wp, lp); // the window class keeps the first one for good
     private IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
 
@@ -183,7 +183,6 @@ internal sealed class Presenter : IDisposable
         _c = device.ImmediateContext;
         _o = options;
         _monitor = OutputRect(gameWindow, options.Display);
-        _proc = (hwnd, msg, wp, lp) => msg == 0x0084 /* WM_NCHITTEST */ ? new IntPtr(-1) /* HTTRANSPARENT */ : DefWindowProcW(hwnd, msg, wp, lp);
         var wc = new WNDCLASSEX
         {
             cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),

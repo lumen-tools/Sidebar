@@ -59,9 +59,12 @@ internal sealed class InputGuard : IDisposable
         _threadId = Native.GetCurrentThreadId();
         var keys = IntPtr.Zero;
         var mouse = IntPtr.Zero;
+        var name = "";
         try
         {
-            var name = "SidebarInput" + _threadId;
+            // A name of its own each time: Windows gives thread numbers out again, and a window of an old class would call the
+            // procedure of a guard that is long gone (no mouse, or the end of Sidebar).
+            name = "SidebarInput" + Interlocked.Increment(ref _count);
             var wc = new WNDCLASS { lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc), hInstance = GetModuleHandleW(null), lpszClassName = name };
             RegisterClassW(ref wc);
             _hwnd = CreateWindowExW(0x08000080 /* NOACTIVATE, TOOLWINDOW */, name, "", 0x80000000 /* POPUP */, -32000, -32000, 1, 1, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
@@ -82,8 +85,12 @@ internal sealed class InputGuard : IDisposable
             if (keys != IntPtr.Zero) UnhookWindowsHookEx(keys);
             Release();
             if (_hwnd != IntPtr.Zero) DestroyWindow(_hwnd);
+            UnregisterClassW(name, GetModuleHandleW(null));
+            GC.KeepAlive(this);
         }
     }
+
+    private static int _count;
 
     private void Take()
     {
@@ -248,6 +255,7 @@ internal sealed class InputGuard : IDisposable
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WNDCLASS { public uint style; public IntPtr lpfnWndProc; public int cbClsExtra, cbWndExtra; public IntPtr hInstance, hIcon, hCursor, hbrBackground; [MarshalAs(UnmanagedType.LPWStr)] public string? lpszMenuName; [MarshalAs(UnmanagedType.LPWStr)] public string lpszClassName; }
     [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICE { public ushort page, usage; public uint flags; public IntPtr target; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassW(ref WNDCLASS wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool UnregisterClassW(string name, IntPtr instance);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
