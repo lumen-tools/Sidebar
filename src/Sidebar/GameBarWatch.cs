@@ -47,7 +47,7 @@ internal sealed class GameBarWatch : IDisposable
     {
         while (_running)
         {
-            try { LookInFront(); Look(); }
+            try { LookInFront(); Look(); if (_taskView) KeepFocus(); }
             catch (Exception ex) { Log.Once("game-bar", "[controller] Game Bar: " + ex.Message); }
             Thread.Sleep(10); // pressed twice very fast, it is to be seen for only 30 ms
         }
@@ -62,8 +62,53 @@ internal sealed class GameBarWatch : IDisposable
         var view = Native.IsTaskView(front, RealPad.InXboxMode);
         if (view == _taskView) return;
         _taskView = view;
+        (_inner, _without, _gave, _given) = (IntPtr.Zero, 0, 0, 0);
         if (view) Log.Info($"[controller] the task view is in front ({Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "")}, {Native.ClassOf(front)})");
         Tell();
+    }
+
+    // ---------- the task view keeps the controller ----------
+    //
+    // The view is steered through a window inside it, which must have the keyboard focus. It can lose it although the view stays
+    // in front. Windows gives it back only sometimes, and else neither the view nor
+    // the game gets anything from the controller or the arrow keys. Bringing the view to the front again does not help.
+
+    /// <summary>For tests.</summary>
+    internal static bool KeepsFocus { get; set; } = true;
+    private IntPtr _inner; // the window inside the view that had the focus
+    private long _without, _gave;
+    private int _given;
+    private const int WithoutMs = 150, AgainMs = 250, MostGiven = 20;
+
+    private void KeepFocus()
+    {
+        var front = Native.GetForegroundWindow();
+        if (!KeepsFocus || front == IntPtr.Zero || front != _front) return;
+        var thread = Native.GetWindowThreadProcessId(front, out _);
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (thread == 0 || !GetGUIThreadInfo(0, ref info)) return;
+        var now = Environment.TickCount64;
+        if (IsInner(info.hwndFocus)) { _inner = info.hwndFocus; _without = 0; return; }
+        if (_without == 0) { _without = now; return; } // it is only just opening, or closing
+        if (now - _without < WithoutMs || now - _gave < AgainMs || _given >= MostGiven || IsHungAppWindow(front)) return;
+        var inner = Native.IsWindow(_inner) && IsWindowVisible(_inner) && Native.PidOf(_inner) == Native.PidOf(front) ? _inner : InnerOf(front);
+        if (inner == IntPtr.Zero) return;
+        var own = Native.GetCurrentThreadId();
+        var its = Native.GetWindowThreadProcessId(inner, out _);
+        if (its == 0 || Native.GetForegroundWindow() != front || !Native.AttachThreadInput(own, its, true)) return;
+        try { SetFocus(inner); }
+        finally { Native.AttachThreadInput(own, its, false); }
+        _gave = now;
+        if (_given++ == 0) Log.Info($"[controller] the task view had lost the focus ({(info.hwndFocus == IntPtr.Zero ? "nobody had it" : Native.ClassOf(info.hwndFocus))}): given back, it can be steered again");
+    }
+
+    private static bool IsInner(IntPtr window) => window != IntPtr.Zero && Native.ClassOf(window).Contains("InputSite", StringComparison.Ordinal);
+
+    private static IntPtr InnerOf(IntPtr view)
+    {
+        var found = IntPtr.Zero;
+        EnumChildWindows(view, (h, _) => { if (!IsInner(h) || !IsWindowVisible(h)) return true; found = h; return false; }, IntPtr.Zero);
+        return found;
     }
 
     private void Tell()
@@ -121,5 +166,11 @@ internal sealed class GameBarWatch : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] private struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public int left, top, right, bottom; }
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 }
