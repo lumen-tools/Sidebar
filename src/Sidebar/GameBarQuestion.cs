@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 
 namespace Sidebar;
 
@@ -13,23 +12,28 @@ namespace Sidebar;
 internal static class GameBarQuestion
 {
     private static IntPtr _known, _asked;
-    private static bool _isOne;
+    private static bool _isBar;
     private static long _askedAt;
     private static volatile bool _answers, _asking;
 
-    /// <summary>The question that is in front (zero: none). The Game Bar itself lies in a band of its own above all windows.</summary>
+    /// <summary>
+    /// The question that is in front (zero: none). It is shown in the Game Bar's own window: as the Game Bar that window lies over
+    /// the others and never becomes the active one, as a question it is an active window like any other.
+    /// </summary>
     public static IntPtr InFront
     {
         get
         {
             var front = Native.GetForegroundWindow();
             if (front == IntPtr.Zero || !Native.IsAppFrame(front)) return _known = IntPtr.Zero;
-            if (front == _known) return _isOne ? front : IntPtr.Zero;
-            var name = Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "");
-            if (name.Length == 0 || name.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero; // still empty
-            _isOne = name.Equals("GameBar.exe", StringComparison.OrdinalIgnoreCase) && GetWindowBand(front, out var band) && band == 1 /* desktop */;
-            _known = front;
-            return _isOne ? front : IntPtr.Zero;
+            if (front != _known)
+            {
+                var name = Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "");
+                if (name.Length == 0 || name.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero; // still empty
+                _isBar = name.Equals("GameBar.exe", StringComparison.OrdinalIgnoreCase);
+                _known = front;
+            }
+            return _isBar && ((long)Native.GetWindowLongPtr(front, Native.GWL_EXSTYLE) & Native.WS_EX_NOACTIVATE) == 0 ? front : IntPtr.Zero;
         }
     }
 
@@ -66,6 +70,4 @@ internal static class GameBarQuestion
         try { return paths.All(path => Handles.At([path], pids, close: false).Any(who => who.Equals("dwm.exe", StringComparison.OrdinalIgnoreCase))); }
         finally { Process.LeaveDebugMode(); }
     }
-
-    [DllImport("user32.dll")] private static extern bool GetWindowBand(IntPtr hwnd, out uint band);
 }
