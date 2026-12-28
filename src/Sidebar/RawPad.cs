@@ -9,7 +9,6 @@ namespace Sidebar;
 /// </summary>
 internal static class RawPad
 {
-    public static Action<int>? Extra;
     private static readonly object Gate = new();
     private static Native.XINPUT_GAMEPAD _pad;
     private static uint _packet;
@@ -165,7 +164,7 @@ internal static class RawPad
         var count = (uint)usages.Length;
         if (HidP_GetUsages(0, 9, 0, usages, ref count, description, report, (uint)report.Length) == Success)
             for (var i = 0; i < count; i++)
-                if (usages[i] > 10) Extra?.Invoke(usages[i]); else if (usages[i] is >= 1 and <= 10) pad.wButtons |= Bits[usages[i] - 1];
+                if (usages[i] is >= 1 and <= 10) pad.wButtons |= Bits[usages[i] - 1];
         uint? Value(ushort usage) => HidP_GetUsageValue(0, 1, 0, usage, out var v, description, report, (uint)report.Length) == Success ? v : null;
         if (Value(0x39) is uint hat && hat < Hat.Length) pad.wButtons |= Hat[hat];
         if (Value(0x30) is uint x and <= 65535) pad.sThumbLX = (short)((int)x - 32768);

@@ -59,7 +59,8 @@ internal sealed class PadFocus : IDisposable
     private void Step()
     {
         // Windows closes the Game Bar as soon as the focus moves in the program below it, which can stay the one in front.
-        // Nothing is taken or given back until it is closed.
+        // Nothing is taken or given back until it is closed. (A game that takes the focus back by itself still closes it: Windows
+        // tells nobody of the Xbox button in Xbox mode, so the focus cannot be given back before the Game Bar comes.)
         if (GameBarWatch.IsOpenNow) return;
         var front = Native.GetForegroundWindow();
         var game = (Wanted || StillPressed()) && (Always || RealPad.InXboxMode) ? Game() : 0;
@@ -70,16 +71,11 @@ internal sealed class PadFocus : IDisposable
         if (game != 0 && _child != IntPtr.Zero && Native.IsWindow(_child) && Native.PidOf(_game) == game && !Native.IsIconic(_game)
             && (front == IntPtr.Zero || Native.PidOf(front) != game)) { _elsewhere = true; return; }
         if (game == 0 || front == IntPtr.Zero || Native.PidOf(front) != game || Native.IsIconic(front) || IsHungAppWindow(front)) { Release(); return; }
-        // And a game that takes its focus back by itself would close it just the same: so it has the focus again before the Game
-        // Bar comes, from the moment the Xbox button goes down.
-        var now = Environment.TickCount64;
-        if (_child != IntPtr.Zero && now >= _letGoUntil && XboxButton()) _letGoUntil = now + LetGoMs;
-        if (now < _letGoUntil) { GiveBack(); return; }
         if (front != _game || !Native.IsWindow(_child)) { Release(); Take(front); }
         if (_child == IntPtr.Zero) return;
         if (KeysPass && _hook == IntPtr.Zero) _hook = SetWindowsHookExW(13 /* keyboard, low level */, _onKey, GetModuleHandleW(null), 0);
         // A click can give the focus back to the game's own window.
-        if (KeysPass && now < _typingUntil) return;
+        if (KeysPass && Environment.TickCount64 < _typingUntil) return;
         if (GetFocus() is var has && has != _child && !GameBarWatch.IsOpenNow) { if (has != IntPtr.Zero) _had = has; SetFocus(_child); }
     }
 
@@ -88,16 +84,6 @@ internal sealed class PadFocus : IDisposable
     {
         if (_child != IntPtr.Zero && GetFocus() == _child && !IsHungAppWindow(_game)) SetFocus(Native.IsWindow(_had) ? _had : _game);
     }
-
-    private const int LetGoMs = 1200; // the Game Bar is there 0.2 s after the press, the first time 1.2 s
-    private long _letGoUntil = long.MinValue / 2;
-    /// <summary>The Xbox button is down. The driver tells it, as Sidebar has the focus here.</summary>
-    public Func<bool> XboxButton { get; set; } = () =>
-    {
-        for (uint place = 0; place < 4; place++)
-            if (DriverPad.Read(place, out var state) == 0 && (state.Gamepad.wButtons & 0x0400) != 0) return true;
-        return false;
-    };
 
     /// <summary>Asked before Windows hands the key to anyone: the program has the focus again when it arrives.</summary>
     private IntPtr OnKey(int code, IntPtr message, IntPtr data)
