@@ -151,7 +151,7 @@ public sealed class PanelWindow : Window
     /// The focus for the game. Windows sometimes refuses it to a program that got the focus itself without a key or click
     /// of the user: then the panel joins the game's input for a moment, as in TakeFocus.
     /// </summary>
-    private static void GiveFocus(IntPtr game)
+    internal static void GiveFocus(IntPtr game)
     {
         Native.SetForegroundWindow(game);
         if (Native.GetForegroundWindow() == game || IsHungAppWindow(game)) return;
@@ -824,7 +824,10 @@ public sealed class PanelWindow : Window
         if (_input is not null && Native.IsIconic(_returnFocusTo)) { GameWentAway(); return; }
         var front = Native.GetForegroundWindow();
         if (front == _lastFront) return;
+        if (_input?.Settling == true) return; // Lossless Scaling had taken the front, the game is getting it back
         _lastFront = front;
+        // Over a game that keeps the focus, the game in front is how it has to be.
+        if (_input is not null && front != IntPtr.Zero && Native.PidOf(front) == Native.PidOf(_returnFocusTo)) return;
         if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
         if (HelperInFront() is not null) return;
         if (InStartGrace() || GameWentDownNow()) return;

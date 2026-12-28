@@ -818,8 +818,6 @@ public sealed class App : Application
                     Log.Info($"[cursor] {over.Exe}: switched on a second time, stays on there");
                 }
                 SetCursor(cu.ValueKind == JsonValueKind.True);
-                // Switched on to be used now: while the panel is out the controller moves in the panel.
-                if (cu.ValueKind == JsonValueKind.True && _panel?.IsOpen == true) ClosePanel();
                 PushState();
                 break;
             case "autostart" when msg.TryGetProperty("value", out var a):

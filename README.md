@@ -103,7 +103,7 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   white in a dark square at the top centre of the game. When it is gone, Lossless Scaling has tried; if the picture does not change then, it
   did not work.
 - **Generated frames in the RTSS overlay:** RTSS counts the frames the game draws. With *Show generated
-  frames* on the Overlay page, FPS, frame times and 1% low come from the frames Windows reports as shown on screen
+  frames* on the Overlay page (on by default), FPS, frame times and 1% low come from the frames Windows reports as shown on screen
   (counted by Sidebar's LT MangoHud, which runs unseen for it): Lossless Scaling's while it scales, otherwise the game's.
   NVIDIA Smooth Motion and AMD AFMF are counted if the graphics driver reports their frames. LT MangoHud needs no switch.
 - **Lossless Scaling's own settings** outside the profiles (hotkey, theme, language) stay yours: it is the same program.
@@ -135,7 +135,7 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 ### Desktop Mode
 
 A plugin that makes the controller a mouse (off by default), for the desktop and for launchers, also in Xbox mode: **right stick**
-mouse, **left stick** wheel, **right trigger** left click, **left trigger** right click. Switching it on closes the panel. It stays on
+mouse, **left stick** wheel, **right trigger** left click, **left trigger** right click. While the panel is open, the controller still controls the panel. It stays on
 until it is switched off, or a game comes to the front: in games it goes off by itself. If a launcher is taken for a game, switch it on a second time: it stays on there. Windows' prompt for administrator rights (the
 dark screen) takes no input from any program.
 
