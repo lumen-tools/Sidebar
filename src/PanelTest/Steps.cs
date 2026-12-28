@@ -20,7 +20,7 @@ static class Steps {
   Open(); Thread.Sleep(8000); Shut();
   string Fr()=>GuideTest.N(Native.GetForegroundWindow()); var offset=0;
   void One(Xbox360Button b){ foreach(var v in new[]{true,false}){ for(var k=0;k<pads.Count;k++){ if(k>0&&offset>0)Thread.Sleep(offset); pads[k].SetButtonState(b,v); pads[k].SubmitReport(); } Thread.Sleep(90);} Thread.Sleep(700); }
-  void Look(string n){ var t=$"p{_pn++:00}"; I($"PICTURES {t} = {n}: open {GameBarWatch.Open}, front {Fr()}"); GuideTest.Pic(t+"a"); One(Xbox360Button.Right); GuideTest.Pic(t+"b"); One(Xbox360Button.Right); GuideTest.Pic(t+"c"); I($"   after it: open {GameBarWatch.Open}, front {Fr()}"); }
+  void Look(string n){ var t=$"p{_pn++:00}"; I($"PICTURES {t} = {n}: open {GameBarWatch.Open}, front {Fr()}"); for(var q=0;q<4;q++)One(Xbox360Button.Right); GuideTest.Pic(t+"a"); One(Xbox360Button.Left); GuideTest.Pic(t+"b"); One(Xbox360Button.Left); GuideTest.Pic(t+"c"); I($"   after it: open {GameBarWatch.Open}, front {Fr()}"); }
   void Fore(string cls){ var hs=GuideTest.BarWindows().Where(h=>IsWindowVisible(h)&&Native.ClassOf(h)==cls).ToList(); foreach(var h in hs){ var ft=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out _); var me=Native.GetCurrentThreadId(); Native.AttachThreadInput(me,ft,true); SetForegroundWindow(h); Native.AttachThreadInput(me,ft,false); Thread.Sleep(400); if(Fr().StartsWith("GameBar"))break; } I($"   brought to the front ({cls}, {hs.Count} windows): {Fr()}"); }
   Open(); Look("Xbox button, as always");
   Shut(); Clean(); FseTest.Keys(0x5B,0x47); Thread.Sleep(4000); Look("Windows+G");
