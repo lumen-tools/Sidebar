@@ -274,9 +274,6 @@ internal static class DriverPad
     public static List<string> RealPaths() => Listed(Interface).Concat(Listed(HidInterface).Where(p => SonyPad.Kind(p) > 0 || p.Contains("ig_", StringComparison.OrdinalIgnoreCase)))
         .Where(p => { try { return IsReal(PnPDevice.GetDeviceByInterfaceId(p)); } catch { return false; } }).ToList();
 
-    /// <summary>Windows' Xbox interface of the real controllers.</summary>
-    public static List<string> RealXboxPaths() => Listed(Interface).Where(p => { try { return IsReal(PnPDevice.GetDeviceByInterfaceId(p)); } catch { return false; } }).ToList();
-
     public static List<string> HidPaths() => Listed(HidInterface);
 
     /// <summary>All devices at the driver, for finding the virtual one that has just been plugged in.</summary>

@@ -582,6 +582,7 @@ internal sealed class ControllerBridge : IDisposable
         timeBeginPeriod(1);
         try
         {
+            var wasOpen = false;
             while (_running)
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
@@ -598,7 +599,6 @@ internal sealed class ControllerBridge : IDisposable
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
                 var open = (PanelOpen || CursorOn) && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
-                var answers = !_leftAlone && GameBarQuestion.RealAnswers(DriverPad.RealXboxPaths);
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -606,11 +606,10 @@ internal sealed class ControllerBridge : IDisposable
                         // Left alone are only the Xbox controllers; a PlayStation one may also just be away for a moment.
                         if (_leftAlone && !DriverPad.IsSony((uint)place) && _virtual[place] is null) continue;
                         any = true;
-                        var silent = open || answers && !DriverPad.IsSony((uint)place);
-                        Pass(place, silent, _wasSilent[place]);
-                        _wasSilent[place] = silent;
+                        Pass(place, open, wasOpen);
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
+                wasOpen = open;
                 if (Environment.TickCount64 - _keptPlaces >= 250) KeepPlaces();
                 Thread.Sleep(any ? 1 : 50);
             }
@@ -619,7 +618,6 @@ internal sealed class ControllerBridge : IDisposable
         finally { timeEndPeriod(1); }
     }
 
-    private readonly bool[] _wasSilent = new bool[4];
     private const int SettleMs = 2500;
     private List<int> VirtualSlots => Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]).ToList();
     private long _keptPlaces;
