@@ -164,6 +164,7 @@ large difference.
 - **The built-in controller does nothing after a restart (Lenovo Legion Go):** open Lenovo's quick menu once and close it
   again. This is a known problem of Lenovo's software and happens without Sidebar too.
 - **The Game Bar's gamepad cursor cannot be switched on:** use Sidebar's Desktop Mode (above).
+- **Xbox mode: the Game Bar closes by itself after a moment:** Desktop Mode was switched on in a game. With some games Windows then closes it. Switch Desktop Mode off there; it is meant for the desktop and launchers.
 - **The controller moves the mouse pointer instead of Steam:** Desktop Mode is on. Switch it off in Sidebar.
 
 ## Install
