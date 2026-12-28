@@ -4,17 +4,16 @@ using System.Runtime.InteropServices;
 namespace Sidebar;
 
 /// <summary>
-/// The Xbox button pressed twice opens and closes the panel. In Xbox mode Windows gives an Xbox controller only to the program
-/// with the keyboard focus, and one with its wireless adapter reaches Sidebar on no other way while a game runs: its own
-/// shortcut is not seen there. The Xbox button always does its work, though: once opens the Game Bar, twice opens it and
-/// closes it again. Sidebar sees that from the Game Bar's window alone, with any controller, on the desktop as well.
+/// The Xbox button pressed twice opens and closes the panel, if switched on in the settings. Once opens the Game Bar, twice
+/// opens it and closes it again: Sidebar sees that from the Game Bar's window alone, whatever controller it is, on the
+/// desktop as in Xbox mode. It also tells whether the Game Bar is open, for whom the controller is then.
 /// </summary>
 internal sealed class GameBarWatch : IDisposable
 {
     /// <summary>The Game Bar was open for a moment only: the Xbox button was pressed twice.</summary>
     public event Action? Twice;
     /// <summary>The setting: twice does something.</summary>
-    public static volatile bool Enabled = true;
+    public static volatile bool Enabled;
     public static bool Open { get; private set; }
     /// <summary>The Game Bar or the task view is open: they are used with the controller.</summary>
     public static bool TakesController => Open || Native.ClassOf(Native.GetForegroundWindow()) == "XamlExplorerHostIslandWindow";
