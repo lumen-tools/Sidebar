@@ -36,7 +36,8 @@ internal sealed class PanelInput : IDisposable
         Call("Emulation.setFocusEmulationEnabled", new { enabled = true });
         _pointer = new PointerWindow(excludedFromCapture);
         _guard = new InputGuard(game, leaveToOthers);
-        _guard.Moved += Move;
+        _guard.Moved += (dx, dy) => Move(_x + dx, _y + dy);
+        _guard.Placed += (x, y) => Move(x - left, y - top);
         _guard.Button += (button, down) => 
         {
             var (x, y) = At();
@@ -55,11 +56,11 @@ internal sealed class PanelInput : IDisposable
 
     private (double X, double Y) At() { lock (_gate) return (_x / _scale, _y / _scale); }
 
-    private void Move(int dx, int dy)
+    private void Move(int x0, int y0)
     {
         lock (_gate)
         {
-            (_x, _y) = (Math.Clamp(_x + dx, _screenLeft - _left, _width - 1), Math.Clamp(_y + dy, 0, _height - 1));
+            (_x, _y) = (Math.Clamp(x0, _screenLeft - _left, _width - 1), Math.Clamp(y0, 0, _height - 1));
             if (_moving) return;
             _moving = true;
         }
