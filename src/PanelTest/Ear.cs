@@ -1,0 +1,18 @@
+using System.Diagnostics; using System.IO; using System.Linq; using System.Collections.Generic; using System.Runtime.InteropServices; using Nefarius.ViGEm.Client; using Nefarius.ViGEm.Client.Targets; using Nefarius.ViGEm.Client.Targets.DualShock4; using Nefarius.Utilities.DeviceManagement.PnP; using Nefarius.Drivers.HidHide;
+namespace Sidebar;
+/// When does Windows' raw input lose a controller that was heard when it connected and hidden after it: listeners that go and come.
+static class EarTest {
+ static void I(string s){Console.WriteLine("T     "+s);Console.Out.Flush();}
+ class Kid:IDisposable{ public Process P; public Kid(){ P=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"rawchild"){RedirectStandardInput=true,RedirectStandardOutput=true,UseShellExecute=false})!; P.StandardOutput.ReadLine(); Thread.Sleep(300); } public string Ask(string s="n"){ P.StandardInput.WriteLine(s); P.StandardInput.Flush(); return P.StandardOutput.ReadLine()??"?"; } public void Dispose(){ try{P.Kill();P.WaitForExit(2000);}catch{} Thread.Sleep(500);} }
+ static HashSet<string> Ids(){ var l=new HashSet<string>(StringComparer.OrdinalIgnoreCase); try{ for(var i=0;Devcon.FindByInterfaceGuid(new Guid("4D1E55B2-F16F-11CF-88CB-001111000030"),out PnPDevice d,i);i++)l.Add(d.InstanceId);}catch(System.ComponentModel.Win32Exception w)when(w.NativeErrorCode==0){} return l; }
+ public static void Run(){ try{ File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"dummy"),""); var hh=new HidHideControlService(); hh.IsActive=true; using var c=new ViGEmClient(); var before=Ids(); IDualShock4Controller pad=null!; string id="";
+  void In(){pad=c.CreateDualShock4Controller();pad.AutoSubmitReport=false;pad.Connect();Thread.Sleep(1500); id=Ids().Except(before,StringComparer.OrdinalIgnoreCase).FirstOrDefault()??id;} void Out(){pad.Disconnect();Thread.Sleep(1200);} void Hide(){hh.AddBlockedInstanceId(id);Thread.Sleep(300);} void Show(){try{hh.RemoveBlockedInstanceId(id);}catch{} Thread.Sleep(300);}
+  string Heard(Kid k){ k.Ask(); for(var i=0;i<12;i++){pad.SetButtonState(DualShock4Button.Cross,i%2==0);pad.SubmitReport();Thread.Sleep(40);} Thread.Sleep(150); return k.Ask(); }
+  for(var r=0;r<2;r++){
+   { using var a=new Kid(); In(); Hide(); I($"{r} A one listener all the time: hidden {Heard(a)}, "); Show(); I($"{r} A   shown {Heard(a)}"); Out(); }
+   { var a=new Kid(); In(); Hide(); a.Dispose(); Thread.Sleep(1500); Show(); using var b=new Kid(); I($"{r} B the only listener ended while hidden, shown, new listener: {Heard(b)}"); Out(); }
+   { var a=new Kid(); In(); Hide(); a.Dispose(); Thread.Sleep(1500); using var b=new Kid(); I($"{r} C ended while hidden, new listener while hidden: {Heard(b)}"); Show(); I($"{r} C   shown: {Heard(b)}"); using var d=new Kid(); I($"{r} C   shown, one more listener: {Heard(d)}"); b.Dispose(); d.Dispose(); using var e=new Kid(); I($"{r} C   all ended, new one: {Heard(e)}"); Out(); }
+   { In(); Hide(); using var a=new Kid(); I($"{r} D no listener at all when it connected, listener while hidden: {Heard(a)}"); Show(); I($"{r} D   shown: {Heard(a)}"); I($"{r} D   asks again: {a.Ask("again")} {Heard(a)}"); Out(); }
+   { In(); Hide(); Show(); using var a=new Kid(); I($"{r} E no listener when it connected, hidden, shown, listener: {Heard(a)}"); Out(); }
+   { using var keep=new Kid(); var a=new Kid(); In(); Hide(); a.Dispose(); Thread.Sleep(1500); using var b=new Kid(); I($"{r} F another one keeps listening, one ends, one comes: {Heard(b)}, the keeping one {Heard(keep)}"); Out(); }
+  } }catch(Exception e){Console.WriteLine("T EXC ear "+e.ToString().Replace("\n"," | "));} } }
