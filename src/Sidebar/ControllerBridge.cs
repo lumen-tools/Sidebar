@@ -209,14 +209,9 @@ internal sealed class ControllerBridge : IDisposable
         _xbox = RealPad.InXboxMode;
         if (_xbox)
         {
-            var off = SwitchOffUnheard();
-            try
-            {
-                ShowXbox();
-                // After it: programs look for controllers again when one goes, and find the real one.
-                for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) Remove(place);
-            }
-            finally { SwitchOn(off); }
+            ShowXbox();
+            // After it: programs look for controllers again when one goes, and find the real one.
+            for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) Remove(place);
             _hidHide!.IsActive = true;
             SaveState();
             DriverPad.FirstPlaces(VirtualSlots);
@@ -242,48 +237,6 @@ internal sealed class ControllerBridge : IDisposable
         Log.Info(HiddenText);
     }
     private string _usersText = "";
-
-    /// <summary>
-    /// A controller that was hidden at the moment it connected (switched off and on again on the desktop) is one Windows could
-    /// not open for its raw input, and it does not try again when the controller is shown. In Xbox mode nothing would come
-    /// from it while a game is in front, so the shortcut would be dead. It is switched off for a moment and comes back shown.
-    /// Never done to a handheld's built-in one, which is read from the device itself.
-    /// </summary>
-    private List<string> SwitchOffUnheard()
-    {
-        var off = new List<string>();
-        try
-        {
-            if (Handheld.Is && DriverPad.Count < 2) return off;
-            foreach (var id in RealIds().Where(id => id.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase) && id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && !RawPad.Knows(id)))
-            {
-                for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) DriverPad.LetGo(place);
-                if (CM_Locate_DevNodeW(out var node, id, 0) != 0) continue;
-                var result = CM_Disable_DevNode(node, 0x1 | 0x4 /* without asking the programs, nor the user */);
-                if (result == 0) off.Add(id);
-                else Log.Info($"[controller] Windows does not listen to {id}, and it could not be switched off for a moment ({result}): the controller's shortcut may not work in Xbox mode");
-            }
-        }
-        catch (Exception ex) { Log.Error("[controller] looking for controllers Windows does not listen to", ex); }
-        return off;
-    }
-
-    private static void SwitchOn(List<string> off)
-    {
-        foreach (var id in off)
-        {
-            var result = -1;
-            for (var i = 0; i < 20 && result != 0; i++)
-            {
-                if (CM_Locate_DevNodeW(out var node, id, 0) == 0) result = CM_Enable_DevNode(node, 0);
-                if (result != 0) Thread.Sleep(200);
-            }
-            var since = Environment.TickCount64;
-            while (result == 0 && !RawPad.Knows(id) && Environment.TickCount64 - since < 3000) Thread.Sleep(20);
-            Log.Info($"[controller] {id} had connected while it was hidden: switched off and on ({result}), Windows listens to it {(RawPad.Knows(id) ? $"again after {Environment.TickCount64 - since} ms" : "still not")}");
-        }
-        if (off.Count > 0) DriverPad.LookNow();
-    }
 
     private void ShowXbox()
     {
@@ -599,8 +552,9 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>
-    /// Takes a controller away from the programs that have opened it already: switched off and on, or plugged out and in by
-    /// Windows, it is hidden when it comes back. Never done to a handheld's built-in one.
+    /// Takes a controller away from the programs that have opened it already: plugged out and in by Windows at its USB port, it
+    /// is hidden when it comes back. Never done to a handheld's built-in one. It is never switched off (CM_Disable_DevNode):
+    /// Windows can refuse that halfway, and the controller is gone for everyone afterwards.
     /// </summary>
     private bool LetGo(int place)
     {
@@ -608,7 +562,7 @@ internal sealed class ControllerBridge : IDisposable
         var sony = DriverPad.IsSony((uint)place);
         if (TakeFromLaunchers()) return true;
         if (Handheld.Is && DriverPad.Count < 2 && !sony) return false; // the built-in one: never switched off
-        foreach (var (name, take) in new (string, Func<string, bool>)[] { ("switched off and on", SwitchedOffAndOn), ("plugged out and in", PluggedOutAndIn) })
+        foreach (var (name, take) in new (string, Func<string, bool>)[] { ("plugged out and in", PluggedOutAndIn) })
         {
             DriverPad.LetGo(place);
             try { if (!take(id)) continue; }
@@ -620,16 +574,6 @@ internal sealed class ControllerBridge : IDisposable
             return true;
         }
         return false;
-    }
-
-    private static bool SwitchedOffAndOn(string id)
-    {
-        if (CM_Locate_DevNodeW(out var node, id, 0) != 0) return false;
-        var result = CM_Disable_DevNode(node, 0x1 | 0x4 /* without asking the programs, nor the user */);
-        if (result != 0) { Log.Info($"[controller] {id} could not be switched off ({result})"); return false; }
-        Thread.Sleep(200);
-        for (var i = 0; i < 10 && CM_Enable_DevNode(node, 0) != 0; i++) Thread.Sleep(300);
-        return true;
     }
 
     private static bool PluggedOutAndIn(string id)
@@ -650,9 +594,6 @@ internal sealed class ControllerBridge : IDisposable
         return false; // Bluetooth has no port
     }
 
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string id, uint flags);
-    [DllImport("cfgmgr32.dll")] private static extern int CM_Disable_DevNode(uint node, uint flags);
-    [DllImport("cfgmgr32.dll")] private static extern int CM_Enable_DevNode(uint node, uint flags);
 
     private void Remove(int place)
     {
