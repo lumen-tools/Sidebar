@@ -2,14 +2,14 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   touch:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest], code: [old, new] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm], code: [old, new] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - if: matrix.code == 'old'
-        run: git checkout HEAD~1 -- src/Sidebar
+        run: git checkout 1489d5b -- src/Sidebar
       - if: matrix.os == 'windows-11-arm'
         shell: powershell
         continue-on-error: true
