@@ -1,8 +1,30 @@
 name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
+  ear:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest], code: [old, new] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.code == 'old'
+        run: git checkout f334f11 -- src/Sidebar
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
+          Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
+          Copy-Item out\PanelTest.exe out\GameA.exe
+          $q = Start-Process out\PanelTest.exe -ArgumentList 'earflow' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
+          if (!$q.WaitForExit(840000)) { "T TIMEOUT ear"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
+          exit 0
+
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -14,8 +36,11 @@ jobs:
           if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           Copy-Item out\PanelTest.exe out\GameA.exe
-          $q = Start-Process out\PanelTest.exe -ArgumentList 'ear' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
-          if (!$q.WaitForExit(150000)) { "T TIMEOUT ear"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          $q = Start-Process out\PanelTest.exe -ArgumentList 'half' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
+          if (!$q.WaitForExit(150000)) { "T TIMEOUT half"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(300000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
           Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
           exit 0
