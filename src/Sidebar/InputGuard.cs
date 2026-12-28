@@ -131,6 +131,7 @@ internal sealed class InputGuard : IDisposable
             case 0x0113: // WM_TIMER
                 if (_stop) return IntPtr.Zero;
                 var front = Native.GetForegroundWindow();
+                if (front != IntPtr.Zero && Native.PidOf(front) == 0) front = IntPtr.Zero; // a window that is just going
                 if (LosslessTookIt(front)) { Release(); return IntPtr.Zero; }
                 if (front != IntPtr.Zero && Native.PidOf(front) != _gamePid || !Native.IsWindow(_game) && front == IntPtr.Zero) { Release(); _stop = true; Lost?.Invoke(); return IntPtr.Zero; }
                 if (front != IntPtr.Zero) Take();
@@ -152,14 +153,15 @@ internal sealed class InputGuard : IDisposable
         if (front == IntPtr.Zero || UserLeaves || !Native.IsWindow(_game) || Native.IsIconic(_game)) return false;
         var pid = Native.PidOf(front);
         if (pid == _gamePid) return false;
-        if (front != _lastOther) { _lastOther = front; _otherIsLossless = LsController.IsLossless(front); }
+        if (front != _lastOther) { _lastOther = front; _otherSince = now; _otherIsLossless = LsController.IsLossless(front); }
         if (_otherIsLossless)
         {
             if (_losslessSince == 0) _losslessSince = now;
             _losslessAt = now;
             if (now - _losslessSince > 4000) return false; // does not go: no fight for the front
         }
-        else if (now - _losslessAt > 1500 || !Native.IsWindowsOwn(front) || Native.IsTaskView(front, RealPad.InXboxMode)) return false;
+        else if (now - _losslessAt > 1500 || Native.IsTaskView(front, RealPad.InXboxMode)) return false;
+        else if (!Native.IsWindowsOwn(front)) return now - _otherSince < 300; // whatever Windows picks first when it goes; a program that stays was chosen
         if (now - _gaveBackAt < 100) return true;
         _gaveBackAt = now;
         Log.Info("[panel] Lossless Scaling had taken the front: given back to the game, the panel stays");
@@ -168,7 +170,7 @@ internal sealed class InputGuard : IDisposable
     }
     private IntPtr _lastOther;
     private bool _otherIsLossless;
-    private long _losslessSince, _losslessAt = long.MinValue / 2, _gaveBackAt = long.MinValue / 2;
+    private long _otherSince, _losslessSince, _losslessAt = long.MinValue / 2, _gaveBackAt = long.MinValue / 2;
     /// <summary>The front is just being given back to the game.</summary>
     public bool Settling => Environment.TickCount64 - Interlocked.Read(ref _gaveBackAt) < 600;
 
