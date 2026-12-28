@@ -104,6 +104,13 @@ internal static class Native
     public static bool IsWindowsOwn(IntPtr hWnd) => IsShellSurface(hWnd) || ClassOf(hWnd) is "Progman" or "WorkerW"
         || ClassOf(hWnd) is not ("CabinetWClass" or "ExploreWClass")
         && string.Equals(System.IO.Path.GetFileName(GetProcessPath(PidOf(hWnd)) ?? ""), "explorer.exe", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The task view: of ShellHost today, of Explorer before, under changing names. Not the desktop, the taskbar or what lies behind the programs in Xbox mode.</summary>
+    public static bool IsTaskView(IntPtr hWnd) => hWnd != IntPtr.Zero && ClassOf(hWnd) switch
+    {
+        "ShellUXFrameWindowClass" or "XamlExplorerHostIslandWindow" => true,
+        "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "GamingFallbackWindow" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow" => false,
+        _ => !IsShellSurface(hWnd) && IsWindowsOwn(hWnd),
+    };
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
 
