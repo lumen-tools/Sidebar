@@ -22,13 +22,10 @@ static class Steps {
   void One(Xbox360Button b){ foreach(var v in new[]{true,false}){ for(var k=0;k<pads.Count;k++){ if(k>0&&offset>0)Thread.Sleep(offset); pads[k].SetButtonState(b,v); pads[k].SubmitReport(); } Thread.Sleep(90);} Thread.Sleep(700); }
   void Look(string n){ var t=$"p{_pn++:00}"; I($"PICTURES {t} = {n}: open {GameBarWatch.Open}, front {Fr()}"); for(var q=0;q<4;q++)One(Xbox360Button.Right); GuideTest.Pic(t+"a"); One(Xbox360Button.Left); GuideTest.Pic(t+"b"); One(Xbox360Button.Left); GuideTest.Pic(t+"c"); I($"   after it: open {GameBarWatch.Open}, front {Fr()}"); }
   void Fore(string cls){ var hs=GuideTest.BarWindows().Where(h=>IsWindowVisible(h)&&Native.ClassOf(h)==cls).ToList(); foreach(var h in hs){ var ft=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out _); var me=Native.GetCurrentThreadId(); Native.AttachThreadInput(me,ft,true); SetForegroundWindow(h); Native.AttachThreadInput(me,ft,false); Thread.Sleep(400); if(Fr().StartsWith("GameBar"))break; } I($"   brought to the front ({cls}, {hs.Count} windows): {Fr()}"); }
-  Open(); Look("Xbox button, as always");
-  Shut(); Clean(); FseTest.Keys(0x5B,0x47); Thread.Sleep(4000); Look("Windows+G");
-  Open(); Fore("ApplicationFrameWindow"); Look("in front (frame)");
-  Open(); Fore("Windows.UI.Core.CoreWindow"); Look("in front (core)");
-  { Open(); Fore("ApplicationFrameWindow"); var k=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"barpic 1500 True"){UseShellExecute=false,RedirectStandardOutput=true})!; FocusKeeper.Watch(k,"test",TimeSpan.FromSeconds(4)); I("   after the theft: "+Fr()+", open "+GameBarWatch.Open); try{k.Kill();}catch{} Thread.Sleep(1000); Look("in front, focus taken and given back"); }
-  Open(); Look("opened again after that");
-  pads.Add(New()); foreach(var ms in new[]{4,15,40}){ offset=ms; Open(); Look($"CONTROL two controllers, {ms} ms apart"); } pads[1].Disconnect(); pads.RemoveAt(1); offset=0;
-  Shut();
+  // who has the controllers open, at every stage; and whether the Game Bar makes one step once the second one is taken from it while it is open
+  Process.EnterDebugMode(); string Who(List<string> ps){ var l=Process.GetProcesses().Select(q=>(uint)q.Id).Where(id=>id>4&&id!=(uint)Environment.ProcessId).ToList(); return string.Join(", ",Handles.At(ps,l,false)); }
+  I("HOLD bar shut: "+Who(DriverPad.AllPaths().ToList())); Open(); I("HOLD bar open: "+Who(DriverPad.AllPaths().ToList()));
+  var firstPath=DriverPad.AllPaths().ToList(); pads.Add(New()); offset=15; Open(); I("HOLD two, the first: "+Who(firstPath)); Look("CONTROL two controllers");
+  Open(); for(var k=0;k<6;k++){ var own=new[]{"explorer","ShellHost","GameBar","XboxGameBarWidgets","GameBarFTServer"}.SelectMany(Process.GetProcessesByName).Select(q=>(uint)q.Id).ToList(); I("TAKEN "+string.Join(", ",Handles.At(firstPath,own,true))); Thread.Sleep(300); } I("HOLD after taking: "+Who(firstPath)); Look("two controllers, one taken from the open bar"); I("HOLD later: "+Who(firstPath)); Shut();
  }catch(Exception e){Console.WriteLine("T EXC steps "+e.ToString().Replace("\n"," | "));} }
 }

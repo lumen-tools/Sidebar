@@ -423,6 +423,8 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     private static readonly string[] Surfaces = ["explorer", "ShellHost", "GameBar", "XboxGameBarWidgets", "GameBarFTServer"];
+    // What Windows reads controllers with for others: only looked at, never touched.
+    private static readonly string[] Services = ["GameInputSvc", "GameInputRedistService", "gamingservices"];
 
     /// <summary>
     /// Windows' own surfaces (the Game Bar, the task view) get the virtual controller like every program. Seeing the real one
@@ -438,11 +440,40 @@ internal sealed class ControllerBridge : IDisposable
             var paths = DriverPad.RealPaths();
             var had = Handles.At(paths, pids, close: true);
             if (had.Count == 0) return;
+            Interlocked.Increment(ref _taken);
             Thread.Sleep(150);
             var keeps = Handles.At(paths, pids, close: false);
             Log.Info($"[controller] the real controller is taken from Windows' own surfaces: {string.Join(", ", had)}{(keeps.Count == 0 ? "" : "; still has it: " + string.Join(", ", keeps))}");
         }
         catch (Exception ex) { Log.Error("[controller] the real controller could not be taken from Windows' own surfaces", ex); }
+    }
+
+    private int _taken, _checking;
+
+    /// <summary>
+    /// The Game Bar or the task view has opened: seen to it once more that they have only the virtual controller. After an
+    /// update the Game Bar had the real one, too, although nobody had it when Sidebar started: two steps for every press.
+    /// </summary>
+    public void SurfaceOpened()
+    {
+        if (_hidHide is null || Interlocked.Exchange(ref _checking, 1) == 1) return;
+        new Thread(() =>
+        {
+            try
+            {
+                for (var i = 0; i < 3 && _running; i++) // it may open the controller only a moment after it has come up
+                {
+                    if (_first || _xbox || _leftAlone || _suspended || RealPad.InXboxMode || _virtual.All(v => v is null)) return;
+                    var before = _taken;
+                    lock (_taking) TakeFromSurfaces();
+                    if (_taken != before && Services.SelectMany(Process.GetProcessesByName).Select(p => { using (p) return (uint)p.Id; }).ToList() is { Count: > 0 } services
+                        && Handles.At(DriverPad.RealPaths(), services, close: false) is { Count: > 0 } also) Log.Info($"[controller] has the real controller as well: {string.Join(", ", also)}");
+                    Thread.Sleep(i == 0 ? 300 : 1500);
+                }
+            }
+            catch (Exception ex) { Log.Once("surface", "[controller] Game Bar: " + ex.Message); }
+            finally { Interlocked.Exchange(ref _checking, 0); }
+        }) { IsBackground = true, Name = "Sidebar.Surfaces" }.Start();
     }
 
     /// <summary>The device entries of all real controllers: as Handheld Companion does it, the device and its parent (the USB or Bluetooth node).</summary>
