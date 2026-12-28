@@ -12,7 +12,7 @@ internal sealed class GameBarWatch : IDisposable
 {
     /// <summary>The Game Bar was open for a moment only: the Xbox button was pressed twice.</summary>
     public event Action? Twice;
-    /// <summary>The Game Bar, or in Xbox mode the task view, has opened (true), or neither is open any more.</summary>
+    /// <summary>The Game Bar or the task view has opened (true), or neither is open any more.</summary>
     public event Action<bool>? Changed;
     private bool _told, _taskView;
     private IntPtr _front;
@@ -53,16 +53,16 @@ internal sealed class GameBarWatch : IDisposable
         }
     }
 
-    /// <summary>Xbox mode: the task view comes with the Xbox button held, or by a swipe. It is a window in front as any other.</summary>
+    /// <summary>The task view: Windows+Tab, Alt+Tab, a swipe, in Xbox mode also the Xbox button held. It is a window in front as any other.</summary>
     private void LookInFront()
     {
         var front = Native.GetForegroundWindow();
         if (front == _front) return;
         _front = front;
-        var view = RealPad.InXboxMode && Native.IsTaskView(front);
+        var view = Native.IsTaskView(front, RealPad.InXboxMode);
         if (view == _taskView) return;
         _taskView = view;
-        if (view) Log.Info($"[controller] Xbox mode: the task view is in front ({Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "")}, {Native.ClassOf(front)})");
+        if (view) Log.Info($"[controller] the task view is in front ({Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "")}, {Native.ClassOf(front)})");
         Tell();
     }
 

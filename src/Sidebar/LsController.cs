@@ -99,7 +99,7 @@ internal sealed class LsController : IDisposable
     }
 
     /// <summary>
-    /// The Game Bar is open, or in Xbox mode the task view: Lossless Scaling's picture lies over them, and while it starts it
+    /// The Game Bar or the task view is open, on the desktop as in Xbox mode: Lossless Scaling's picture lies over them, and while it starts it
     /// takes the front from them. So it is closed meanwhile, as for the panel, and starts again afterwards.
     /// </summary>
     public void GameBarChanged(bool open)
