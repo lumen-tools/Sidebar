@@ -44,4 +44,4 @@
     
   </ItemGroup>
 
-<ItemGroup><Compile Include="..\Sidebar\**\*.cs" Exclude="..\Sidebar\obj\**;..\Sidebar\bin\**" /><Compile Include="Test.cs" /><Compile Include="Excl.cs" /><Compile Include="Pad.cs;Rest.cs;OldSteamInput.cs;SteamOrder.cs;VPad.cs;Slot.cs;Settle.cs;Steps.cs;Ear.cs;EarFlow.cs;Touch.cs;OldBar.cs;Ghost.cs;Orphan.cs;Half.cs" /><Compile Include="Fse.cs;Gi.cs;Gip.cs;First.cs;Guide.cs;GuidePass.cs;Raw.cs;BarStay.cs" /></ItemGroup></Project>
+<ItemGroup><Compile Include="..\Sidebar\**\*.cs" Exclude="..\Sidebar\obj\**;..\Sidebar\bin\**" /><Compile Include="Test.cs" /><Compile Include="Excl.cs" /><Compile Include="Pad.cs;Rest.cs;OldSteamInput.cs;SteamOrder.cs;VPad.cs;Slot.cs;Settle.cs;Steps.cs;Ear.cs;EarFlow.cs;TabUse.cs;Touch.cs;OldBar.cs;Ghost.cs;Orphan.cs;Half.cs" /><Compile Include="Fse.cs;Gi.cs;Gip.cs;First.cs;Guide.cs;GuidePass.cs;Raw.cs;BarStay.cs" /></ItemGroup></Project>
