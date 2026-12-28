@@ -58,6 +58,9 @@ internal sealed class PadFocus : IDisposable
 
     private void Step()
     {
+        // Windows closes the Game Bar as soon as the focus moves in the program below it (which stays the one in front): with a
+        // game that takes its focus back, that would be at once. Nothing is taken or given back until it is closed.
+        if (GameBarWatch.IsOpenNow) return;
         var front = Native.GetForegroundWindow();
         var game = (Wanted || StillPressed()) && (Always || RealPad.InXboxMode) ? Game() : 0;
         // Another program is in front for a moment (Lossless Scaling while it starts): the place in the game is kept, and looked
@@ -72,13 +75,13 @@ internal sealed class PadFocus : IDisposable
         if (KeysPass && _hook == IntPtr.Zero) _hook = SetWindowsHookExW(13 /* keyboard, low level */, _onKey, GetModuleHandleW(null), 0);
         // A click can give the focus back to the game's own window.
         if (KeysPass && Environment.TickCount64 < _typingUntil) return;
-        if (GetFocus() is var has && has != _child) { if (has != IntPtr.Zero) _had = has; SetFocus(_child); }
+        if (GetFocus() is var has && has != _child && !GameBarWatch.IsOpenNow) { if (has != IntPtr.Zero) _had = has; SetFocus(_child); }
     }
 
     /// <summary>Asked before Windows hands the key to anyone: the program has the focus again when it arrives.</summary>
     private IntPtr OnKey(int code, IntPtr message, IntPtr data)
     {
-        if (KeysPass && code >= 0 && (message == 0x0100 || message == 0x0104) /* down */ && _child != IntPtr.Zero)
+        if (KeysPass && code >= 0 && (message == 0x0100 || message == 0x0104) /* down */ && _child != IntPtr.Zero && !GameBarWatch.IsOpenNow)
             try
             {
                 var byProgram = (Marshal.ReadInt32(data, 8) & 0x10 /* LLKHF_INJECTED */) != 0;
