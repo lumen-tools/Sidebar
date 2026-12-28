@@ -132,7 +132,7 @@ internal sealed class InputGuard : IDisposable
                 if (_stop) return IntPtr.Zero;
                 var front = Native.GetForegroundWindow();
                 if (front != IntPtr.Zero && Native.PidOf(front) == 0) front = IntPtr.Zero; // a window that is just going
-                if (LosslessTookIt(front)) { Release(); return IntPtr.Zero; }
+                if (NotTheUser(front)) { Release(); return IntPtr.Zero; }
                 if (front != IntPtr.Zero && Native.PidOf(front) != _gamePid || !Native.IsWindow(_game) && front == IntPtr.Zero) { Release(); _stop = true; Lost?.Invoke(); return IntPtr.Zero; }
                 if (front != IntPtr.Zero) Take();
                 return IntPtr.Zero;
@@ -147,24 +147,32 @@ internal sealed class InputGuard : IDisposable
     /// Lossless Scaling, being closed for the panel while it was still starting, has put itself in front (and leaves Explorer
     /// there when it goes): that is not the user leaving. The game gets the focus back, and the panel stays.
     /// </summary>
-    private bool LosslessTookIt(IntPtr front)
+    private bool NotTheUser(IntPtr front)
     {
         var now = Environment.TickCount64;
-        if (front == IntPtr.Zero || UserLeaves || !Native.IsWindow(_game) || Native.IsIconic(_game)) return false;
+        if (UserLeaves || !Native.IsWindow(_game) || Native.IsIconic(_game)) return false;
         var pid = Native.PidOf(front);
-        if (pid == _gamePid) return false;
-        if (front != _lastOther) { _lastOther = front; _otherSince = now; _otherIsLossless = LsController.IsLossless(front); }
-        if (_otherIsLossless)
+        if (pid == _gamePid) { _lastOther = IntPtr.Zero; _losslessSince = 0; return false; }
+        if (front == IntPtr.Zero)
         {
-            if (_losslessSince == 0) _losslessSince = now;
-            _losslessAt = now;
-            if (now - _losslessSince > 4000) return false; // does not go: no fight for the front
+            // Nobody at all is in front once it is gone: Windows does not always bring the game back by itself.
+            if (now - _losslessAt > 1500) return false;
         }
-        else if (now - _losslessAt > 1500 || Native.IsTaskView(front, RealPad.InXboxMode)) return false;
-        else if (!Native.IsWindowsOwn(front)) return now - _otherSince < 300; // whatever Windows picks first when it goes; a program that stays was chosen
+        else
+        {
+            if (front != _lastOther) { _lastOther = front; _otherSince = now; _otherIsLossless = LsController.IsLossless(front); }
+            if (_otherIsLossless)
+            {
+                if (_losslessSince == 0) _losslessSince = now;
+                _losslessAt = now;
+                if (now - _losslessSince > 4000) return false; // does not go: no fight for the front
+            }
+            // A window that is only there for a blink was not chosen by the user.
+            else if (now - _losslessAt > 1500 || Native.IsTaskView(front, RealPad.InXboxMode) || !Native.IsWindowsOwn(front)) return now - _otherSince < 150;
+        }
         if (now - _gaveBackAt < 100) return true;
         _gaveBackAt = now;
-        Log.Info("[panel] Lossless Scaling had taken the front: given back to the game, the panel stays");
+        Log.Info($"[panel] {(front == IntPtr.Zero ? "nobody was in front after Lossless Scaling" : "Lossless Scaling had taken the front")}: given back to the game, the panel stays");
         PanelWindow.GiveFocus(_game);
         return true;
     }
