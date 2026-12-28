@@ -98,6 +98,17 @@ internal sealed class LsController : IDisposable
         _wake.Set();
     }
 
+    /// <summary>
+    /// The Game Bar is open: Lossless Scaling's picture and the Game Bar do not get on, it closes again by itself. So it is
+    /// closed meanwhile, as for the panel, and starts again afterwards.
+    /// </summary>
+    public void GameBarChanged(bool open)
+    {
+        lock (_gate) _barOpen = open;
+        _wake.Set();
+    }
+    private bool _barOpen;
+
     /// <summary>As PanelChanged(true), and done once Lossless Scaling is gone.</summary>
     public async Task CloseForPanel()
     {
@@ -129,7 +140,7 @@ internal sealed class LsController : IDisposable
             _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
-            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen;
+            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen || _barOpen;
                 manual = _manual; pressed = _pressed; }
             try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
@@ -147,7 +158,7 @@ internal sealed class LsController : IDisposable
         if (profile is null || exe is null || panelOpen)
         {
             if (!_ours) return;
-            Log.Info(panelOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed");
+            Log.Info(panelOpen ? ClosedFor : "[lossless] closed");
             CloseAll();
             _ours = false;
             return;
@@ -254,7 +265,7 @@ internal sealed class LsController : IDisposable
             _waiting = false; _frontSince = null;
             if (_ours)
             {
-                Log.Info(done && !panelOpen ? "[lossless] closed until the panel is opened" : panelOpen && profile is not null ? "[lossless] closed while Sidebar's panel is out" : "[lossless] off: closed");
+                Log.Info(done && !panelOpen ? "[lossless] closed until the panel is opened" : panelOpen && profile is not null ? ClosedFor : "[lossless] off: closed");
                 CloseAll();
                 _ours = false;
             }
@@ -619,7 +630,9 @@ internal sealed class LsController : IDisposable
         static INPUT Key(ushort vk, bool up) => new() { type = 1 /* KEYBOARD */, ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u /* KEYUP */ : 0 } };
     }
 
-    private bool PanelIsOpen { get { lock (_gate) return _panelOpen; } }
+    /// <summary>The panel or the Game Bar is open: the focus stays where it is.</summary>
+    private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen; } }
+    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar is open"; } }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game

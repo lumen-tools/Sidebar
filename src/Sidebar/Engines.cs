@@ -145,6 +145,8 @@ public sealed class EngineHost : IDisposable
 
     /// <summary>Sidebar's panel came or went: Lossless Scaling is closed while it is out.</summary>
     public void PanelChanged(bool open) { _panelOpen = open; _frameGen.PanelChanged(open); _surround.Asio.PanelChanged(open); if (open) _tdp.Look(); }
+    /// <summary>The Game Bar came or went: Lossless Scaling is closed while it is open, too.</summary>
+    public void GameBarChanged(bool open) => _frameGen.GameBarChanged(open);
     /// <summary>ASIO drivers that are not running (interface not connected, or used by another program).</summary>
     public string[] AsioStopped => _surround.Asio.Stopped;
 

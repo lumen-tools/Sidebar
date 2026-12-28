@@ -12,6 +12,8 @@ internal sealed class GameBarWatch : IDisposable
 {
     /// <summary>The Game Bar was open for a moment only: the Xbox button was pressed twice.</summary>
     public event Action? Twice;
+    /// <summary>The Game Bar has opened or closed.</summary>
+    public event Action<bool>? Changed;
     /// <summary>The setting: twice does something.</summary>
     public static volatile bool Enabled;
     public static bool Open { get; private set; }
@@ -54,6 +56,7 @@ internal sealed class GameBarWatch : IDisposable
         var open = _windows.Any(IsShown);
         if (open == Open) return;
         Open = open;
+        try { Changed?.Invoke(open); } catch (Exception ex) { Log.Error("[controller] Game Bar", ex); }
         if (open) { _openedAt = now; return; }
         var ms = now - _openedAt;
         if (ms > LongestMs || !Enabled) return;
