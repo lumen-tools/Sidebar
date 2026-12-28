@@ -139,6 +139,11 @@ mouse, **left stick** wheel, **right trigger** left click, **left trigger** righ
 until it is switched off, or a game comes to the front: in games it goes off by itself. If a launcher is taken for a game, switch it on a second time: it stays on there. Windows' prompt for administrator rights (the
 dark screen) takes no input from any program.
 
+**Handhelds: leave the built-in controller in gamepad mode, and switch only in Sidebar.** The makers' software has a mouse mode of its own
+(*Desktop Mode* in Armoury Crate and MSI Center M, for example). In it the device sends mouse and keys instead of a controller, so Sidebar
+may not get the controller. Set it to *Gamepad* for good, not *Desktop* and not *Auto*, which changes by itself. For the mouse, use Sidebar's
+Desktop Mode. The makers' software may keep running.
+
 Use either Desktop Mode or the Game Bar's gamepad cursor, not both: together, both move the pointer.
 
 ### TDP and the fan curve
@@ -166,6 +171,7 @@ large difference.
 - **The Game Bar's gamepad cursor cannot be switched on:** use Sidebar's Desktop Mode (above).
 - **Xbox mode: the Game Bar closes by itself after a moment:** Desktop Mode was switched on in a game. With some games Windows then closes it. Switch Desktop Mode off there; it is meant for the desktop and launchers.
 - **The controller moves the mouse pointer instead of Steam:** Desktop Mode is on. Switch it off in Sidebar.
+- **The built-in controller does not control Sidebar:** the maker's software has it in its mouse mode or on *Auto*. Set it to *Gamepad* there (see *Desktop Mode* above).
 
 ## Install
 
