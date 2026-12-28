@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -14,47 +14,13 @@ jobs:
           if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           Copy-Item out\PanelTest.exe out\GameA.exe
-          $g = Start-Process out\PanelTest.exe -ArgumentList 'raw' -PassThru -RedirectStandardOutput o3.txt -RedirectStandardError e3.txt
-          if (!$g.WaitForExit(120000)) { "T TIMEOUT raw"; $g.Kill() }; Get-Content o3.txt; Get-Content e3.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           $q = Start-Process out\PanelTest.exe -ArgumentList 'half' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
           if (!$q.WaitForExit(150000)) { "T TIMEOUT half"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           if (!$p.WaitForExit(300000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          $g = Start-Process out\PanelTest.exe -ArgumentList 'raw' -PassThru -RedirectStandardOutput o3.txt -RedirectStandardError e3.txt
+          if (!$g.WaitForExit(120000)) { "T TIMEOUT raw"; $g.Kill() }; Get-Content o3.txt; Get-Content e3.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
           Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
           exit 0
-  panel:
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - run: dotnet build src/PanelTest -c Release -v q -o out
-      - shell: powershell
-        run: |
-          $p = Start-Process out\PanelTest.exe -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(110000)) { "T TIMEOUT"
-            Add-Type -AssemblyName System.Drawing,System.Windows.Forms;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save("$PWD\hang.png")
-            Get-Process | Where-Object MainWindowTitle | ForEach-Object { "T WIN $($_.ProcessName) '$($_.MainWindowTitle)'" }
-            Get-Process PanelTest | Stop-Process -Force }
-          if (Test-Path out\shot.png) { Copy-Item out\shot.png shot.png }
-          if (Test-Path shot.png) { Add-Type -AssemblyName System.Drawing; $m=New-Object IO.MemoryStream; $i=[Drawing.Image]::FromFile("$PWD\shot.png"); $i.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "IMG " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
-          Get-Content o.txt; Get-Content e.txt | ForEach-Object { "T STDERR $_" }
-          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" }
-      - if: always()
-        shell: powershell
-        run: |
-          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     PF ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
-          Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.GameInput -OutFile gi.zip; Expand-Archive gi.zip gi; $m=Get-ChildItem gi -Recurse -Filter *.msi | Select-Object -First 1; "T     PF GameInput $($m.Name)"; if($m){$q=Start-Process msiexec -ArgumentList "/i `"$($m.FullName)`" /qn" -Wait -PassThru; "T     PF GameInput setup $($q.ExitCode)"}; Start-Service GameInputRedistService -ErrorAction SilentlyContinue; Get-Service *GameInput* | ForEach-Object { "T     PF service $($_.Name) $($_.Status)" }; [Environment]::OSVersion.Version | ForEach-Object { "T     PF Windows $_" }
-          Copy-Item out\PanelTest.exe out\LosslessScaling.exe; Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\GameB.exe
-          $k='HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'; New-Item $k -Force | Out-Null; Set-ItemProperty $k "$PWD\out\GameB.exe" '~ DISABLEDXMAXIMIZEDWINDOWEDMODE'
-          $d='out\steam\steamapps\common\Lossless Scaling'; New-Item $d -ItemType Directory -Force | Out-Null; Get-ChildItem out -Exclude steam | Copy-Item -Destination $d -Recurse; Set-Content "$d\Lossless.dll" x; Set-Content out\steam\steamapps\appmanifest_993090.acf x
-          foreach ($c in 'GameA L hwnd','GameA L null','GameA 2 hwnd') { $g,$env:PADR,$env:GOPT=$c.Split(' '); "T ===== $c"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
-            $p = Start-Process out\PanelTest.exe -ArgumentList 'excl',"$PWD\out\$g.exe" -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-            if (!$p.WaitForExit(300000)) { "T TIMEOUT" }
-            Get-Process PanelTest,GameA,GameB,LosslessScaling -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-            Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
-            Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" } }
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: shot, path: "*.png" }
