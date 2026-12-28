@@ -552,8 +552,9 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>
-    /// Takes a controller away from the programs that have opened it already: switched off and on, or plugged out and in by
-    /// Windows, it is hidden when it comes back. Never done to a handheld's built-in one.
+    /// Takes a controller away from the programs that have opened it already: plugged out and in by Windows at its USB port, it
+    /// is hidden when it comes back. Never done to a handheld's built-in one. It is never switched off (CM_Disable_DevNode):
+    /// Windows can refuse that halfway, and the controller is gone for everyone afterwards.
     /// </summary>
     private bool LetGo(int place)
     {
@@ -561,7 +562,7 @@ internal sealed class ControllerBridge : IDisposable
         var sony = DriverPad.IsSony((uint)place);
         if (TakeFromLaunchers()) return true;
         if (Handheld.Is && DriverPad.Count < 2 && !sony) return false; // the built-in one: never switched off
-        foreach (var (name, take) in new (string, Func<string, bool>)[] { ("switched off and on", SwitchedOffAndOn), ("plugged out and in", PluggedOutAndIn) })
+        foreach (var (name, take) in new (string, Func<string, bool>)[] { ("plugged out and in", PluggedOutAndIn) })
         {
             DriverPad.LetGo(place);
             try { if (!take(id)) continue; }
@@ -573,16 +574,6 @@ internal sealed class ControllerBridge : IDisposable
             return true;
         }
         return false;
-    }
-
-    private static bool SwitchedOffAndOn(string id)
-    {
-        if (CM_Locate_DevNodeW(out var node, id, 0) != 0) return false;
-        var result = CM_Disable_DevNode(node, 0x1 | 0x4 /* without asking the programs, nor the user */);
-        if (result != 0) { Log.Info($"[controller] {id} could not be switched off ({result})"); return false; }
-        Thread.Sleep(200);
-        for (var i = 0; i < 10 && CM_Enable_DevNode(node, 0) != 0; i++) Thread.Sleep(300);
-        return true;
     }
 
     private static bool PluggedOutAndIn(string id)
@@ -603,9 +594,6 @@ internal sealed class ControllerBridge : IDisposable
         return false; // Bluetooth has no port
     }
 
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string id, uint flags);
-    [DllImport("cfgmgr32.dll")] private static extern int CM_Disable_DevNode(uint node, uint flags);
-    [DllImport("cfgmgr32.dll")] private static extern int CM_Enable_DevNode(uint node, uint flags);
 
     private void Remove(int place)
     {
