@@ -97,6 +97,13 @@ internal static class Native
         return System.IO.Path.GetFileNameWithoutExtension(GetProcessPath(PidOf(hWnd)) ?? "").ToLowerInvariant()
             is "searchhost" or "searchapp" or "startmenuexperiencehost" or "shellexperiencehost" or "shellhost" or "widgets" or "widgetboard";
     }
+    /// <summary>
+    /// Windows itself is in front, not a program: also the desktop, and the task view with all its windows. Of Explorer only
+    /// its folders are a program. The task view closes as soon as anyone takes the keyboard focus from it.
+    /// </summary>
+    public static bool IsWindowsOwn(IntPtr hWnd) => IsShellSurface(hWnd) || ClassOf(hWnd) is "Progman" or "WorkerW"
+        || ClassOf(hWnd) is not ("CabinetWClass" or "ExploreWClass")
+        && string.Equals(System.IO.Path.GetFileName(GetProcessPath(PidOf(hWnd)) ?? ""), "explorer.exe", StringComparison.OrdinalIgnoreCase);
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
 
