@@ -20,7 +20,7 @@ internal static class Handles
         var mine = paths.Select(p => CreateFileW(p, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)).Where(h => !h.IsInvalid).ToList();
         try
         {
-            var wanted = mine.Select(h => NameOf(h.DangerousGetHandle())).Where(n => n is { Length: > 0 }).ToHashSet();
+            var wanted = mine.Select(h => NameOf(h.DangerousGetHandle(), 1500)).Where(n => n is { Length: > 0 }).ToHashSet();
             if (wanted.Count == 0) return found;
             var all = All();
             var own = (uint)Environment.ProcessId;
@@ -52,7 +52,7 @@ internal static class Handles
     }
 
     // Asking for the name of a pipe that somebody waits at does not come back: asked on a thread that may be left behind.
-    internal static string? NameOf(IntPtr handle)
+    internal static string? NameOf(IntPtr handle, int patience = 100)
     {
         string? name = null;
         var thread = new Thread(() =>
@@ -67,7 +67,7 @@ internal static class Handles
             Marshal.FreeHGlobal(buffer);
         }, 128 * 1024) { IsBackground = true };
         thread.Start();
-        return thread.Join(100) ? name : null;
+        return thread.Join(patience) ? name : null;
     }
 
     internal static List<(uint Pid, IntPtr Handle, ushort Type)> All()
