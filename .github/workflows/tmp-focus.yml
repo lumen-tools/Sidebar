@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], form: [files] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], form: [dlg1, dlg2] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
