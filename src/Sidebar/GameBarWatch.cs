@@ -17,6 +17,8 @@ internal sealed class GameBarWatch : IDisposable
     /// <summary>The setting: twice does something.</summary>
     public static volatile bool Enabled;
     public static bool Open { get; private set; }
+    /// <summary>Looked at this very moment, for what must not happen even a few milliseconds after it has opened.</summary>
+    public static bool IsOpenNow => Open || _windows.Any(IsShown);
     /// <summary>The Game Bar or the task view is open: they are used with the controller.</summary>
     public static bool TakesController => Open || Native.ClassOf(Native.GetForegroundWindow()) == "XamlExplorerHostIslandWindow";
 
@@ -29,7 +31,7 @@ internal sealed class GameBarWatch : IDisposable
 
     private readonly Thread _thread;
     private volatile bool _running = true;
-    private List<IntPtr> _windows = new();
+    private static volatile List<IntPtr> _windows = new(); // never changed, only exchanged
     private uint _pid;
     private long _looked = long.MinValue / 2, _openedAt;
 
@@ -91,6 +93,7 @@ internal sealed class GameBarWatch : IDisposable
         _running = false;
         _thread.Join(500);
         Open = false;
+        _windows = new();
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
