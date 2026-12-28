@@ -18,12 +18,17 @@ static class Steps {
   void Replug(int ms){ foreach(var p in pads)p.Disconnect(); pads.Clear(); Thread.Sleep(ms); pads.Add(New()); }
   void Steal(){ var k=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"barpic 1500 True"){UseShellExecute=false,RedirectStandardOutput=true})!; FocusKeeper.Watch(k,"test",TimeSpan.FromSeconds(5)); try{k.Kill();}catch{} Thread.Sleep(1000); }
   Open(); Thread.Sleep(8000); Shut();
-  for(var r=0;r<1;r++){ I("ROUND "+r);
-   Open(); Count("as always"); 
-   pads.Add(New()); Open();  Count("CONTROL two controllers"); pads[1].Disconnect(); pads.RemoveAt(1); Thread.Sleep(2000); Open(); Count("one of them gone again");
-   Shut(); Replug(22000); Open(); Count("plugged anew, bar closed");
-   Open(); Replug(6000); Count("plugged anew under the open bar"); Open(); Count("  opened again");
-   Open(); Steal(); Count("a helper took the focus, given back"); Open(); Count("  opened again");
-   Shut(); Replug(22000); Open(); Steal(); Count("anew and focus taken"); Open(); Count("  opened again"); Shut(); }
+  string Fr()=>GuideTest.N(Native.GetForegroundWindow()); var offset=0;
+  void One(Xbox360Button b){ foreach(var v in new[]{true,false}){ for(var k=0;k<pads.Count;k++){ if(k>0&&offset>0)Thread.Sleep(offset); pads[k].SetButtonState(b,v); pads[k].SubmitReport(); } Thread.Sleep(90);} Thread.Sleep(700); }
+  void Look(string n){ var t=$"p{_pn++:00}"; I($"PICTURES {t} = {n}: open {GameBarWatch.Open}, front {Fr()}"); GuideTest.Pic(t+"a"); One(Xbox360Button.Right); GuideTest.Pic(t+"b"); One(Xbox360Button.Right); GuideTest.Pic(t+"c"); I($"   after it: open {GameBarWatch.Open}, front {Fr()}"); }
+  void Fore(string cls){ var hs=GuideTest.BarWindows().Where(h=>IsWindowVisible(h)&&Native.ClassOf(h)==cls).ToList(); foreach(var h in hs){ var ft=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out _); var me=Native.GetCurrentThreadId(); Native.AttachThreadInput(me,ft,true); SetForegroundWindow(h); Native.AttachThreadInput(me,ft,false); Thread.Sleep(400); if(Fr().StartsWith("GameBar"))break; } I($"   brought to the front ({cls}, {hs.Count} windows): {Fr()}"); }
+  Open(); Look("Xbox button, as always");
+  Shut(); Clean(); FseTest.Keys(0x5B,0x47); Thread.Sleep(4000); Look("Windows+G");
+  Open(); Fore("ApplicationFrameWindow"); Look("in front (frame)");
+  Open(); Fore("Windows.UI.Core.CoreWindow"); Look("in front (core)");
+  { Open(); Fore("ApplicationFrameWindow"); var k=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"GameA.exe"),"barpic 1500 True"){UseShellExecute=false,RedirectStandardOutput=true})!; FocusKeeper.Watch(k,"test",TimeSpan.FromSeconds(4)); I("   after the theft: "+Fr()+", open "+GameBarWatch.Open); try{k.Kill();}catch{} Thread.Sleep(1000); Look("in front, focus taken and given back"); }
+  Open(); Look("opened again after that");
+  pads.Add(New()); foreach(var ms in new[]{4,15,40}){ offset=ms; Open(); Look($"CONTROL two controllers, {ms} ms apart"); } pads[1].Disconnect(); pads.RemoveAt(1); offset=0;
+  Shut();
  }catch(Exception e){Console.WriteLine("T EXC steps "+e.ToString().Replace("\n"," | "));} }
 }
