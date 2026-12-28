@@ -18,6 +18,8 @@ internal sealed class InputGuard : IDisposable
 
     /// <summary>All raised on the guard's own thread. Movements are in pixels, buttons 0 left, 1 right, 2 middle.</summary>
     public event Action<int, int>? Moved;
+    /// <summary>The pointer was put to this place on the screen: a touch, a pen.</summary>
+    public event Action<int, int>? Placed;
     public event Action<int, bool>? Button;
     public event Action<int>? Wheel;
     public event Action<KeyPress>? Key;
@@ -196,10 +198,10 @@ internal sealed class InputGuard : IDisposable
         double x = *(int*)(m + 12), y = *(int*)(m + 16);
         if ((flags & 1) != 0)
         {
-            // Pen, remote desktop, virtual machine: a place on the screen, not a movement.
-            var (px, py) = (x * GetSystemMetrics((flags & 2) != 0 ? 78 : 0) / 65535, y * GetSystemMetrics((flags & 2) != 0 ? 79 : 1) / 65535);
-            if (_place is { } last) (x, y) = (px - last.X, py - last.Y); else (x, y) = (0, 0);
-            _place = (px, py);
+            // A touch beside the panel, pen, remote desktop, virtual machine: a place on the screen, not a movement.
+            var all = (flags & 2) != 0; // of all screens together
+            Placed?.Invoke((int)((all ? GetSystemMetrics(76) : 0) + x * GetSystemMetrics(all ? 78 : 0) / 65535), (int)((all ? GetSystemMetrics(77) : 0) + y * GetSystemMetrics(all ? 79 : 1) / 65535));
+            (x, y) = (0, 0);
         }
         else (x, y) = (x * _speed, y * _speed);
         (_restX, _restY) = (_restX + x, _restY + y);
@@ -213,7 +215,6 @@ internal sealed class InputGuard : IDisposable
         }
         if ((buttons & 0x0400) != 0) Wheel?.Invoke(amount);
     }
-    private (double X, double Y)? _place;
 
     /// <summary>The pointer speed set in Windows (1 to 20, 10 is one pixel per step).</summary>
     private static double Speed()
