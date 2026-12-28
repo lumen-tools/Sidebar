@@ -238,7 +238,6 @@ public sealed class App : Application
         SetXboxTwice(_profiles.XboxTwice);
         _gameBar = new GameBarWatch();
         _gameBar.Changed += open => _engines.GameBarChanged(open);
-        _gameBar.Changed += open => { if (open) _bridge?.SurfaceOpened(); };
         _gameBar.Twice += () => Dispatcher.BeginInvoke(() => TogglePanel("the Xbox button, pressed twice"));
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });

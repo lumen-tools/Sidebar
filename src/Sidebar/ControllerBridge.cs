@@ -138,7 +138,7 @@ internal sealed class ControllerBridge : IDisposable
                 var app = line[4..];
                 if (!apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
                 // Up to 2.5.0 (Build 579) Windows' own surfaces were let through.
-                if (Surfaces.Contains(Path.GetFileNameWithoutExtension(app), StringComparer.OrdinalIgnoreCase)) Try(() => _hidHide.RemoveApplicationPath(app));
+                if (Surfaces.Append("GameBar").Contains(Path.GetFileNameWithoutExtension(app), StringComparer.OrdinalIgnoreCase)) Try(() => _hidHide.RemoveApplicationPath(app));
                 else _allowed.Add(app);
             }
             else if (blocked.Contains(line, StringComparer.OrdinalIgnoreCase)) _hidden.Add(line);
@@ -186,7 +186,7 @@ internal sealed class ControllerBridge : IDisposable
             SaveState();
             StartWatcher(); // before anything is hidden
             HideKnown();
-            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; Log.Info(HiddenText); } // nobody has had them
+            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; _hiddenAt = DateTime.UtcNow; Log.Info(HiddenText); } // nobody has had them
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
@@ -239,6 +239,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
+        _hiddenAt = DateTime.UtcNow;
         Log.Info(HiddenText);
     }
     private string _usersText = "";
@@ -422,9 +423,7 @@ internal sealed class ControllerBridge : IDisposable
         return connected && HoldsReal(pid);
     }
 
-    private static readonly string[] Surfaces = ["explorer", "ShellHost", "GameBar", "XboxGameBarWidgets", "GameBarFTServer"];
-    // What Windows reads controllers with for others: only looked at, never touched.
-    private static readonly string[] Services = ["GameInputSvc", "GameInputRedistService", "gamingservices"];
+    private static readonly string[] Surfaces = ["explorer", "ShellHost", "XboxGameBarWidgets", "GameBarFTServer"];
 
     /// <summary>
     /// Windows' own surfaces (the Game Bar, the task view) get the virtual controller like every program. Seeing the real one
@@ -440,7 +439,6 @@ internal sealed class ControllerBridge : IDisposable
             var paths = DriverPad.RealPaths();
             var had = Handles.At(paths, pids, close: true);
             if (had.Count == 0) return;
-            Interlocked.Increment(ref _taken);
             Thread.Sleep(150);
             var keeps = Handles.At(paths, pids, close: false);
             Log.Info($"[controller] the real controller is taken from Windows' own surfaces: {string.Join(", ", had)}{(keeps.Count == 0 ? "" : "; still has it: " + string.Join(", ", keeps))}");
@@ -448,32 +446,29 @@ internal sealed class ControllerBridge : IDisposable
         catch (Exception ex) { Log.Error("[controller] the real controller could not be taken from Windows' own surfaces", ex); }
     }
 
-    private int _taken, _checking;
+    private DateTime _hiddenAt = DateTime.MaxValue; // the Game Bar started before it may have the real controller
+    private volatile bool _endBar;
 
     /// <summary>
-    /// The Game Bar or the task view has opened: seen to it once more that they have only the virtual controller. After an
-    /// update the Game Bar had the real one, too, although nobody had it when Sidebar started: two steps for every press.
+    /// The Game Bar can keep the real controller although it is hidden, and then makes two steps for every press; taken from
+    /// it, it can stop reacting altogether. So one that ran before the controller was hidden is ended, once, while it is shut.
+    /// Windows starts it anew with the next press of the Xbox button, and the new one only ever sees the virtual controller.
     /// </summary>
-    public void SurfaceOpened()
+    private void EndOldGameBar()
     {
-        if (_hidHide is null || Interlocked.Exchange(ref _checking, 1) == 1) return;
-        new Thread(() =>
-        {
-            try
-            {
-                for (var i = 0; i < 3 && _running; i++) // it may open the controller only a moment after it has come up
+        if (_xbox || _leftAlone) { _endBar = false; return; }
+        if (GameBarWatch.IsOpenNow) { _endBar = true; return; } // once it is shut (Loop)
+        _endBar = false;
+        foreach (var p in Process.GetProcessesByName("GameBar"))
+            using (p)
+                try
                 {
-                    if (_first || _xbox || _leftAlone || _suspended || RealPad.InXboxMode || _virtual.All(v => v is null)) return;
-                    var before = _taken;
-                    lock (_taking) TakeFromSurfaces();
-                    if (_taken != before && Services.SelectMany(Process.GetProcessesByName).Select(p => { using (p) return (uint)p.Id; }).ToList() is { Count: > 0 } services
-                        && Handles.At(DriverPad.RealPaths(), services, close: false) is { Count: > 0 } also) Log.Info($"[controller] has the real controller as well: {string.Join(", ", also)}");
-                    Thread.Sleep(i == 0 ? 300 : 1500);
+                    if (p.StartTime.ToUniversalTime() >= _hiddenAt) continue;
+                    p.Kill();
+                    p.WaitForExit(2000);
+                    Log.Info("[controller] the Game Bar from before is ended (it was shut): Windows starts it anew, without the real controller");
                 }
-            }
-            catch (Exception ex) { Log.Once("surface", "[controller] Game Bar: " + ex.Message); }
-            finally { Interlocked.Exchange(ref _checking, 0); }
-        }) { IsBackground = true, Name = "Sidebar.Surfaces" }.Start();
+                catch (Exception ex) { Log.Info("[controller] the Game Bar from before could not be ended: " + ex.Message); }
     }
 
     /// <summary>The device entries of all real controllers: as Handheld Companion does it, the device and its parent (the USB or Bluetooth node).</summary>
@@ -604,6 +599,7 @@ internal sealed class ControllerBridge : IDisposable
     private void KeepPlaces()
     {
         _keptPlaces = Environment.TickCount64;
+        if (_endBar) EndOldGameBar();
         if (_xbox && DriverPad.JustCame) DriverPad.FirstPlaces(VirtualSlots);
         for (var place = 0; place < 4; place++)
             if (_plugged[place]?.Path is { } path && DriverPad.KeepSlot(path, _slot[place], place))
@@ -676,6 +672,7 @@ internal sealed class ControllerBridge : IDisposable
                 return;
             }
             lock (_taking) TakeFromSurfaces();
+            EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
             {
                 pad.AutoSubmitReport = false;
