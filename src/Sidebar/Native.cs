@@ -104,6 +104,16 @@ internal static class Native
     public static bool IsWindowsOwn(IntPtr hWnd) => IsShellSurface(hWnd) || ClassOf(hWnd) is "Progman" or "WorkerW"
         || ClassOf(hWnd) is not ("CabinetWClass" or "ExploreWClass")
         && string.Equals(System.IO.Path.GetFileName(GetProcessPath(PidOf(hWnd)) ?? ""), "explorer.exe", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// The task view, also of Alt+Tab: of ShellHost in Xbox mode, of Explorer on the desktop. In Xbox mode it has had other
+    /// names, too: there it is every window of Explorer that is not the desktop, the taskbar or what lies behind the programs.
+    /// </summary>
+    public static bool IsTaskView(IntPtr hWnd, bool xboxMode) => hWnd != IntPtr.Zero && ClassOf(hWnd) switch
+    {
+        "ShellUXFrameWindowClass" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" => true,
+        "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "GamingFallbackWindow" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow" => false,
+        _ => xboxMode && !IsShellSurface(hWnd) && IsWindowsOwn(hWnd),
+    };
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
 

@@ -99,8 +99,8 @@ internal sealed class LsController : IDisposable
     }
 
     /// <summary>
-    /// The Game Bar is open: Lossless Scaling's picture and the Game Bar do not get on, it closes again by itself. So it is
-    /// closed meanwhile, as for the panel, and starts again afterwards.
+    /// The Game Bar or the task view is open, on the desktop as in Xbox mode: Lossless Scaling's picture lies over them, and while it starts it
+    /// takes the front from them. So it is closed meanwhile, as for the panel, and starts again afterwards.
     /// </summary>
     public void GameBarChanged(bool open)
     {
@@ -630,9 +630,9 @@ internal sealed class LsController : IDisposable
         static INPUT Key(ushort vk, bool up) => new() { type = 1 /* KEYBOARD */, ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u /* KEYUP */ : 0 } };
     }
 
-    /// <summary>The panel or the Game Bar is open: the focus stays where it is.</summary>
+    /// <summary>The panel, the Game Bar or the task view is open: the focus stays where it is.</summary>
     private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen; } }
-    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar is open"; } }
+    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar or the task view is open"; } }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game

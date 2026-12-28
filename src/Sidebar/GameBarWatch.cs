@@ -12,8 +12,10 @@ internal sealed class GameBarWatch : IDisposable
 {
     /// <summary>The Game Bar was open for a moment only: the Xbox button was pressed twice.</summary>
     public event Action? Twice;
-    /// <summary>The Game Bar has opened or closed.</summary>
+    /// <summary>The Game Bar or the task view has opened (true), or neither is open any more.</summary>
     public event Action<bool>? Changed;
+    private bool _told, _taskView;
+    private IntPtr _front;
     /// <summary>The setting: twice does something.</summary>
     public static volatile bool Enabled;
     public static bool Open { get; private set; }
@@ -45,10 +47,31 @@ internal sealed class GameBarWatch : IDisposable
     {
         while (_running)
         {
-            try { Look(); }
+            try { LookInFront(); Look(); }
             catch (Exception ex) { Log.Once("game-bar", "[controller] Game Bar: " + ex.Message); }
             Thread.Sleep(10); // pressed twice very fast, it is to be seen for only 30 ms
         }
+    }
+
+    /// <summary>The task view: Windows+Tab, Alt+Tab, a swipe, in Xbox mode also the Xbox button held. It is a window in front as any other.</summary>
+    private void LookInFront()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front == _front) return;
+        _front = front;
+        var view = Native.IsTaskView(front, RealPad.InXboxMode);
+        if (view == _taskView) return;
+        _taskView = view;
+        if (view) Log.Info($"[controller] the task view is in front ({Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "")}, {Native.ClassOf(front)})");
+        Tell();
+    }
+
+    private void Tell()
+    {
+        var any = Open || _taskView;
+        if (any == _told) return;
+        _told = any;
+        try { Changed?.Invoke(any); } catch (Exception ex) { Log.Error("[controller] Game Bar", ex); }
     }
 
     private void Look()
@@ -58,7 +81,7 @@ internal sealed class GameBarWatch : IDisposable
         var open = _windows.Any(IsShown);
         if (open == Open) return;
         Open = open;
-        try { Changed?.Invoke(open); } catch (Exception ex) { Log.Error("[controller] Game Bar", ex); }
+        Tell();
         if (open) { _openedAt = now; return; }
         var ms = now - _openedAt;
         if (ms > LongestMs || !Enabled) return;
