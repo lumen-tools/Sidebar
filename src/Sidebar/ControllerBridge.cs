@@ -185,6 +185,7 @@ internal sealed class ControllerBridge : IDisposable
                 }
             SaveState();
             StartWatcher(); // before anything is hidden
+            ListenFirst();
             HideKnown();
             if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; _hiddenAt = DateTime.UtcNow; Log.Info(HiddenText); } // nobody has had them
             else _first = true; // on the thread below: it can take a second
@@ -261,6 +262,32 @@ internal sealed class ControllerBridge : IDisposable
     /// </summary>
     private static bool IsOwn(string id) => CountsAsOwn?.Invoke(id) ??
         (id.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase) && id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && DriverPad.HasXboxInterface(id));
+
+    /// <summary>
+    /// Sidebar listens before anything is hidden. A controller the Sidebar before (an update) left hidden is shown for the
+    /// moment this takes: with the old Sidebar gone Windows may have closed it.
+    /// </summary>
+    private void ListenFirst()
+    {
+        List<string> own;
+        lock (_list) own = _hidden.Where(IsOwn).ToList();
+        if (own.Count == 0) { RawPad.Listen(); return; }
+        if (!RealPad.InXboxMode && GameRuns())
+        {
+            RawPad.Listen();
+            Log.Info("[controller] a game runs: the controller stays hidden (its shortcut may not work in Xbox mode until it is switched on again without a game)");
+            return;
+        }
+        var shown = own.Concat(own.Select(DriverPad.ParentOf).OfType<string>()).Where(id => _hidden.Contains(id, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var began = Environment.TickCount64;
+        foreach (var id in shown) Try(() => _hidHide!.RemoveBlockedInstanceId(id));
+        RawPad.Listen();
+        if (RealPad.InXboxMode) { lock (_list) { _hidden.RemoveAll(id => shown.Contains(id)); SaveState(); } return; }
+        foreach (var id in shown) _hidHide!.AddBlockedInstanceId(id);
+        Log.Info($"[controller] shown for {Environment.TickCount64 - began} ms, Sidebar listens to it");
+        Thread.Sleep(300);
+        if (PadUsers.Find().Count > 0) TakeFromLaunchers(); // Steam was quick enough to open it
+    }
 
     private readonly ConcurrentDictionary<string, string> _parents = new(StringComparer.OrdinalIgnoreCase); // of such a controller that is hidden
 

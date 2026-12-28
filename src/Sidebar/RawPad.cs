@@ -19,15 +19,30 @@ internal static class RawPad
     {
         lock (Gate)
         {
-            if (!_started)
-            {
-                _started = true;
-                HidPad.Start();
-                new Thread(Loop) { IsBackground = true, Name = "Sidebar.RawPad" }.Start();
-            }
+            HidPad.Start();
+            Start();
             state = new Native.XINPUT_STATE { dwPacketNumber = _packet, Gamepad = _pad };
             if (Environment.TickCount64 < _pageUntil) state.Gamepad.wButtons |= _page;
         }
+    }
+
+    private static readonly ManualResetEventSlim Listening = new();
+
+    private static void Start()
+    {
+        lock (Gate) { if (_started) return; _started = true; }
+        new Thread(Loop) { IsBackground = true, Name = "Sidebar.RawPad" }.Start();
+    }
+
+    /// <summary>
+    /// Listens from now on, for as long as Sidebar runs. Windows closes a controller as soon as the last program that listens
+    /// has gone, and cannot open one that is hidden: then nobody hears it again until it connects anew. So Sidebar listens
+    /// itself before it hides anything, and does not rely on Steam or a game doing it.
+    /// </summary>
+    public static void Listen()
+    {
+        Start();
+        if (!Listening.Wait(3000)) Log.Info("[controller] raw input has not started within 3 s");
     }
 
     private static ushort _page;
@@ -44,7 +59,6 @@ internal static class RawPad
     {
         try
         {
-            Thread.Sleep(1500); // ControllerBridge shows the controller again first
             var window = CreateWindowExW(0, "STATIC", "Sidebar.RawPad", 0, 0, 0, 0, 0, new IntPtr(-3) /* HWND_MESSAGE */, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             // Game pad (1/5), also while another program is in front.
             var ask = new RAWINPUTDEVICE[] { new() { UsagePage = 1, Usage = 5, Flags = 0x100 /* RIDEV_INPUTSINK */, Target = window } };
@@ -53,6 +67,7 @@ internal static class RawPad
                 Log.Info($"[controller] raw input not available ({Marshal.GetLastWin32Error()})");
                 return;
             }
+            Listening.Set();
             while (GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
             {
                 if (msg.message == 0x00FF /* WM_INPUT */)
@@ -81,7 +96,7 @@ internal static class RawPad
         var pad = Decode(report, description);
         Take(pad);
         PadSources.Set(PadSources.Raw, pad);
-        if (pad.wButtons != 0) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
+        if (pad.wButtons != 0 && RealPad.InXboxMode) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
     }
 
     /// <summary>The latest state, from raw input or from the device itself (HidPad): they bring the same. False if nothing is new.</summary>
