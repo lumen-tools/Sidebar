@@ -9,3 +9,9 @@
 - The Game Bar, the task view and every other surface of Windows take a virtual controller of ViGEmBus like a real one. **Never let them see the real one as well** (HidHide's list of programs): every press counts twice, and the Xbox button opens the Game Bar and closes it at once.
 - `EnumWindows` and `GetForegroundWindow` do not tell of the open Game Bar. `FindWindowEx` does: a window of `GameBar.exe` that is not cloaked (`GameBarWatch.cs`).
 - It opens and works on `windows-11-arm`. The way to test it is in `docs/xbox-mode-test`.
+
+## A controller that connects while it is hidden (measured, December 2026)
+
+- Windows opens a controller for its raw input once, when it connects. **Hidden by HidHide at that moment, it stays unheard**, also after it is shown again. Hidden only afterwards, it goes on. It is then missing in `GetRawInputDeviceList` (`RawPad.Knows`).
+- An Xbox controller with the Xbox Wireless Adapter gives a program in the background nothing but raw input in Xbox mode. So View + Y was dead there after the controller had been switched off and on again on the desktop.
+- Only switching the device off and on again helps (`ControllerBridge.SwitchOffUnheard`, on the change to Xbox mode). Listening anew, looking for hardware changes or waiting does not.

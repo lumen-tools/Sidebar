@@ -45,7 +45,7 @@ let state = {
   hotkey: "Insert",
   hotkeyNote: "",
   padShortcut: "View + Y",
-  xboxTwice: true,
+  xboxTwice: false,
   padNote: "",
   look: "vapor",
   status: {},

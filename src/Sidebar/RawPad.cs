@@ -96,6 +96,33 @@ internal static class RawPad
         }
     }
 
+    /// <summary>Whether Windows listens to this device (raw input). Not if it was hidden when it connected.</summary>
+    public static bool Knows(string instanceId)
+    {
+        var entry = (uint)Marshal.SizeOf<RAWINPUTDEVICELIST>();
+        uint count = 0;
+        if (GetRawInputDeviceList(null, ref count, entry) == uint.MaxValue) return true; // cannot be told: leave it alone
+        var list = new RAWINPUTDEVICELIST[count + 16];
+        count = (uint)list.Length;
+        var got = GetRawInputDeviceList(list, ref count, entry);
+        if (got == uint.MaxValue) return true;
+        var part = instanceId.Replace('\\', '#');
+        for (var i = 0; i < got; i++)
+        {
+            uint size = 0;
+            GetRawInputDeviceInfoW(list[i].Device, 0x20000007 /* name */, IntPtr.Zero, ref size);
+            if (size == 0) continue;
+            var name = Marshal.AllocHGlobal((int)size * 2 + 2);
+            try
+            {
+                if (GetRawInputDeviceInfoW(list[i].Device, 0x20000007, name, ref size) is not (0 or uint.MaxValue)
+                    && (Marshal.PtrToStringUni(name) ?? "").Contains(part, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            finally { Marshal.FreeHGlobal(name); }
+        }
+        return false;
+    }
+
     private static IntPtr DescriptionOf(IntPtr device)
     {
         if (Devices.TryGetValue(device, out var known)) return known;
@@ -157,6 +184,8 @@ internal static class RawPad
     private const int Success = 0x00110000; // HIDP_STATUS_SUCCESS
 
     [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICE { public ushort UsagePage, Usage; public uint Flags; public IntPtr Target; }
+    [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICELIST { public IntPtr Device; public uint Type; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint GetRawInputDeviceList([Out] RAWINPUTDEVICELIST[]? list, ref uint count, uint size);
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; public uint priv; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateWindowExW(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
