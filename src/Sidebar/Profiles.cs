@@ -15,7 +15,7 @@ public sealed class PanelSettings
     public string OverlaySize { get; set; } = "linux";  // linux (24 px, as MangoHud on Linux), screen (same size on every screen)
     public string OverlayMode { get; set; } = "games";  // games (only in games), always
     public bool OverlayOnePct { get; set; }             // show the 1% low (levels 2–4)
-    public bool OverlayGeneratedFrames { get; set; }    // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
+    public bool OverlayGeneratedFrames { get; set; } = true; // RTSS engine: frames measured on screen (Lossless Scaling, NVIDIA Smooth Motion, AMD AFMF)
     public bool OverlayLiveMeter { get; set; }          // Live Meter at the top right (LT MangoHud: the program itself; RTSS: drawn in the game)
     public string OverlayLiveMeterSize { get; set; } = "2"; // Live Meter's own sizes: 1 small, 2 medium, 3 large
     public bool OverlaySmoothLs { get; set; } = true;   // draw on the CPU while frames are generated (smoother)
@@ -373,7 +373,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 9;
+        public int Version { get; set; } = 10;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
@@ -587,7 +587,13 @@ public sealed class ProfileStore
                     if (settings.OldOverlayOn != true) { settings.Overlay = "0"; settings.OverlayLiveMeter = false; }
                     settings.OldOverlayOn = null;
                 }
-                loaded.Version = 9;
+            }
+            if (loaded.Version < 10)
+            {
+                // Version 10: "Show generated frames" is on by default.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is not null) settings.OverlayGeneratedFrames = true;
+                loaded.Version = 10;
                 _model = loaded;
                 Save();
                 return;

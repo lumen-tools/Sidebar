@@ -166,6 +166,7 @@ internal sealed class LsController : IDisposable
         if (_ours) return; // started by this press; a changed game or its settings wait for the next one
         CloseAll();
         if (!WriteProfile(profile)) { lock (_gate) _pressed = false; return; }
+        if (PanelIsOpen) return; // opened just now: not started under it
         _written = null; // Auto starts afresh after this
         try
         {
@@ -231,7 +232,7 @@ internal sealed class LsController : IDisposable
         _wake.Set();
     }
 
-    private static bool IsLossless(IntPtr window)
+    internal static bool IsLossless(IntPtr window)
     {
         try { using var p = Process.GetProcessById((int)Native.PidOf(window)); return p.ProcessName.Equals(ProcessName, StringComparison.OrdinalIgnoreCase); }
         catch { return false; }
@@ -324,6 +325,7 @@ internal sealed class LsController : IDisposable
         if (File.Exists(SettingsFile)) CloseAll(); // not one that the user is opening for the first time
         _ours = false;
         if (!WriteProfile(profile!)) return;
+        if (PanelIsOpen) return; // opened just now (or the Game Bar, the task view): not started under it
         _written = text;
         try
         {
@@ -434,10 +436,11 @@ internal sealed class LsController : IDisposable
         {
             try
             {
-                foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
-                // One that is only just starting has no window to be closed yet: asked again, and not waited for so long. Left alone,
-                // its window would come up over the game a moment later.
+                // One that is only just starting has no window to be closed yet, and takes the front as soon as it has one:
+                // ended at once, before it gets that far. With its window there it is asked, but not waited for so long.
                 var starting = _ours && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(4);
+                if (starting && !WindowsOf((uint)p.Id).Any(IsWindowVisible)) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] was only just starting; ended at once"); continue; }
+                foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
                 for (var i = 0; starting && i < 5 && !p.WaitForExit(200); i++)
                     foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
                 if (!p.WaitForExit(starting ? 1 : 4000)) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] did not close; ended it"); }

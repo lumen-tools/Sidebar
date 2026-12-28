@@ -49,6 +49,7 @@ internal sealed class PanelInput : IDisposable
     }
 
     public bool UserLeaves => _guard.UserLeaves;
+    public bool Settling => _guard.Settling;
 
     public void HidePointer() { if (!_ended && _pointer.IsVisible) _pointer.MoveTo(-32000, -32000); }
 
