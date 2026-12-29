@@ -12,10 +12,10 @@ namespace Sidebar;
 /// </summary>
 internal static class GameBarQuestion
 {
-    private const int Patience = 150, Tap = 80;
+    private const int Patience = 150, Short = 50, Tap = 80;
     private const ushort Directions = 0x000F;
-    private static IntPtr _known;
-    private static bool _isBar;
+    private static IntPtr _known, _other;
+    private static long _otherAt;
 
     /// <summary>
     /// The question that is in front (zero: none). It is shown in the Game Bar's own window: as the Game Bar that window lies over
@@ -29,12 +29,15 @@ internal static class GameBarQuestion
             if (front == IntPtr.Zero || !Native.IsAppFrame(front)) return _known = IntPtr.Zero;
             if (front != _known)
             {
+                // Another app: asked again now and then only, the same frame can show the Game Bar a moment later.
+                if (front == _other && Environment.TickCount64 - _otherAt < 100) return IntPtr.Zero;
+                (_other, _otherAt) = (front, Environment.TickCount64);
                 var name = Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "");
                 if (name.Length == 0 || name.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero; // still empty
-                _isBar = name.Equals("GameBar.exe", StringComparison.OrdinalIgnoreCase);
+                if (!name.Equals("GameBar.exe", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
                 _known = front;
             }
-            return _isBar && ((long)Native.GetWindowLongPtr(front, Native.GWL_EXSTYLE) & Native.WS_EX_NOACTIVATE) == 0 ? front : IntPtr.Zero;
+            return ((long)Native.GetWindowLongPtr(front, Native.GWL_EXSTYLE) & Native.WS_EX_NOACTIVATE) == 0 ? front : IntPtr.Zero;
         }
     }
 
@@ -63,8 +66,6 @@ internal static class GameBarQuestion
         var held = Points(now);
         var pressed = held && !pad.Held;
         pad.Held = held;
-        if (pad.Moves) return now;
-
         var rest = Without(now, all: pad.Alone);
         if (pressed)
         {
@@ -81,16 +82,18 @@ internal static class GameBarQuestion
         {
             if (moved) return Alone(pad, place, time);
             // Only once it was really looked after the press; if Windows does not answer at all, it is passed on in the end.
-            if (time - pad.Since >= Patience && Interlocked.Read(ref _looked) - pad.Since >= Patience / 2 || time - pad.Since >= 1500) pad.Sent = time;
+            // Where the virtual one was needed before, it is waited for less, but never not at all: the real one may do it again.
+            var patience = pad.Moves ? Short : Patience;
+            if (time - pad.Since >= patience && Interlocked.Read(ref _looked) - pad.Since >= patience / 2 || time - pad.Since >= 1500) pad.Sent = time;
             return rest;
         }
-        if (moved)
+        // Its press shows within a few milliseconds; what moves later was another press.
+        if (moved && !pad.Moves && time - pad.Sent <= 60)
         {
             Log.Info($"[controller] place {place + 1}: Windows' question is steered by the virtual controller ({time - pad.Sent} ms after its press)");
-            (pad.Moves, pad.Alone, pad.Since) = (true, false, 0);
-            return now;
+            (pad.Moves, pad.Alone) = (true, false);
         }
-        if (time - pad.Sent >= Patience) { pad.Since = 0; return rest; } // the end of the list, or nothing to choose
+        if (time - pad.Sent >= Patience) { pad.Since = 0; return rest; }
         if (held) return now;
         if (time - pad.Sent >= Tap) return rest;
         var tap = pad.Pressed;
@@ -101,7 +104,7 @@ internal static class GameBarQuestion
     private static Native.XINPUT_GAMEPAD Alone(Pad pad, int place, long time)
     {
         if (!pad.Alone) Log.Info($"[controller] place {place + 1}: Windows' question is steered by the real controller ({time - pad.Since} ms after the press), the virtual one is silent");
-        (pad.Alone, pad.Since) = (true, 0);
+        (pad.Alone, pad.Moves, pad.Since) = (true, false, 0);
         return default;
     }
 
