@@ -586,6 +586,7 @@ public sealed class PanelWindow : Window
         if (_open || _minimizing) return;
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
         _returnFocusTo = Native.GetForegroundWindow();
+        _taskView = Native.IsTaskView(_returnFocusTo, RealPad.InXboxMode) ? _returnFocusTo : IntPtr.Zero;
         _openedOverGame = gameWindow != IntPtr.Zero && Native.PidOf(gameWindow) is var gamePid && gamePid != 0 && gamePid == Native.PidOf(_returnFocusTo);
         if (!_openedOverGame && Native.IsWindow(gameWindow) && !Native.IsIconic(gameWindow) && HelperInFront() is not null)
         {
@@ -866,6 +867,7 @@ public sealed class PanelWindow : Window
             if (game != IntPtr.Zero && Native.InFront(Native.PidOf(game))) KeepFocusOnGame(Native.GetForegroundWindow(), false);
             return;
         }
+        if (_taskView != IntPtr.Zero && ReturnsToTaskView) { ReturnToTaskView(_taskView); return; }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
@@ -873,6 +875,32 @@ public sealed class PanelWindow : Window
         GiveFocus(back);
         KeepFocusOnGame(back, _openedOverGame);
     }
+
+    private IntPtr _taskView; // the panel was opened from it
+    /// <summary>For tests.</summary>
+    internal static bool ReturnsToTaskView { get; set; } = true;
+
+    /// <summary>
+    /// Opened from the task view, the panel goes back to it. If Windows has closed the view meanwhile, as it does when another
+    /// window takes the focus, it is opened again.
+    /// </summary>
+    private async void ReturnToTaskView(IntPtr view)
+    {
+        bool There() => Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode);
+        var shown = Native.IsWindow(view) && IsWindowVisible(view) && DwmGetWindowAttribute(view, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0;
+        if (shown)
+        {
+            GiveFocus(view);
+            for (var i = 0; i < 6 && !There(); i++) await Task.Delay(50);
+        }
+        if (There()) { await Task.Delay(300); shown = There(); }
+        else shown = false;
+        if (shown) { Log.Info("[panel] back to the task view"); return; }
+        if (_open || Leaving()) return;
+        foreach (var (key, up) in new (byte, bool)[] { (0x5B, false), (0x09, false), (0x09, true), (0x5B, true) }) keybd_event(key, 0, up ? 2u : 0, 0);
+        Log.Info("[panel] Windows had closed the task view: opened again");
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
 
     /// <summary>
     /// A game in exclusive full screen minimizes itself when the panel takes the focus. Closed with the hotkey, B or the
