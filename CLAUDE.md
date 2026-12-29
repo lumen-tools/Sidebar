@@ -19,10 +19,10 @@
 
 ## Whose frames the overlay shows while a shader is on
 
-- RTSS can draw its overlay in WinGlass's window (seen by the owner with PCSX2: the overlay lies unshaded above the shader). RTSS's own `Framerate` is then WinGlass's, not the game's.
-- **With *Show generated frames* on, the numbers and the graph are the game's.** The "(Generated frames)" overlays take them from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales. `winglass.exe` is in `kOwnHelpers` (`engines/overlay/ltmh-embedded.patch`) and is never counted: it must stay there.
-- With it off, RTSS's own count is shown. LT MangoHud never counts WinGlass. The log tells whose frames it is: `RTSS overlay shows the frames of ...`.
-- Read from the code, not measured with PCSX2.
+- **The game's, not WinGlass's.** With *Show generated frames* on, the RTSS overlay takes frame rate and graph from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales. `winglass.exe` is in `kOwnHelpers` (`engines/overlay/ltmh-embedded.patch`) and is never counted: it must stay there. LT MangoHud as the overlay engine counts the same way.
+- With it off, RTSS's own count is shown. The owner compared both with PCSX2 and a shader (December 2026): frame rate and graph are exactly the same, and both follow the FPS limit.
+- With PCSX2 the RTSS overlay lies unshaded above the shader (seen by the owner).
+- The log tells whose frames are counted: `RTSS overlay shows the frames of ...`.
 
 ## The on-screen keyboard and uiAccess
 

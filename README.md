@@ -106,11 +106,10 @@ pacing and the FPS counter are exactly Lossless Scaling's.
   frames* on the Overlay page (on by default), FPS, frame times and 1% low come from the frames Windows reports as shown on screen
   (counted by Sidebar's LT MangoHud, which runs unseen for it): Lossless Scaling's while it scales, otherwise the game's.
   NVIDIA Smooth Motion and AMD AFMF are counted if the graphics driver reports their frames. LT MangoHud needs no switch.
-- **With a shader, the overlay shows the game's values, not the shader's.** The shader is drawn by WinGlass, a program of its own, and
-  RTSS can draw its overlay in WinGlass's window. With *Show generated frames* **on** (default), the RTSS overlay's frame rate and
-  frame-time graph still come from the game: Sidebar counts them there and never counts WinGlass. While Lossless Scaling scales, they
-  are Lossless Scaling's frames. With *Show generated frames* **off**, RTSS shows its own count, which can then be WinGlass's.
-  LT MangoHud always counts the game (or Lossless Scaling), never WinGlass.
+- **With a shader, the overlay shows the game's values, not the shader's.** The shader is drawn by WinGlass, a program of its own.
+  The frame rate and the frame-time graph still come from the game (or from Lossless Scaling while it scales), with both overlay
+  engines. With *Show generated frames* on (default), Sidebar counts the game itself and never counts WinGlass. There is no need to
+  change the overlay engine for a shader.
 - **Lossless Scaling's own settings** outside the profiles (hotkey, theme, language) stay yours: it is the same program.
 - **Never started yet:** a freshly installed Lossless Scaling has no settings until it has run once. Sidebar then shows
   *Start Lossless Scaling once*; start it once yourself (through Steam), then switch it on in Sidebar again.
