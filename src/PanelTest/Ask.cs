@@ -33,31 +33,24 @@ static class AskTest {
    var names2=mine.Select(p=>{var h=CreateFileW(p,0xC0000000,3,0,3,0,0);var n=h==-1?null:Handles.NameOf(h,1500);if(h!=-1)CloseHandle(h);return n;}).OfType<string>().ToHashSet(); I("names "+string.Join(" ",names2)); Process.EnterDebugMode();
    string Has(){ var l=new HashSet<string>(); foreach(var g in Handles.All().GroupBy(h=>h.Pid)){ if(g.Key<=4||g.Key==Environment.ProcessId)continue; var hp=OpenProcess(0x40,false,g.Key); if(hp==0)continue; string pn; try{pn=Process.GetProcessById((int)g.Key).ProcessName;}catch{pn="?";} if(pn is "dwm" or "explorer" or "GameBar" or "ShellHost" or "svchost" or "GameBarFTServer" or "XboxGameBarWidgets" or "RuntimeBroker")foreach(var h in g){ if(!DuplicateHandle(hp,h.Handle,GetCurrentProcess(),out var copy,0,false,2))continue; if(GetFileType(copy)==0||true){ var nm=Handles.NameOf(copy,40); if(nm!=null&&names2.Contains(nm))l.Add(pn+" "+g.Key); } CloseHandle(copy); } CloseHandle(hp); } return string.Join(", ",l); }
    I("HAS before: "+Has());
-   foreach(var p in mine){ var h=CreateFileW(p,0x00040000|0x00020000,3,0,3,0,0); if(h==-1){I("deny: open "+Marshal.GetLastWin32Error()+" "+p.Replace('{','('));continue;} ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P(A;;GA;;;S-1-5-90-0)",1,out var sd,0); I($"deny app packages: {SetKernelObjectSecurity(h,4,sd)} {Marshal.GetLastWin32Error()} "+p.Replace('{','(')); CloseHandle(h); }
+   foreach(var p in mine){ var h=CreateFileW(p,0x00040000|0x00020000,3,0,3,0,0); if(h==-1){I("deny: open "+Marshal.GetLastWin32Error()+" "+p.Replace('{','('));continue;} ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P(A;;GA;;;S-1-5-90-1000)",1,out var sd,0); I($"deny app packages: {SetKernelObjectSecurity(h,4,sd)} {Marshal.GetLastWin32Error()} "+p.Replace('{','(')); CloseHandle(h); }
    foreach(var p in mine){var h=CreateFileW(p,0xC0000000,3,0,3,0,0); I("can still be opened: "+(h!=-1)+" "+Marshal.GetLastWin32Error()); if(h!=-1)CloseHandle(h);}
    foreach(var n in new[]{"GameBar","GameBarFTServer","XboxGameBarWidgets","ShellHost","StartMenuExperienceHost","SearchHost","ShellExperienceHost","explorer"})Kill(n); Thread.Sleep(3000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000); I("HAS after: "+Has());
    string Foc(){ try{ var e=System.Windows.Automation.AutomationElement.FocusedElement; return e==null?"-":string.Join(".",e.GetRuntimeId())+"~"+(e.Current.Name.Length>22?e.Current.Name[..22]:e.Current.Name)+"/"+e.Current.ControlType.ProgrammaticName.Replace("ControlType.",""); }catch(Exception x){return "?"+x.GetType().Name;} }
    string Nice(string f)=>f.Contains('~')?f[(f.IndexOf('~')+1)..]:f;
    void One(IXbox360Controller p,Xbox360Button b){ p.SetButtonState(b,true);p.SubmitReport();Thread.Sleep(80);p.SetButtonState(b,false);p.SubmitReport();Thread.Sleep(650); }
    void Both(Xbox360Button b){ two.SetButtonState(b,true);two.SubmitReport();Thread.Sleep(5);pad.SetButtonState(b,true);pad.SubmitReport();Thread.Sleep(80);two.SetButtonState(b,false);two.SubmitReport();Thread.Sleep(5);pad.SetButtonState(b,false);pad.SubmitReport();Thread.Sleep(650); }
-   void App(string name,Action open,Action close){ try{ open(); Thread.Sleep(9000); var fw=Native.GetForegroundWindow(); I($"APP {name}: front {F()}"); GuideTest.Pic("app"+name.Replace(" ",""));
-     // the way with the virtual one alone; the direction and the place that give four different steps
-     foreach(var (d,u) in new[]{(Xbox360Button.Down,Xbox360Button.Up),(Xbox360Button.Right,Xbox360Button.Left)}){ var way=new List<string>{Foc()}; for(var i=0;i<4;i++){One(pad,d);way.Add(Foc());} I($"   {name} alone {d}: "+string.Join(" > ",way.Select(Nice))); var at=-1; for(var i=0;i<3;i++)if(way[i]!=way[i+1]&&way[i+1]!=way[i+2]&&way[i]!=way[i+2]){at=i;break;} if(at<0)continue;
-       for(var i=4;i>at;i--)One(pad,u); if(Foc()!=way[at]){ I($"   {name}: not back, on {Nice(Foc())}"); continue; }
-       One(two,d); var r=Foc(); I($"RESULT {name}: the real one alone -> {(r==way[at]?"nothing":r==way[at+1]?"one step":r==way[at+2]?"two steps":Nice(r))}"); if(r!=way[at])One(pad,u); if(Foc()!=way[at]){ I("   not back"); continue; }
-       Both(d); r=Foc(); I($"RESULT {name}: both -> {(r==way[at]?"nothing":r==way[at+1]?"ONE STEP":r==way[at+2]?"TWO STEPS":Nice(r))}"); break; }
-    }catch(Exception x){I(name+" "+x.GetType().Name+" "+x.Message);} try{close();}catch{} Thread.Sleep(2500); }
    void Go(string u)=>Process.Start(new ProcessStartInfo(u){UseShellExecute=true});
-   App("question",()=>Go(string.Format(shapes[0],names[0],Uri.EscapeDataString(Guid.NewGuid().ToString("B")))),()=>FseTest.Keys(0x1B));
-   App("settings",()=>{Go("ms-settings:bluetooth");Thread.Sleep(4000);FseTest.Keys(0x09);FseTest.Keys(0x09);},()=>Kill("SystemSettings"));
-   App("settings home",()=>{Go("ms-settings:display");Thread.Sleep(4000);FseTest.Keys(0x09);},()=>Kill("SystemSettings"));
-   App("store",()=>Go("ms-windows-store://home"),()=>Kill("WinStore.App"));
-   App("xbox app",()=>Go("xbox:"),()=>{Kill("XboxPcApp");Kill("XboxPcAppFT");});
-   App("calculator",()=>Go("calculator:"),()=>Kill("CalculatorApp"));
-   App("clock",()=>Go("ms-clock:"),()=>Kill("Time"));
-   App("start menu",()=>FseTest.Keys(0x5B),()=>FseTest.Keys(0x1B));
-   App("quick settings",()=>FseTest.Keys(0x5B,0x41),()=>FseTest.Keys(0x1B));
-   App("task view",()=>{Process.Start("notepad.exe");Thread.Sleep(1500);Go("ms-settings:");Thread.Sleep(4000);FseTest.Keys(0x5B,0x09);},()=>FseTest.Keys(0x1B));
+   foreach(var p in DriverPad.HidPaths().Where(x=>x.Contains("ig_",StringComparison.OrdinalIgnoreCase)))I("hid "+p.Replace('{','('));
+   string Real(){ for(var i=0;i<4;i++)One(pad,Xbox360Button.Up); One(two,Xbox360Button.Down); return Nice(Foc()); }
+   void Phase(string t){ Go(string.Format(shapes[0],names[0],Uri.EscapeDataString(Guid.NewGuid().ToString("B")))); Thread.Sleep(6000); I($"RAW {t}: front {F()}, has {Has()}; the real one alone brings the choice to: {Real()}; again: {Real()}; dwm {string.Join(",",Process.GetProcessesByName("dwm").Select(p=>p.Id))}"); FseTest.Keys(0x1B); Thread.Sleep(2000); }
+   Phase("1 dwm has it, nobody listens");
+   Kill("dwm"); Thread.Sleep(9000); Phase("2 dwm started anew, cannot open it, nobody listens");
+   if(form=="dlg1"){ RawPad.Listen(); Thread.Sleep(3000); Phase("3 Sidebar listens (registered while it cannot be opened)"); }
+   two.Disconnect(); Thread.Sleep(3000); RawPad.Listen(); Thread.Sleep(1500); before=DriverPad.RealPaths().ToHashSet(StringComparer.OrdinalIgnoreCase); two.Connect(); Thread.Sleep(5000); mine=DriverPad.RealPaths().Where(p=>!before.Contains(p)).ToList(); names2.Clear();
+   foreach(var p in mine){ var h=CreateFileW(p,0xC0000000,3,0,3,0,0); if(h!=-1){var n=Handles.NameOf(h,1500);if(n!=null)names2.Add(n);CloseHandle(h);} h=CreateFileW(p,0x00040000|0x00020000,3,0,3,0,0); if(h==-1)continue; ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P(A;;GA;;;S-1-5-90-1000)",1,out var sd,0); I("shut "+SetKernelObjectSecurity(h,4,sd)); CloseHandle(h); }
+   Kill("GameBar"); Kill("GameBarFTServer"); Thread.Sleep(2500); Phase("4 connected while Sidebar listens, dwm has it");
+   Kill("dwm"); Thread.Sleep(9000); Phase("5 the same, dwm started anew and cannot open it, Sidebar listens");
    I("HAS at the end: "+Has());
    on=false; return; }
   for(var n=0;n<4;n++){ I("===== round "+n+" "+form); GuideTest.Pic("before"+form+n);
