@@ -582,6 +582,7 @@ internal sealed class ControllerBridge : IDisposable
         timeBeginPeriod(1);
         try
         {
+            var wasOpen = false;
             while (_running)
             {
                 if (_suspended) { Thread.Sleep(100); continue; }
@@ -598,7 +599,8 @@ internal sealed class ControllerBridge : IDisposable
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
                 var open = (PanelOpen || CursorOn) && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
-                var answers = !_leftAlone && GameBarQuestion.RealAnswers(DriverPad.RealXboxPaths);
+                _question = _leftAlone ? IntPtr.Zero : GameBarQuestion.InFront;
+                if (_question == IntPtr.Zero) GameBarQuestion.Gone();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -606,11 +608,10 @@ internal sealed class ControllerBridge : IDisposable
                         // Left alone are only the Xbox controllers; a PlayStation one may also just be away for a moment.
                         if (_leftAlone && !DriverPad.IsSony((uint)place) && _virtual[place] is null) continue;
                         any = true;
-                        var silent = open || answers && !DriverPad.IsSony((uint)place);
-                        Pass(place, silent, _wasSilent[place]);
-                        _wasSilent[place] = silent;
+                        Pass(place, open, wasOpen);
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
+                wasOpen = open;
                 if (Environment.TickCount64 - _keptPlaces >= 250) KeepPlaces();
                 Thread.Sleep(any ? 1 : 50);
             }
@@ -619,7 +620,8 @@ internal sealed class ControllerBridge : IDisposable
         finally { timeEndPeriod(1); }
     }
 
-    private readonly bool[] _wasSilent = new bool[4];
+    private readonly Native.XINPUT_GAMEPAD[] _let = new Native.XINPUT_GAMEPAD[4];
+    private IntPtr _question; // of Windows, see GameBarQuestion
     private const int SettleMs = 2500;
     private List<int> VirtualSlots => Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]).ToList();
     private long _keptPlaces;
@@ -677,6 +679,16 @@ internal sealed class ControllerBridge : IDisposable
         {
             // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
             if (!wasOpen || changed) { Neutral(pad); pad.SetButtonState(Xbox360Button.Guide, xbox); pad.SubmitReport(); }
+            return;
+        }
+        if (_question != IntPtr.Zero)
+        {
+            // What is let through changes also while the controller itself reports nothing new.
+            var let = GameBarQuestion.Let(_question, place, state.Gamepad);
+            if (!wasOpen && _packet[place] == 0 && let.Equals(_let[place])) return;
+            (_let[place], _packet[place]) = (let, 0); // all of it once the question is gone
+            Copy(let, pad);
+            pad.SubmitReport();
             return;
         }
         if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
