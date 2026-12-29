@@ -19,7 +19,8 @@ internal sealed class SteamInput : IDisposable
     private static string Marker => Path.Combine(AppPaths.DataDir, "steam-input-held");
     private readonly AutoResetEvent _signal = new(false);
     private readonly Thread _thread;
-    private volatile bool _running = true, _wanted;
+    private volatile bool _running = true, _panel, _late;
+    private bool _wanted => _panel || _late;
     private bool _held;
 
     /// <summary>True if a Steam started at this time can see the real controller. Set by App from ControllerBridge.</summary>
@@ -29,13 +30,77 @@ internal sealed class SteamInput : IDisposable
     {
         _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.SteamInput" };
         _thread.Start();
+        new Thread(WatchLate) { IsBackground = true, Name = "Sidebar.SteamLate" }.Start();
+    }
+
+    // ---------- Steam that has not noticed that it is no longer in front ----------
+    //
+    // Steam finds out by itself what is in front, and now and then only seconds later: until then it goes on being steered
+    // behind the task view or Windows' question before Xbox mode. Which layout it uses at the moment is in its own log. Only if
+    // that is still its interface's although one of these is in front, it is told to use none, until something else is in front.
+
+    private const int LateMs = 200;
+
+    private void WatchLate()
+    {
+        var since = 0L;
+        while (_running)
+        {
+            Thread.Sleep(50);
+            try
+            {
+                if (!OnSurface(Native.GetForegroundWindow())) { since = 0; if (_late) { _late = false; _signal.Set(); } continue; }
+                if (since == 0) since = Environment.TickCount64;
+                if (_late || _panel || Environment.TickCount64 - since < LateMs || !ThinksItIsInFront()) continue;
+                Log.Info($"[steam] still takes itself for the program in front {Environment.TickCount64 - since} ms after {Native.ClassOf(Native.GetForegroundWindow())} came: it is given no controller until something else is in front");
+                _late = true;
+                _signal.Set();
+            }
+            catch (Exception ex) { Log.Once("steam-late", "[steam] could not be asked what it takes for the program in front: " + ex.Message); Thread.Sleep(1000); }
+        }
+    }
+
+    /// <summary>The task view, or a window of the Game Bar that is really in front (Windows' question before Xbox mode).</summary>
+    private static bool OnSurface(IntPtr front) => front != IntPtr.Zero && (Native.IsTaskView(front, RealPad.InXboxMode)
+        || Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "").Equals("GameBar.exe", StringComparison.OrdinalIgnoreCase));
+
+    private string? _log;
+    private long _logLength = -1;
+    private bool _logSays;
+
+    private bool ThinksItIsInFront()
+    {
+        if (_log is null)
+        {
+            using var steam = Steam();
+            if (Path.GetDirectoryName(steam?.MainModule?.FileName) is not { } folder) return false;
+            _log = Path.Combine(folder, "logs", "controller_ui.txt");
+        }
+        if (!File.Exists(_log)) return false;
+        using var file = new FileStream(_log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.Length == _logLength) return _logSays;
+        _logLength = file.Length;
+        file.Seek(-Math.Min(file.Length, 16384), SeekOrigin.End);
+        using var reader = new StreamReader(file);
+        return _logSays = IsItsInterface(reader.ReadToEnd().Split('\n'));
+    }
+
+    /// <summary>From the end of Steam's log: the layout in use is that of its own interface.</summary>
+    internal static bool IsItsInterface(IEnumerable<string> lines)
+    {
+        var its = false;
+        foreach (var line in lines)
+            if (line.Contains("Reverting to default", StringComparison.Ordinal) || line.Contains("Controller 0 disconnected", StringComparison.Ordinal)) its = false;
+            else if (line.Contains("] Loaded Config for ", StringComparison.Ordinal) && line.IndexOf("App ID ", StringComparison.Ordinal) is > 0 and var at)
+                its = line.AsSpan(at + 7).StartsWith("769,", StringComparison.Ordinal);
+        return its;
     }
 
     public void PanelChanged(bool open)
     {
         // Told again although nothing changed (the button that closed the panel is let go): that must not cut GiveBack's pause short.
-        if (!open && !_wanted) return;
-        _wanted = open;
+        if (!open && !_panel) return;
+        _panel = open;
         _signal.Set();
     }
 
@@ -74,10 +139,10 @@ internal sealed class SteamInput : IDisposable
     private void Hold()
     {
         using var steam = Steam();
-        if (steam is null || !SeesController(steam.StartTime.ToUniversalTime())) return;
+        if (steam is null || !_late && !SeesController(steam.StartTime.ToUniversalTime())) return;
         File.WriteAllText(Marker, "");
         _held = true;
-        if (Tell(steam, Nothing)) Log.Once("steam-held", "[steam] panel open: Steam does not follow the controller");
+        if (Tell(steam, Nothing)) Log.Once("steam-held", "[steam] panel open or Steam too late: it does not follow the controller");
     }
 
     private void GiveBack()
@@ -168,8 +233,8 @@ internal sealed class SteamInput : IDisposable
 
     public void Dispose()
     {
-        _wanted = false;
         _running = false;
+        _panel = _late = false;
         _signal.Set();
         if (!_thread.Join(1500)) return; // the next start gives it back (Marker)
         try { if (_held) GiveBack(); } catch (Exception ex) { Log.Error("[steam] controller could not be given back", ex); }
