@@ -34,7 +34,7 @@ jobs:
           Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
           $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
-          try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'dialog ${{ matrix.mode }}' -PassThru } catch { "T EXC start $_" }
+          try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'band ${{ matrix.mode }}' -PassThru } catch { "T EXC start $_" }
           if ($p -and !$p.WaitForExit(900000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
           Get-Content "$env:TEMP\uia.txt"
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
