@@ -1,20 +1,21 @@
-using System.Diagnostics;
 using System.IO;
+using System.Windows.Automation;
 
 namespace Sidebar;
 
 /// <summary>
 /// Windows' questions on the way into and out of Xbox mode ("Restart for better performance") are ordinary windows of the
-/// Game Bar. Windows' window manager (dwm) steers them with every controller it has open, also with a real one it opened
-/// before that was hidden: beside the virtual one every press makes two steps. It cannot be taken from dwm, that ends it.
-/// So while such a question is in front and dwm has the real controller, the virtual one is silent.
+/// Game Bar, and Windows steers them with every controller it knows, also with a real one that is hidden from the programs:
+/// beside the virtual one every press makes two steps. Which way the real one takes there depends on the controller, so it is
+/// not asked for. It is looked at what happens: a direction is given to the virtual controller only if the chosen button has
+/// not changed by itself.
 /// </summary>
 internal static class GameBarQuestion
 {
-    private static IntPtr _known, _asked;
+    private const int Patience = 300, Tap = 80;
+    private const ushort Directions = 0x000F;
+    private static IntPtr _known;
     private static bool _isBar;
-    private static long _askedAt;
-    private static volatile bool _answers, _asking;
 
     /// <summary>
     /// The question that is in front (zero: none). It is shown in the Game Bar's own window: as the Game Bar that window lies over
@@ -37,37 +38,101 @@ internal static class GameBarQuestion
         }
     }
 
-    /// <summary>A question is in front, and the real controllers steer it by themselves. Asked all the time, by one thread.</summary>
-    public static bool RealAnswers(Func<List<string>> paths)
+    /// <summary>One controller in front of one question.</summary>
+    private sealed class Pad
     {
-        var question = InFront;
-        if (question == IntPtr.Zero) { _asked = IntPtr.Zero; _answers = false; return false; }
-        var now = Environment.TickCount64;
-        if (_asking || question == _asked && now - _askedAt < 1000) return _answers && question == _asked;
-        var first = question != _asked;
-        if (first) _answers = false;
-        (_asked, _askedAt, _asking) = (question, now, true);
-        Task.Run(() =>
+        public bool Held, Moves, Alone;             // a direction is held; the virtual one is needed; the real one is enough
+        public long Since, Sent;                    // the press that is waited for (0: none), and when it was given to the virtual one
+        public string? Chosen;
+        public Native.XINPUT_GAMEPAD Pressed;
+    }
+    private static readonly Pad[] Pads = [new(), new(), new(), new()];
+    private static IntPtr _question;
+
+    /// <summary>What the virtual controller may show of the real one's state while this question is in front. By one thread.</summary>
+    public static Native.XINPUT_GAMEPAD Let(IntPtr question, int place, Native.XINPUT_GAMEPAD now)
+    {
+        if (question != _question)
         {
-            try
+            _question = question;
+            for (var i = 0; i < Pads.Length; i++) Pads[i] = new Pad { Held = true }; // what is held already does not count
+            Watch(question);
+        }
+        var pad = Pads[place];
+        var time = Environment.TickCount64;
+        var held = Points(now);
+        var pressed = held && !pad.Held;
+        pad.Held = held;
+        if (pad.Moves) return now;
+
+        var rest = Without(now, all: pad.Alone);
+        if (pressed)
+        {
+            // Also while the one before is still waited for: this one counts.
+            (pad.Since, pad.Sent, pad.Chosen, pad.Pressed) = (time, 0, _chosen, now);
+            return rest;
+        }
+        if (pad.Since == 0) return rest;
+        if (pad.Chosen is null && pad.Sent == 0 && _chosen is not null) { pad.Since = 0; return rest; } // just opened: not known what this one did
+        var moved = pad.Chosen is not null && _chosen is { } its && its != pad.Chosen;
+        if (pad.Sent == 0)
+        {
+            if (moved)
             {
-                var has = ManagerHas(paths());
-                if (first || has != _answers) Log.Info($"[controller] Windows' question is in front: {(has ? "its window manager has the real controller, the virtual one is silent" : "only the virtual controller answers it")}");
-                _answers = has;
+                if (!pad.Alone) Log.Info($"[controller] place {place + 1}: Windows' question is steered by the real controller ({time - pad.Since} ms after the press), the virtual one is silent");
+                (pad.Alone, pad.Since) = (true, 0);
             }
-            catch (Exception ex) { _answers = false; Log.Once("question", "[controller] Windows' question: " + ex.Message); }
-            finally { _asking = false; }
-        });
-        return !first && _answers;
+            else if (time - pad.Since >= Patience) pad.Sent = time;
+            return Without(now, all: pad.Alone);
+        }
+        if (moved)
+        {
+            Log.Info($"[controller] place {place + 1}: Windows' question is steered by the virtual controller ({time - pad.Sent} ms after its press)");
+            (pad.Moves, pad.Alone, pad.Since) = (true, false, 0);
+            return now;
+        }
+        if (time - pad.Sent >= Patience) { pad.Since = 0; return rest; } // the end of the list, or nothing to choose
+        if (held) return now;
+        if (time - pad.Sent >= Tap) return rest;
+        var tap = pad.Pressed;
+        tap.wButtons = (ushort)(tap.wButtons & Directions | rest.wButtons);
+        return tap;
     }
 
-    /// <summary>The window manager has every one of these controllers open. It is only looked at.</summary>
-    internal static bool ManagerHas(List<string> paths)
+    private static bool Points(Native.XINPUT_GAMEPAD p) => (p.wButtons & Directions) != 0 || Math.Abs((int)p.sThumbLX) > 12000 || Math.Abs((int)p.sThumbLY) > 12000;
+
+    /// <summary>Without its directions; with all, only the Xbox button is left.</summary>
+    private static Native.XINPUT_GAMEPAD Without(Native.XINPUT_GAMEPAD p, bool all)
     {
-        if (paths.Count == 0) return false;
-        var pids = Process.GetProcessesByName("dwm").Select(p => { using (p) return (uint)p.Id; }).ToList();
-        Process.EnterDebugMode(); // it runs as a user of its own
-        try { return paths.All(path => Handles.At([path], pids, close: false).Any(who => who.Equals("dwm.exe", StringComparison.OrdinalIgnoreCase))); }
-        finally { Process.LeaveDebugMode(); }
+        if (all) return new Native.XINPUT_GAMEPAD { wButtons = (ushort)(p.wButtons & 0x0400) };
+        p.wButtons &= unchecked((ushort)~Directions);
+        p.sThumbLX = p.sThumbLY = 0;
+        return p;
     }
+
+    private static volatile string? _chosen;
+
+    /// <summary>Keeps looking which button is chosen, as long as this question is in front.</summary>
+    private static void Watch(IntPtr question)
+    {
+        _chosen = null;
+        if (question == IntPtr.Zero) return;
+        new Thread(() =>
+        {
+            Log.Info("[controller] Windows' question is in front");
+            while (_question == question)
+            {
+                try
+                {
+                    var chosen = AutomationElement.FocusedElement is { } its ? string.Join(".", its.GetRuntimeId()) : null;
+                    if (_question == question) _chosen = chosen;
+                }
+                catch { } // it closes at this moment
+                Thread.Sleep(15);
+            }
+        }) { IsBackground = true, Name = "Sidebar.Question" }.Start();
+    }
+
+    /// <summary>No question is in front any more.</summary>
+    public static void Gone() => _question = IntPtr.Zero;
 }
