@@ -22,7 +22,10 @@
 - A hidden program is only that program, never those it starts or in its folder (both engines). LT MangoHud's own rule was wider: with EmulationStation hidden, PCSX2 had no overlay and was not counted either, so the RTSS overlay fell back to RTSS's own count, with *Show generated frames* on and off (December 2026). The overlay's log (`overlay\MangoHud\app.log`) tells it: `bypassed`.
 - With *Show generated frames* on, the RTSS overlay takes frame rate and graph from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales, never `winglass.exe` (`kOwnHelpers`). The log tells whose: `RTSS overlay shows the frames of ...`, and `counted for ...` in `app.log`.
 
-## The on-screen keyboard and uiAccess
+## uiAccess and what lies above what (measured, December 2026)
 
-- Sidebar has uiAccess: its topmost windows, and dialogs owned by them, lie above **everything**, also above Windows' on-screen keyboard. Never show a dialog of Windows from Sidebar.exe itself: `FileDialogs` lets `SidebarStart.exe` (no uiAccess) show it.
+- Sidebar has uiAccess: its topmost windows lie in band 2 (`GetWindowBand`), above **everything** of Windows: the on-screen keyboard (band 3), the task view, Start, the Game Bar.
+- **Every program Sidebar starts inherits uiAccess**, also `SidebarStart.exe`, WinGlass and Lossless Scaling: with *Input: Game* the shader's picture hid the keyboard and the task view. So whatever is to lie above the game only is started with `CleanStart` (a copy of Sidebar's token with `TokenUIAccess` 0; an elevated administrator may do that).
+- LT MangoHud and Live Meter keep it on purpose: they must lie above the shader.
+- Never show a dialog of Windows from Sidebar.exe itself: `FileDialogs` lets `SidebarStart.exe` show it, by `CleanStart`.
 - The panel ends above the keyboard while it is out (`PanelWindow.MakeRoomForKeyboard`, `TouchKeyboard`).

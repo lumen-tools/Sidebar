@@ -175,12 +175,7 @@ internal sealed class ShaderEngine : IEngine, IDisposable, IDesktopCounterpart
             var look = Look(settings);
             var focus = target?.Window ?? Native.GetForegroundWindow();
             DesktopCloser.Close(DesktopCloser.WinGlass);
-            _process = Process.Start(new ProcessStartInfo(_exe)
-            {
-                UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(_exe)!,
-                ArgumentList = { "-embedded", _dataDir, "-monitor", screen, "-fullscreen", profile },
-            });
+            _process = CleanStart.Run(_exe, ["-embedded", _dataDir, "-monitor", screen, "-fullscreen", profile]);
             ChildProcesses.Add(_process, "WinGlass");
             _runningFor = key;
             _sentLook = look;
