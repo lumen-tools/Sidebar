@@ -2,7 +2,7 @@ name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
   rtss:
-    strategy: { fail-fast: false, matrix: { scope: [game, global] } }
+    strategy: { fail-fast: false, matrix: { scope: [ltmh] } }
     runs-on: windows-latest
     timeout-minutes: 25
     env: { GH_TOKEN: "${{ github.token }}" }
@@ -24,18 +24,19 @@ jobs:
           $app="$env:ProgramFiles\Sidebar"; if(!(Test-Path $app)){ $app=(Get-ChildItem "$env:ProgramFiles","${env:ProgramFiles(x86)}","$env:LOCALAPPDATA\Programs" -Filter SidebarStart.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName }; "T app $app"
           $data="$env:LOCALAPPDATA\Sidebar"; New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\setup-done" x
           function Pic($n){ $s=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $s.Width,$s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "T PIC $n " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
-          foreach($gen in 'true','false'){
+          foreach($v in 'games|false','always|false','always|true'){ $md,$sh=$v.Split('|')
             Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows,EncoderServer*,fpsgame -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
-            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"rtss","OverlayGeneratedFrames":'+$gen+',"Shader":true,"ShaderScope":"${{ matrix.scope }}","ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
-            Remove-Item "$data\log.txt" -ErrorAction SilentlyContinue
-            Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 25
-            "T ===== generated frames $gen; running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"
-            $g=Start-Process out\fpsgame.exe -ArgumentList 'run 37' -PassThru; Start-Sleep 28
-            "T running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows,fpsgame -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"
-            "T -- free"; out\fpsgame.exe list; Pic "g$($gen)_a"; Start-Sleep 1; Pic "g$($gen)_b"
-            Get-Process WinGlass -ErrorAction SilentlyContinue | % { "T WinGlass modules $(($_.Modules | ? { $_.ModuleName -match 'RTSS' } | % { $_.ModuleName }) -join ' ')" }
-            out\fpsgame.exe limit "$data\rtss\RTSSHooks64.dll" WinGlass.exe 17; Start-Sleep 9
-            "T -- WinGlass held at 17, the game at 37"; out\fpsgame.exe list; Pic "g$($gen)_c"
-            Get-Content "$data\log.txt" | % { "T LOG $_" }
+            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"rtss","OverlayMode":"games","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
+            Remove-Item "$data\log.txt","$data\overlay\MangoHud\app.log" -ErrorAction SilentlyContinue
+            Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 22
+            $g=Start-Process out\fpsgame.exe -ArgumentList 'run 37' -PassThru; Start-Sleep 14
+            "T ===== mode $md shader $sh; running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"; Pic "l_$($md)_$($sh)_rtss"
+            # as switched over in the panel: Sidebar is started again with the other engine while the game runs
+            Get-Process Sidebar*,RTSS*,LTMangoHudWindows -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"ltmh","OverlayMode":"'+$md+'","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
+            Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 24; Pic "l_$($md)_$($sh)_ltmh"
+            Get-Content "$data\overlay\MangoHud\app.log" | Select-Object -Last 30 | % { "T APP $_" }
+            Get-Content "$data\log.txt" | ? { $_ -match 'overlay|Game|shader|ERROR' } | % { "T LOG $_" }
+            $g.Kill(); Start-Sleep 4; Pic "l_$($md)_$($sh)_desktop"
           }
           exit 0
