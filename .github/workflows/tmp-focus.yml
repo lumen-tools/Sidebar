@@ -1,10 +1,10 @@
 name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
-  twice:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], form: [dlgx] } }
+  bar-t:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 32
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
@@ -27,8 +27,8 @@ jobs:
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
-          $p = Start-Process out\PanelTest.exe -ArgumentList 'ask ${{ matrix.form }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(1080000)) { "T TIMEOUT"; $p.Kill() }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'barstay' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(840000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
@@ -41,3 +41,11 @@ jobs:
           Get-ChildItem C:\Windows\INF -Filter xbox*.inf | % { "T INF $($_.Name)" }
           "T testsigning $((bcdedit /enum | Select-String testsigning)) secureboot $(try{Confirm-SecureBootUEFI}catch{$_.Exception.Message})"
           exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: 'C:\shots', if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: '**/shots/*.png'
