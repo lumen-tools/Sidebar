@@ -19,6 +19,22 @@ internal static class PadKeys
     /// <summary>There are virtual controllers beside the real ones. Without them nothing can come twice.</summary>
     public static volatile bool Beside;
 
+    /// <summary>The panel lies over the task view, which keeps the focus: what would steer the view goes to the panel. The controller Sidebar reads itself.</summary>
+    public static volatile bool ForPanel;
+    /// <summary>up, down, left, right, a, b: from the keyboard, while it is for the panel.</summary>
+    public static event Action<string>? Pressed;
+
+    /// <summary>True: the key does not go on.</summary>
+    public static bool Takes(uint key, bool down)
+    {
+        if (!ForPanel) return false;
+        if (key is >= First and <= Last) return true;
+        var to = key switch { 0x26 => "up", 0x28 => "down", 0x25 => "left", 0x27 => "right", 0x0D => "a", 0x1B or 0x08 => "b", _ => null };
+        if (to is null) return false;
+        if (down) ThreadPool.QueueUserWorkItem(_ => Pressed?.Invoke(to));
+        return true;
+    }
+
     private sealed class Key { public bool Held, Long; public Moment Pressed, Down, Up; } // Pressed: anew; Down, Up: the last ones that went on
     private readonly record struct Moment(long Here, uint Windows)
     {

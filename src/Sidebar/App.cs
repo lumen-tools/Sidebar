@@ -240,6 +240,7 @@ public sealed class App : Application
         _gameBar.Changed += open => _engines.GameBarChanged(open);
         _gameBar.Twice += () => Dispatcher.BeginInvoke(() => TogglePanel("the Xbox button, pressed twice"));
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
+        PadKeys.Pressed += key => Dispatcher.BeginInvoke(() => { if (_panel?.IsOpen == true) _panel.Send(new { type = "nav", key }); });
         _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);

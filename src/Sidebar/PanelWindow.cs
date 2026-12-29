@@ -275,6 +275,7 @@ public sealed class PanelWindow : Window
     /// <summary>A dialog of Windows needs the focus: from here on the panel is an active window like any other.</summary>
     private void EndInput()
     {
+        if (_overView) { _overView = false; PadKeys.ForPanel = false; SetNoActivate(false); } // a dialog: the view closes with it
         if (_input is null) return;
         _input.Dispose();
         _input = null;
@@ -644,8 +645,19 @@ public sealed class PanelWindow : Window
                 () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } }) { MouseUsed = () => Send(new { type = "mouse" }) };
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
         }
+        else if (_taskView != IntPtr.Zero && ReturnsToTaskView)
+        {
+            // The view closes as soon as it loses the focus. So it keeps it, and the keys it is steered with go to the panel.
+            SetNoActivate(true);
+            _overView = true;
+            PadKeys.ForPanel = true;
+            KeepPageAwake(true); // the page goes on as if it had the focus
+            Log.Info("[panel] opened over the task view, which stays");
+        }
         else
         {
+            _overView = PadKeys.ForPanel = false;
+            SetNoActivate(false);
             TakeFocus();
             _web.Focus();
         }
@@ -829,6 +841,7 @@ public sealed class PanelWindow : Window
         _lastFront = front;
         // Over a game that keeps the focus, the game in front is how it has to be.
         if (_input is not null && front != IntPtr.Zero && Native.PidOf(front) == Native.PidOf(_returnFocusTo)) return;
+        if (_overView && Native.IsTaskView(front, RealPad.InXboxMode)) return;
         if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
         if (HelperInFront() is not null) return;
         if (InStartGrace() || GameWentDownNow()) return;
@@ -845,6 +858,7 @@ public sealed class PanelWindow : Window
         _paintTimeout?.Stop();
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
+        if (_overView) { LeaveTaskView(returnFocus); return; }
         var kept = _input is not null; // the game had the focus all the time
         var leaves = _input?.UserLeaves == true;
         EndInput();
@@ -867,7 +881,6 @@ public sealed class PanelWindow : Window
             if (game != IntPtr.Zero && Native.InFront(Native.PidOf(game))) KeepFocusOnGame(Native.GetForegroundWindow(), false);
             return;
         }
-        if (_taskView != IntPtr.Zero && ReturnsToTaskView) { ReturnToTaskView(); return; }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
@@ -877,6 +890,22 @@ public sealed class PanelWindow : Window
     }
 
     private IntPtr _taskView; // the panel was opened from it
+    private bool _overView;   // and lies over it without the focus
+
+    private async void LeaveTaskView(bool returnFocus)
+    {
+        _overView = false;
+        StartSlide();
+        KeepPageAwake(false);
+        // The button that closed the panel must not reach the view: B would leave it.
+        for (var i = 0; i < 100 && !_open && RealPad.ButtonHeld; i++) await Task.Delay(20);
+        await Task.Delay(60);
+        if (_open) return;
+        PadKeys.ForPanel = false;
+        SetNoActivate(false);
+        if (returnFocus && !Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode)) ReturnToTaskView();
+    }
+
     /// <summary>For tests.</summary>
     internal static bool ReturnsToTaskView { get; set; } = true;
 
