@@ -6,7 +6,9 @@ namespace Sidebar;
 /// The keyboard shortcut that opens the panel. Windows' own shortcuts (RegisterHotKey) need Ctrl, Alt, Shift or Win,
 /// which games react to; this one can be any keys (KeyChord). For that Windows shows each key press to Sidebar first (a
 /// keyboard hook). Sidebar only compares it with the shortcut: nothing is kept or written down. The last key of the
-/// shortcut does not reach the program in front. On a thread of its own, so a busy Sidebar never holds up the keyboard.
+/// shortcut does not reach the program in front. The second of two presses
+/// Windows makes of one press of a controller is stopped here, too (PadKeys). On a thread of its own, so a busy Sidebar never
+/// holds up the keyboard.
 /// </summary>
 public sealed class PanelShortcut : IDisposable
 {
@@ -48,6 +50,7 @@ public sealed class PanelShortcut : IDisposable
         {
             var key = KeyChord.Plain((uint)Marshal.ReadInt32(data));
             var down = message.ToInt32() is 0x0100 or 0x0104; // WM_KEYDOWN, WM_SYSKEYDOWN
+            if (PadKeys.IsSecond((uint)Marshal.ReadInt32(data), down, (uint)Marshal.ReadInt32(data, 12))) return 1;
             if (!KeyChord.OnNumberPad(key, (uint)Marshal.ReadInt32(data, 8)) && OnKey(key, down)) return 1;
         }
         return CallNextHookEx(IntPtr.Zero, code, message, data);
