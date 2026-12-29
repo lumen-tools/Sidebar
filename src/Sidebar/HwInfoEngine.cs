@@ -125,10 +125,19 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
         if (_desktop == IntPtr.Zero) _desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000 /* GENERIC_ALL */, IntPtr.Zero);
         if (_desktop == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = "WinSta0\\" + name, dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 7 /* SW_SHOWMINNOACTIVE */ };
-        if (!CreateProcessW(exe, new System.Text.StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, folder, ref info, out var its))
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        try { return Process.GetProcessById((int)its.dwProcessId); }
-        finally { Native.CloseHandle(its.hThread); Native.CloseHandle(its.hProcess); }
+        // It asks for administrator rights, which only the shell can grant, and the shell cannot start it on another desktop.
+        // Sidebar has them already: it is told to run with Sidebar's.
+        var environment = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string?)e.Value, StringComparer.OrdinalIgnoreCase);
+        environment["__COMPAT_LAYER"] = "RunAsInvoker";
+        var block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => $"{e.Key}={e.Value}\0")) + "\0");
+        try
+        {
+            if (!CreateProcessW(exe, new System.Text.StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x400 /* CREATE_UNICODE_ENVIRONMENT */, block, folder, ref info, out var its))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            try { return Process.GetProcessById((int)its.dwProcessId); }
+            finally { Native.CloseHandle(its.hThread); Native.CloseHandle(its.hProcess); }
+        }
+        finally { Marshal.FreeHGlobal(block); }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -252,8 +261,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
         var p = _process!;
         try
         {
-            p.CloseMainWindow();
-            if (!p.WaitForExit(3000)) { p.Kill(); p.WaitForExit(3000); }
+            if (!p.CloseMainWindow() || !p.WaitForExit(3000)) // out of sight it has no window to be asked with { p.Kill(); p.WaitForExit(3000); }
             Log.Info("[hwinfo] Sidebar's HWiNFO ended");
         }
         catch { }
