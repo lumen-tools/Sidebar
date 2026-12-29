@@ -14,12 +14,12 @@ internal static class PadKeys
 {
     private const uint First = 0xC3, Last = 0xDA;
     // Between the two when a key is pressed anew, for repeats of a held one, and until a held one can be repeated at all.
-    private const int Together = 45, Repeats = 60, BeforeRepeats = 300;
+    private const int Together = 45, Repeats = 60, BeforeRepeats = 700;
 
     /// <summary>There are virtual controllers beside the real ones. Without them nothing can come twice.</summary>
     public static volatile bool Beside;
 
-    private sealed class Key { public bool Held; public Moment Pressed, Down, Up; } // Pressed: anew; Down, Up: the last ones that went on
+    private sealed class Key { public bool Held, Long; public Moment Pressed, Down, Up; } // Pressed: anew; Down, Up: the last ones that went on
     private readonly record struct Moment(long Here, uint Windows)
     {
         // By the clock here and by Windows' own, which moves in steps of up to 16 ms but tells two presses apart that only waited here.
@@ -42,13 +42,16 @@ internal static class PadKeys
         {
             // Held already: it cannot be pressed again, and it is too early for a repeat. The second one can be late when Windows is busy.
             if (key.Held ? key.Pressed.Within(BeforeRepeats, now) || key.Down.Within(Repeats, now) : key.Down.Within(Together, now)) return true;
+            // Just released after a long hold: a last repeat of the second one, not a new press.
+            if (!key.Held && key.Long && key.Up.Within(Together, now)) return true;
             // Not held, or its release never came and it is a new press, not a repeat.
             if (!key.Held || !key.Down.Within(1200, now)) key.Pressed = now;
             key.Held = true;
             key.Down = now;
             return false;
         }
-        if (!key.Held && key.Up.Within(BeforeRepeats, now)) return true;
+        if (!key.Held && key.Up.Within(2000, now)) return true; // released already, and not pressed since
+        key.Long = !key.Pressed.Within(BeforeRepeats, now);
         key.Held = false;
         key.Up = now;
         return false;
