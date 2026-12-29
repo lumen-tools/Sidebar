@@ -1,0 +1,41 @@
+name: tmp rtss test
+on: { push: { branches: [tmp-rtss-test] } }
+jobs:
+  rtss:
+    strategy: { fail-fast: false, matrix: { scope: [game, global] } }
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet publish game -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          gh release download v2.5.0 -R lumen-tools/Sidebar -p '*.exe' -D dl
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
+          & $w install --id Guru3D.RTSS --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity --silent | Select-Object -Last 4 | % { "T WINGET $_" }
+          "T RTSS dir $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Unwinder\RTSS' -ErrorAction SilentlyContinue).InstallDir)"
+          Get-Process RTSS*,EncoderServer* -ErrorAction SilentlyContinue | Stop-Process -Force
+          $p=Start-Process (Get-ChildItem dl\*.exe).FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; if(!$p.WaitForExit(240000)){"T setup hangs";$p.Kill()}; "T setup $($p.ExitCode)"; Get-Process Sidebar* -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit 0
+      - shell: powershell
+        run: |
+          $ErrorActionPreference='Continue'; Add-Type -AssemblyName System.Drawing,System.Windows.Forms
+          $app="$env:ProgramFiles\Sidebar"; if(!(Test-Path $app)){ $app=(Get-ChildItem "$env:ProgramFiles","${env:ProgramFiles(x86)}","$env:LOCALAPPDATA\Programs" -Filter SidebarStart.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName }; "T app $app"
+          $data="$env:LOCALAPPDATA\Sidebar"; New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\setup-done" x
+          function Pic($n){ $s=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $s.Width,$s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "T PIC $n " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
+          foreach($gen in 'true','false'){
+            Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows,EncoderServer*,fpsgame -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"rtss","OverlayGeneratedFrames":'+$gen+',"Shader":true,"ShaderScope":"${{ matrix.scope }}","ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
+            Remove-Item "$data\log.txt" -ErrorAction SilentlyContinue
+            Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 25
+            "T ===== generated frames $gen; running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"
+            $g=Start-Process out\fpsgame.exe -ArgumentList 'run 37' -PassThru; Start-Sleep 28
+            "T running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows,fpsgame -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"
+            "T -- free"; out\fpsgame.exe list; Pic "g$($gen)_a"; Start-Sleep 1; Pic "g$($gen)_b"
+            Get-Process WinGlass -ErrorAction SilentlyContinue | % { "T WinGlass modules $(($_.Modules | ? { $_.ModuleName -match 'RTSS' } | % { $_.ModuleName }) -join ' ')" }
+            out\fpsgame.exe limit "$data\rtss\RTSSHooks64.dll" WinGlass.exe 17; Start-Sleep 9
+            "T -- WinGlass held at 17, the game at 37"; out\fpsgame.exe list; Pic "g$($gen)_c"
+            Get-Content "$data\log.txt" | % { "T LOG $_" }
+          }
+          exit 0
