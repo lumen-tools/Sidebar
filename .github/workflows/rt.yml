@@ -2,8 +2,9 @@ name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
   ltmh:
-    strategy: { fail-fast: false, matrix: { scope: [ltmh] } }
+    strategy: { fail-fast: false, matrix: { ver: [v2.5.0] } }
     runs-on: windows-latest
+    permissions: { contents: write }
     timeout-minutes: 25
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
@@ -11,7 +12,7 @@ jobs:
       - run: dotnet publish game -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
-          gh release download v2.5.0 -R lumen-tools/Sidebar -p '*.exe' -D dl
+          gh release download ${{ matrix.ver }} -R lumen-tools/Sidebar -p '*.exe' -D dl
           $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
           & $w install --id Guru3D.RTSS --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity --silent | Select-Object -Last 4 | % { "T WINGET $_" }
           "T RTSS dir $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Unwinder\RTSS' -ErrorAction SilentlyContinue).InstallDir)"
@@ -24,16 +25,16 @@ jobs:
           $app="$env:ProgramFiles\Sidebar"; if(!(Test-Path $app)){ $app=(Get-ChildItem "$env:ProgramFiles","${env:ProgramFiles(x86)}","$env:LOCALAPPDATA\Programs" -Filter SidebarStart.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName }; "T app $app"
           $data="$env:LOCALAPPDATA\Sidebar"; New-Item -ItemType Directory -Force $data | Out-Null; Set-Content "$data\setup-done" x
           function Pic($n){ $s=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $s.Width,$s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "T PIC $n " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
-          foreach($v in 'games|false','always|false','always|true'){ $md,$sh=$v.Split('|')
+          foreach($v in 'games|false','always|true'){ $md,$sh=$v.Split('|')
             Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows,EncoderServer*,fpsgame -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
-            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"rtss","OverlayMode":"games","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
+            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"rtss","OverlayMode":"games","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{},"OverlayHidden":["powershell.exe"]}')
             Remove-Item "$data\log.txt","$data\overlay\MangoHud\app.log" -ErrorAction SilentlyContinue
             Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 22
             $g=Start-Process out\fpsgame.exe -ArgumentList 'run 37' -PassThru; Start-Sleep 14
             "T ===== mode $md shader $sh; running $((Get-Process Sidebar*,RTSS*,WinGlass,LTMangoHudWindows -ErrorAction SilentlyContinue | % { $_.Name }) -join ' ')"; Pic "l_$($md)_$($sh)_rtss"
             # as switched over in the panel: Sidebar is started again with the other engine while the game runs
             Get-Process Sidebar*,RTSS*,LTMangoHudWindows -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"ltmh","OverlayMode":"'+$md+'","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{}}')
+            Set-Content "$data\profiles.json" ('{"Version":10,"Global":{"Overlay":"2","OverlayEngine":"ltmh","OverlayMode":"'+$md+'","Shader":'+$sh+',"ShaderPreset":"crt/newpixie-crt"},"Games":{},"OverlayHidden":["powershell.exe"]}')
             Start-Process explorer.exe "$app\Sidebar.exe"; Start-Sleep 24; Pic "l_$($md)_$($sh)_ltmh"
             Get-Content "$data\overlay\MangoHud\app.log" | Select-Object -Last 30 | % { "T APP $_" }
             Get-Content "$data\log.txt" | ? { $_ -match 'overlay|Game|shader|ERROR' } | % { "T LOG $_" }
