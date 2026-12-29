@@ -17,12 +17,10 @@
 - **Never switch the device off and on for it** (`CM_Disable_DevNode`). It worked with a virtual controller, but on a real one a program still had it open: Windows refused (23, CR_REMOVE_VETOED) and the controller was gone for every program afterwards (Build 581). Listening anew, looking for hardware changes or waiting does not help either.
 - What helps: show it while it is away, and hide it again the moment Windows knows it (`PadArrivals`, `ControllerBridge.Went`/`Came`; 1 to 16 ms after it comes). A program that tries every millisecond does get it in that time, so not while a game runs: there it stays hidden, and its shortcut is dead in Xbox mode until it is switched on once without a game. `docs/xbox-mode-test/Raw.cs` checks every order.
 
-## Whose frames the overlay shows while a shader is on
+## Hidden programs and whose frames the overlay shows
 
-- **The game's, not WinGlass's.** With *Show generated frames* on, the RTSS overlay takes frame rate and graph from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales. `winglass.exe` is in `kOwnHelpers` (`engines/overlay/ltmh-embedded.patch`) and is never counted: it must stay there. LT MangoHud as the overlay engine counts the same way.
-- With it off, RTSS's own count is shown. The owner compared both with PCSX2 and a shader (December 2026): frame rate and graph are exactly the same, and both follow the FPS limit.
-- With PCSX2 the RTSS overlay lies unshaded above the shader (seen by the owner).
-- The log tells whose frames are counted: `RTSS overlay shows the frames of ...`.
+- A hidden program is only that program, never those it starts or in its folder (both engines). LT MangoHud's own rule was wider: with EmulationStation hidden, PCSX2 had no overlay and was not counted either, so the RTSS overlay fell back to RTSS's own count, with *Show generated frames* on and off (December 2026). The overlay's log (`overlay\MangoHud\app.log`) tells it: `bypassed`.
+- With *Show generated frames* on, the RTSS overlay takes frame rate and graph from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales, never `winglass.exe` (`kOwnHelpers`). The log tells whose: `RTSS overlay shows the frames of ...`, and `counted for ...` in `app.log`.
 
 ## The on-screen keyboard and uiAccess
 

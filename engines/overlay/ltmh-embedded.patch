@@ -279,7 +279,7 @@ index 0000000..294f008
 +
 +}
 diff --git a/fork/src/app/lt_app.cpp b/fork/src/app/lt_app.cpp
-index febd50e..91a7041 100644
+index febd50e..d6a4e32 100644
 --- a/fork/src/app/lt_app.cpp
 +++ b/fork/src/app/lt_app.cpp
 @@ -43,6 +43,9 @@
@@ -376,7 +376,22 @@ index febd50e..91a7041 100644
  
  // Exe names come from a process snapshot, so no handle to the game is needed
  // (anti-cheat protected games refuse handles).
-@@ -544,13 +541,6 @@ static bool is_bypassed(DWORD pid)
+@@ -523,6 +520,14 @@ static bool is_bypassed(DWORD pid)
+         }
+     }
+ 
++    // Embedded in Sidebar the user picks a program there, and only that one is meant, as with Sidebar's RTSS overlay: with a
++    // launcher hidden (EmulationStation), the emulator it starts still has the overlay and is counted for RTSS.
++    if (g_embedded) {
++        proc_entry* own = proc_lookup(pid);
++        if (own) for (auto& r : rules) if (own->name == r.name) return true;
++        return false;
++    }
++
+     // The program itself and the programs that started it.
+     DWORD cur = pid;
+     std::vector<DWORD> seen;
+@@ -544,13 +549,6 @@ static bool is_bypassed(DWORD pid)
      return false;
  }
  
@@ -390,7 +405,7 @@ index febd50e..91a7041 100644
  static DWORD find_dwm_pid()
  {
      static DWORD cached = 0;
-@@ -582,6 +572,53 @@ struct target_t {
+@@ -582,6 +580,53 @@ struct target_t {
      RECT  rect = {};
  };
  
@@ -444,7 +459,7 @@ index febd50e..91a7041 100644
  static target_t pick_target_impl(HWND own_overlay);
  
  // While our tray menu / settings window or the taskbar is in front, keep
-@@ -598,11 +635,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
+@@ -598,11 +643,40 @@ static BOOL CALLBACK ls_enum(HWND w, LPARAM lp)
      if (r.left > f->mon.left || r.top > f->mon.top || r.right < f->mon.right || r.bottom < f->mon.bottom) return TRUE;
      DWORD pid = 0;
      GetWindowThreadProcessId(w, &pid);
@@ -486,7 +501,7 @@ index febd50e..91a7041 100644
  static HWND find_ls_window(const RECT& game)
  {
      MONITORINFO mi = { sizeof(mi) };
-@@ -618,7 +684,7 @@ static target_t pick_target(HWND own_overlay)
+@@ -618,7 +692,7 @@ static target_t pick_target(HWND own_overlay)
      static ULONGLONG last_game = 0;
      HWND fg = GetForegroundWindow();
      DWORD fg_pid = 0;
@@ -495,7 +510,7 @@ index febd50e..91a7041 100644
      wchar_t cls[64] = {};
      if (fg) GetClassNameW(fg, cls, 64);
      bool ours_or_shell = fg_pid == GetCurrentProcessId() ||
-@@ -635,12 +701,52 @@ static target_t pick_target(HWND own_overlay)
+@@ -635,12 +709,52 @@ static target_t pick_target(HWND own_overlay)
      return t;
  }
  
@@ -549,7 +564,7 @@ index febd50e..91a7041 100644
  
      RECT mon = {};
      HMONITOR hm = MonitorFromWindow(fg ? fg : GetDesktopWindow(), MONITOR_DEFAULTTOPRIMARY);
-@@ -654,6 +760,9 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -654,6 +768,9 @@ static target_t pick_target_impl(HWND own_overlay)
      static ULONGLONG sticky_seen = 0;
      ULONGLONG now = GetTickCount64();
      bool sticky = fg_pid && fg_pid == sticky_pid && now - sticky_seen < 15000;
@@ -559,7 +574,7 @@ index febd50e..91a7041 100644
  
      // Program on the bypass list in front: no overlay at all, not even with
      // "Show always".
-@@ -676,20 +785,23 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -676,20 +793,23 @@ static target_t pick_target_impl(HWND own_overlay)
      if (fg && fg != own_overlay && fg_pid != GetCurrentProcessId() && IsWindowVisible(fg) && !IsIconic(fg)) {
          std::wstring name = process_name(fg_pid);
          int presents = lt_etw::presents_last_second(fg_pid);
@@ -590,7 +605,7 @@ index febd50e..91a7041 100644
                      is_game = true;
                      RECT client = { tl.x, tl.y, tl.x + w, tl.y + h };
                      // Maximized windows reach past the screen edges by their
-@@ -703,7 +815,7 @@ static target_t pick_target_impl(HWND own_overlay)
+@@ -703,7 +823,7 @@ static target_t pick_target_impl(HWND own_overlay)
      }
  
      if (is_game) {
@@ -599,7 +614,7 @@ index febd50e..91a7041 100644
          t.show = true;
          t.pid = fg_pid;
          t.rect = game_rect;
-@@ -853,7 +965,7 @@ struct overlay_gfx {
+@@ -853,7 +973,7 @@ struct overlay_gfx {
          cpu = cpu_mode;
          hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW |
                                 WS_EX_NOACTIVATE | (cpu ? 0 : WS_EX_NOREDIRECTIONBITMAP),
@@ -608,7 +623,7 @@ index febd50e..91a7041 100644
                                 0, 0, w, h, nullptr, nullptr, g_inst, nullptr);
          if (!hwnd) return false;
          if (cpu) {
-@@ -985,6 +1097,7 @@ static void overlay_main()
+@@ -985,6 +1105,7 @@ static void overlay_main()
      ImVec2 window_size;
  
      lt_etw::start_result er = lt_etw::start();
@@ -616,7 +631,7 @@ index febd50e..91a7041 100644
      log_line(L"ETW: %ls", er == lt_etw::start_result::ok ? L"ok" :
                            er == lt_etw::start_result::access_denied ? L"access denied" : L"failed");
      PostMessageW(g_msgwnd, WM_APP_ETW, (WPARAM)er, 0);
-@@ -1012,17 +1125,21 @@ static void overlay_main()
+@@ -1012,17 +1133,21 @@ static void overlay_main()
  
      bool visible = false;
      HWND ls_wnd = nullptr;   // Lossless Scaling's window while it scales the game
@@ -639,7 +654,7 @@ index febd50e..91a7041 100644
      ULONGLONG last_desktop_draw = 0;
      LARGE_INTEGER qf, q0, q1;
      QueryPerformanceFrequency(&qf);
-@@ -1068,17 +1185,21 @@ static void overlay_main()
+@@ -1068,17 +1193,21 @@ static void overlay_main()
          if (now - last_pick >= 250) {
              last_pick = now;
              tgt = pick_target(gfx.hwnd);
@@ -665,7 +680,7 @@ index febd50e..91a7041 100644
                  last_topmost = 0;
              }
          }
-@@ -1105,13 +1226,37 @@ static void overlay_main()
+@@ -1105,13 +1234,37 @@ static void overlay_main()
                  log_line(L"overlay drawn on the %ls", gfx.cpu ? L"CPU" : L"GPU");
              }
              ImGui_ImplDX11_Init(gfx.dev, gfx.ctx);
@@ -704,7 +719,7 @@ index febd50e..91a7041 100644
              if (tgt.pid) lt_etw::drain(tgt.pid);
              if (ls_wnd) {
                  DWORD ls_pid = 0;
-@@ -1122,16 +1267,26 @@ static void overlay_main()
+@@ -1122,16 +1275,26 @@ static void overlay_main()
              continue;
          }
  
@@ -734,7 +749,7 @@ index febd50e..91a7041 100644
          } else if (now - last_topmost > 1000) {
              // Fullscreen games are often topmost too; stay above them.
              SetWindowPos(gfx.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-@@ -1140,7 +1295,8 @@ static void overlay_main()
+@@ -1140,7 +1303,8 @@ static void overlay_main()
  
          // Outside games Windows offers no frame rate to measure: show "-".
          // Values only change twice a second there, so redraw at that rate.
@@ -744,7 +759,7 @@ index febd50e..91a7041 100644
          if (tgt.desktop && now - last_desktop_draw < 500) {
              Sleep(10);
              continue;
-@@ -1168,6 +1324,7 @@ static void overlay_main()
+@@ -1168,6 +1332,7 @@ static void overlay_main()
              fps_from_frames = 0;
              last_shown = -1;
              new_target = true;
@@ -752,7 +767,7 @@ index febd50e..91a7041 100644
          }
          {
              std::lock_guard<std::mutex> lk(notifier.mutex);
-@@ -1194,7 +1351,6 @@ static void overlay_main()
+@@ -1194,7 +1359,6 @@ static void overlay_main()
                           (unsigned long)src_pid);
              }
              for (uint64_t ft : frames) {
@@ -760,7 +775,7 @@ index febd50e..91a7041 100644
                  // The frame rate as MangoHud computes it (frames / time, every
                  // fps_sampling_period), but over the frames' own times: ETW
                  // hands frames over in batches, and the time they are read
-@@ -1207,7 +1363,17 @@ static void overlay_main()
+@@ -1207,7 +1371,17 @@ static void overlay_main()
                      fps_win_frames = 0;
                  }
              }
@@ -779,7 +794,7 @@ index febd50e..91a7041 100644
                  sw_stats.fps = fps_from_frames;
              if (!frames.empty()) {
                  last_frame = now;
-@@ -1326,6 +1492,7 @@ static void overlay_main()
+@@ -1326,6 +1500,7 @@ static void overlay_main()
          (void)last_tick;
      }
  
@@ -787,7 +802,7 @@ index febd50e..91a7041 100644
      if (frame_timer) CloseHandle(frame_timer);
      if (gfx.dev) ImGui_ImplDX11_Shutdown();
      ImPlot::DestroyContext();
-@@ -1443,7 +1610,7 @@ static DWORD WINAPI crash_report(LPVOID param)
+@@ -1443,7 +1618,7 @@ static DWORD WINAPI crash_report(LPVOID param)
      }
  
      DWORD lvl = (DWORD)g_level.load();
@@ -796,7 +811,7 @@ index febd50e..91a7041 100644
      return 0;
  }
  
-@@ -1473,6 +1640,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
+@@ -1473,6 +1648,7 @@ static void tray_tip(NOTIFYICONDATAW& nid)
  
  static void tray_add()
  {
@@ -804,7 +819,7 @@ index febd50e..91a7041 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1488,6 +1656,7 @@ static void tray_add()
+@@ -1488,6 +1664,7 @@ static void tray_add()
  
  static void tray_update()
  {
@@ -812,7 +827,7 @@ index febd50e..91a7041 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1498,6 +1667,7 @@ static void tray_update()
+@@ -1498,6 +1675,7 @@ static void tray_update()
  
  static void tray_balloon(const wchar_t* title, const wchar_t* text)
  {
@@ -820,7 +835,7 @@ index febd50e..91a7041 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1510,6 +1680,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
+@@ -1510,6 +1688,7 @@ static void tray_balloon(const wchar_t* title, const wchar_t* text)
  
  static void tray_remove()
  {
@@ -828,7 +843,7 @@ index febd50e..91a7041 100644
      NOTIFYICONDATAW nid = { sizeof(nid) };
      nid.hWnd = g_msgwnd;
      nid.uID = ID_TRAY;
-@@ -1889,6 +2060,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -1889,6 +2068,7 @@ static LRESULT CALLBACK ui_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_ui()
  {
@@ -836,7 +851,7 @@ index febd50e..91a7041 100644
      if (g_ui) {
          ShowWindow(g_ui, SW_SHOWNORMAL);
          SetForegroundWindow(g_ui);
-@@ -2077,6 +2249,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2077,6 +2257,7 @@ static LRESULT CALLBACK bp_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
  
  static void open_bypass()
  {
@@ -844,7 +859,7 @@ index febd50e..91a7041 100644
      if (g_bp) {
          ShowWindow(g_bp, SW_SHOWNORMAL);
          SetForegroundWindow(g_bp);
-@@ -2133,8 +2306,9 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+@@ -2133,8 +2314,9 @@ static LRESULT CALLBACK main_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
          else if (id == IDM_AUTOSTART) { set_autostart(!autostart_enabled()); ui_sync(); }
          else if (id == IDM_OPEN) open_ui();
          else if (id == IDM_ONE_PCT) apply_one_pct(!g_one_pct.load());
@@ -855,7 +870,7 @@ index febd50e..91a7041 100644
          else if (id == IDM_BYPASS) open_bypass();
          else if (id == IDM_EXIT) do_exit();
          return 0;
-@@ -2185,10 +2359,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2185,10 +2367,29 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
          return code;
      }
  
@@ -887,7 +902,7 @@ index febd50e..91a7041 100644
          if (other) {
              if (quit_request) {
                  DWORD pid = 0;
-@@ -2204,7 +2397,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2204,7 +2405,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      }
      if (quit_request) return 0;
  
@@ -896,7 +911,7 @@ index febd50e..91a7041 100644
      CreateDirectoryW(g_cfg_dir.c_str(), nullptr);
      g_level = (int)std::min<DWORD>(reg_dword(L"Level", 2), 4);
      wcsncpy_s(g_crash_log_path, (g_cfg_dir + L"\\app.log").c_str(), _TRUNCATE);
-@@ -2220,7 +2413,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2220,7 +2421,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      bool crash_fallback = false;
      if (crashed != 0xFFFF) {
          HKEY k;
@@ -905,7 +920,7 @@ index febd50e..91a7041 100644
              RegDeleteValueW(k, L"CrashedAtLevel");
              RegCloseKey(k);
          }
-@@ -2249,7 +2442,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2249,7 +2450,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW wc = { sizeof(wc) };
      wc.lpfnWndProc = main_proc;
      wc.hInstance = inst;
@@ -914,7 +929,7 @@ index febd50e..91a7041 100644
      wc.hIcon = big;
      RegisterClassExW(&wc);
  
-@@ -2276,16 +2469,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
+@@ -2276,16 +2477,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int)
      WNDCLASSEXW oc = { sizeof(oc) };
      oc.lpfnWndProc = overlay_proc;
      oc.hInstance = inst;
