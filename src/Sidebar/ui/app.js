@@ -507,6 +507,7 @@ function tdpRows() {
     { kind: "switch", id: "tdpOn", label: "TDP limit", value: !!s.tdpOn, sub: s.tdpOn ? "" : "Off \u00b7 the device's own setting" },
     { kind: "slider", id: "tdpWatts", label: "Limit", min: t.min || 5, max: t.max || 30, step: 1, value: tdpWatts(s), toValue: String, format: (n) => `${n} W` },
     ...(note ? [{ kind: "note", tone: "warn", text: note }] : []),
+    ...(t.max && parseInt(s.tdpWatts, 10) > t.max ? [{ kind: "note", text: `The device takes at most ${t.max} W at the moment, as handhelds do on battery. Your ${parseInt(s.tdpWatts, 10)} W are back as soon as it takes them again.` }] : []),
     { kind: "note", text: "The most the chip may draw; the screen and the rest of the device come on top. Switched off, and when Sidebar ends, the device's own setting is back." },
   ];
 }
