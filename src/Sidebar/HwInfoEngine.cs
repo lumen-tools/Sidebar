@@ -85,9 +85,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             // (After closing the desktop HWiNFO, which writes them when it ends.)
             try { HwInfoIsolation.SaveAndPrepare(); }
             catch (Exception ex) { Log.Error("[hwinfo] desktop HWiNFO's sensor settings could not be put aside", ex); Restore(); }
-            // HWiNFO asks for administrator rights in its manifest: started through the shell, which grants them
-            // without a prompt because Sidebar already runs with them (a direct start fails with "elevation required").
-            _process = StartWithoutFocus(exe, _copyDir);
+            _process = OwnDesktop ? StartOutOfSight(exe, _copyDir) : StartWithoutFocus(exe, _copyDir);
             if (_process is null) { Restore(); return; }
             ChildProcesses.Add(_process, "HWiNFO");
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
@@ -111,6 +109,41 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             Restore();
         }
     }
+
+    /// <summary>For tests.</summary>
+    internal static bool OwnDesktop { get; set; } = true;
+    private static IntPtr _desktop; // kept as long as Sidebar runs
+
+    /// <summary>
+    /// On a desktop of its own that is never shown. About three seconds after its start HWiNFO makes its windows and takes
+    /// the focus, however it is started; the task view and the Game Bar close at once then, and giving it back is too late.
+    /// From another desktop it cannot take it, and has no window and no tray icon where the user is.
+    /// </summary>
+    private static Process StartOutOfSight(string exe, string folder)
+    {
+        const string name = "SidebarHWiNFO";
+        if (_desktop == IntPtr.Zero) _desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000 /* GENERIC_ALL */, IntPtr.Zero);
+        if (_desktop == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = "WinSta0\\" + name, dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 7 /* SW_SHOWMINNOACTIVE */ };
+        if (!CreateProcessW(exe, new System.Text.StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, folder, ref info, out var its))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        try { return Process.GetProcessById((int)its.dwProcessId); }
+        finally { Native.CloseHandle(its.hThread); Native.CloseHandle(its.hProcess); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFO
+    {
+        public int cb; public string? lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public uint dwProcessId, dwThreadId; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessW(string application, System.Text.StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
+        bool inherit, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
 
     /// <summary>
     /// Minimized and without the focus, which stays with the game. (.NET's own "minimized" makes the program the active

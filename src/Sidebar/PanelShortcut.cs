@@ -6,7 +6,9 @@ namespace Sidebar;
 /// The keyboard shortcut that opens the panel. Windows' own shortcuts (RegisterHotKey) need Ctrl, Alt, Shift or Win,
 /// which games react to; this one can be any keys (KeyChord). For that Windows shows each key press to Sidebar first (a
 /// keyboard hook). Sidebar only compares it with the shortcut: nothing is kept or written down. The last key of the
-/// shortcut does not reach the program in front. Presses of a controller that Windows gives twice are told here, too (PadKeys). On a thread of its own, so a busy Sidebar never holds up the keyboard.
+/// shortcut does not reach the program in front. The second of two presses
+/// Windows makes of one press of a controller is stopped here, too (PadKeys). On a thread of its own, so a busy Sidebar never
+/// holds up the keyboard.
 /// </summary>
 public sealed class PanelShortcut : IDisposable
 {
