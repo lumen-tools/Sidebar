@@ -1,8 +1,132 @@
 name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
-  tab:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest], mode: [dialog], how: [uia] } }
+  pads-t:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
+          Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
+          Copy-Item out\PanelTest.exe out\GameA.exe
+          $q = Start-Process out\PanelTest.exe -ArgumentList 'half' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
+          if (!$q.WaitForExit(150000)) { "T TIMEOUT half"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'pads' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(300000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
+          exit 0
+  panel-t:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/PanelTest -c Release -v q -o out
+      - shell: powershell
+        run: |
+          $p = Start-Process out\PanelTest.exe -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(110000)) { "T TIMEOUT"
+            Add-Type -AssemblyName System.Drawing,System.Windows.Forms;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save("$PWD\hang.png")
+            Get-Process | Where-Object MainWindowTitle | ForEach-Object { "T WIN $($_.ProcessName) '$($_.MainWindowTitle)'" }
+            Get-Process PanelTest | Stop-Process -Force }
+          if (Test-Path out\shot.png) { Copy-Item out\shot.png shot.png }
+          if (Test-Path shot.png) { Add-Type -AssemblyName System.Drawing; $m=New-Object IO.MemoryStream; $i=[Drawing.Image]::FromFile("$PWD\shot.png"); $i.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=3000){ "IMG " + $t.Substring($k,[Math]::Min(3000,$t.Length-$k)) } }
+          Get-Content o.txt; Get-Content e.txt | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" }
+      - if: always()
+        shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     PF ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/Microsoft.GameInput -OutFile gi.zip; Expand-Archive gi.zip gi; $m=Get-ChildItem gi -Recurse -Filter *.msi | Select-Object -First 1; "T     PF GameInput $($m.Name)"; if($m){$q=Start-Process msiexec -ArgumentList "/i `"$($m.FullName)`" /qn" -Wait -PassThru; "T     PF GameInput setup $($q.ExitCode)"}; Start-Service GameInputRedistService -ErrorAction SilentlyContinue; Get-Service *GameInput* | ForEach-Object { "T     PF service $($_.Name) $($_.Status)" }; [Environment]::OSVersion.Version | ForEach-Object { "T     PF Windows $_" }
+          Copy-Item out\PanelTest.exe out\LosslessScaling.exe; Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\GameB.exe
+          $k='HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'; New-Item $k -Force | Out-Null; Set-ItemProperty $k "$PWD\out\GameB.exe" '~ DISABLEDXMAXIMIZEDWINDOWEDMODE'
+          $d='out\steam\steamapps\common\Lossless Scaling'; New-Item $d -ItemType Directory -Force | Out-Null; Get-ChildItem out -Exclude steam | Copy-Item -Destination $d -Recurse; Set-Content "$d\Lossless.dll" x; Set-Content out\steam\steamapps\appmanifest_993090.acf x
+          foreach ($c in 'GameA L hwnd','GameA L null','GameA 2 hwnd') { $g,$env:PADR,$env:GOPT=$c.Split(' '); "T ===== $c"; Remove-Item "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue
+            $p = Start-Process out\PanelTest.exe -ArgumentList 'excl',"$PWD\out\$g.exe" -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+            if (!$p.WaitForExit(300000)) { "T TIMEOUT" }
+            Get-Process PanelTest,GameA,GameB,LosslessScaling -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+            Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" | ForEach-Object { "T LOG $_" } }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shot, path: "*.png" }
+  bar-t:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference='Continue'
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
+          Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
+          exit 0
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
+          Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
+          foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'barstay' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(840000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
+          Get-CimInstance Win32_VideoController | % { "T GPU $($_.Name) $($_.CurrentHorizontalResolution)" }
+          Get-ChildItem "$env:LOCALAPPDATA\CrashDumps","C:\ProgramData\Microsoft\Windows\WER\ReportArchive" -ErrorAction SilentlyContinue | % { "T CRASH $($_.Name)" }
+          Get-Process GameBar*,XboxGameBar*,gameinput* -ErrorAction SilentlyContinue | % { "T PROC $($_.Name) $($_.Id) session $($_.SessionId)" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
+          foreach($n in 'xboxgip.sys','xusb22.sys','usbip2_ude.sys'){ "T FILE $n system32 $(Test-Path C:\Windows\System32\drivers\$n) store $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Recurse -Filter $n -ErrorAction SilentlyContinue | Select-Object -First 1).FullName)" }
+          Get-ChildItem C:\Windows\INF -Filter xbox*.inf | % { "T INF $($_.Name)" }
+          "T testsigning $((bcdedit /enum | Select-String testsigning)) secureboot $(try{Confirm-SecureBootUEFI}catch{$_.Exception.Message})"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: 'C:\shots', if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: '**/shots/*.png'
+  earflow-ear:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest], code: [new] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.code == 'old'
+        run: git checkout f334f11 -- src/Sidebar
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
+          Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
+          Copy-Item out\PanelTest.exe out\GameA.exe
+          $q = Start-Process out\PanelTest.exe -ArgumentList 'earflow' -PassThru -RedirectStandardOutput o2.txt -RedirectStandardError e2.txt
+          if (!$q.WaitForExit(840000)) { "T TIMEOUT ear"; $q.Kill() }; Get-Content o2.txt; Get-Content e2.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
+          exit 0
+  tab-tab:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [desktop, xbox], how: [controller, mouse, bare] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -26,17 +150,82 @@ jobs:
           if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
-          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe; Copy-Item out\PanelTest.exe out\WinGlass.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
-          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64" -Directory | Sort-Object FullName -Descending | Where-Object { Test-Path "$($_.FullName)\mt.exe" } | Select-Object -First 1
-          $d="$env:ProgramFiles\SidebarTest"; New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item out\* $d -Recurse -Force
-          & "$($sdk.FullName)\mt.exe" -nologo -manifest src\Sidebar\app.manifest "-outputresource:$d\PanelTest.exe;#1"; "T     mt $LASTEXITCODE"
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=test" -CertStoreLocation Cert:\CurrentUser\My; Export-Certificate -Cert $cert -FilePath t.cer | Out-Null
-          Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
-          "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
-          $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
-          try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'dialog' -PassThru } catch { "T EXC start $_" }
-          if ($p -and !$p.WaitForExit(900000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
-          Get-Content "$env:TEMP\uia.txt"
+          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'tabuse ${{ matrix.mode }} ${{ matrix.how }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(1260000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
+          foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
+          Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
+          Get-CimInstance Win32_VideoController | % { "T GPU $($_.Name) $($_.CurrentHorizontalResolution)" }
+          Get-ChildItem "$env:LOCALAPPDATA\CrashDumps","C:\ProgramData\Microsoft\Windows\WER\ReportArchive" -ErrorAction SilentlyContinue | % { "T CRASH $($_.Name)" }
+          Get-Process GameBar*,XboxGameBar*,gameinput* -ErrorAction SilentlyContinue | % { "T PROC $($_.Name) $($_.Id) session $($_.SessionId)" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | ForEach-Object { "T LOG $_" }
+          Get-PnpDevice | Where-Object { $_.FriendlyName -match "Xbox|Vi[Gg]" -or $_.InstanceId -match "VID_045E" } | ForEach-Object { "T PNP $($_.Status) $($_.Class) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }
+          foreach($n in 'xboxgip.sys','xusb22.sys','usbip2_ude.sys'){ "T FILE $n system32 $(Test-Path C:\Windows\System32\drivers\$n) store $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Recurse -Filter $n -ErrorAction SilentlyContinue | Select-Object -First 1).FullName)" }
+          Get-ChildItem C:\Windows\INF -Filter xbox*.inf | % { "T INF $($_.Name)" }
+          "T testsigning $((bcdedit /enum | Select-String testsigning)) secureboot $(try{Confirm-SecureBootUEFI}catch{$_.Exception.Message})"
+          exit 0
+  settle-settle:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm], code: [new] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.code == 'old'
+        run: git checkout b960ac59c1799c3e03e449c67262aee182544f25 -- src/Sidebar
+      - if: matrix.os == 'windows-11-arm'
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference='Continue'
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
+          Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
+          exit 0
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
+          if ('${{ matrix.os }}' -like '*arm*') { $env:XB='1' }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'settle' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(1200000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt | % { $_ -replace '^T ', 'T ${{ matrix.code }} ' }; Get-Content e.txt | Select-Object -First 15 | % { "T STDERR $_" }
+          Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG ${{ matrix.code }} $_" }
+          exit 0
+  twice:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], form: [dlg1, dlg2, dlg3, dlg4, dlg5, dlg6] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference='Continue'
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
+          Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
+          exit 0
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; if(!$q.WaitForExit(75000)){ Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Stop-Process -Force; $null=$q.WaitForExit(30000) }; New-Item "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest" -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null; "T     HidHide $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) setup ended $($q.HasExited)" }
+          Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
+          foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'ask ${{ matrix.form }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(1080000)) { "T TIMEOUT"; $p.Kill() }
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
           Get-CimInstance Win32_VideoController | % { "T GPU $($_.Name) $($_.CurrentHorizontalResolution)" }
