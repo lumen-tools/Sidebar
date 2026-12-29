@@ -12,7 +12,7 @@ namespace Sidebar;
 /// </summary>
 internal static class GameBarQuestion
 {
-    private const int Patience = 300, Tap = 80;
+    private const int Patience = 150, Tap = 80;
     private const ushort Directions = 0x000F;
     private static IntPtr _known;
     private static bool _isBar;
@@ -70,6 +70,8 @@ internal static class GameBarQuestion
         {
             // Also while the one before is still waited for: this one counts.
             (pad.Since, pad.Sent, pad.Chosen, pad.Pressed) = (time, 0, _chosen, now);
+            // Windows can be faster than Sidebar: the choice has changed just before the press was seen here.
+            if (pad.Chosen is not null && time - Interlocked.Read(ref _changed) < 60) return Alone(pad, place, time);
             return rest;
         }
         if (pad.Since == 0) return rest;
@@ -77,13 +79,10 @@ internal static class GameBarQuestion
         var moved = pad.Chosen is not null && _chosen is { } its && its != pad.Chosen;
         if (pad.Sent == 0)
         {
-            if (moved)
-            {
-                if (!pad.Alone) Log.Info($"[controller] place {place + 1}: Windows' question is steered by the real controller ({time - pad.Since} ms after the press), the virtual one is silent");
-                (pad.Alone, pad.Since) = (true, 0);
-            }
-            else if (time - pad.Since >= Patience) pad.Sent = time;
-            return Without(now, all: pad.Alone);
+            if (moved) return Alone(pad, place, time);
+            // Only once it was really looked after the press; if Windows does not answer at all, it is passed on in the end.
+            if (time - pad.Since >= Patience && Interlocked.Read(ref _looked) - pad.Since >= Patience / 2 || time - pad.Since >= 1500) pad.Sent = time;
+            return rest;
         }
         if (moved)
         {
@@ -99,6 +98,13 @@ internal static class GameBarQuestion
         return tap;
     }
 
+    private static Native.XINPUT_GAMEPAD Alone(Pad pad, int place, long time)
+    {
+        if (!pad.Alone) Log.Info($"[controller] place {place + 1}: Windows' question is steered by the real controller ({time - pad.Since} ms after the press), the virtual one is silent");
+        (pad.Alone, pad.Since) = (true, 0);
+        return default;
+    }
+
     private static bool Points(Native.XINPUT_GAMEPAD p) => (p.wButtons & Directions) != 0 || Math.Abs((int)p.sThumbLX) > 12000 || Math.Abs((int)p.sThumbLY) > 12000;
 
     /// <summary>Without its directions; with all, only the Xbox button is left.</summary>
@@ -111,6 +117,7 @@ internal static class GameBarQuestion
     }
 
     private static volatile string? _chosen;
+    private static long _changed, _looked; // when the choice last changed, and when the last look at it began
 
     /// <summary>Keeps looking which button is chosen, as long as this question is in front.</summary>
     private static void Watch(IntPtr question)
@@ -124,8 +131,12 @@ internal static class GameBarQuestion
             {
                 try
                 {
+                    var began = Environment.TickCount64;
                     var chosen = AutomationElement.FocusedElement is { } its ? string.Join(".", its.GetRuntimeId()) : null;
-                    if (_question == question) _chosen = chosen;
+                    if (_question != question) break;
+                    if (chosen is not null && _chosen is { } before && chosen != before) Interlocked.Exchange(ref _changed, Environment.TickCount64);
+                    _chosen = chosen;
+                    Interlocked.Exchange(ref _looked, began);
                 }
                 catch { } // it closes at this moment
                 Thread.Sleep(15);
