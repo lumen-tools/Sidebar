@@ -218,7 +218,8 @@ public sealed class GameTracker : IDisposable
         // Without counted frames it may be any program. And Windows' own full screen surfaces (task view, Game Bar) were
         // opened by the user, with a controller too.
         if (DetectedGames.Read() is null) return;
-        if (IsWindowsSurface(front)) { _startingPid = 0; return; }
+        if (IsWindowsSurface(front) || Native.IsTaskView(front, RealPad.InXboxMode) || GameBarWatch.IsOpenNow) { _startingPid = 0; return; }
+        if (Native.ClassOf(front) == "ForegroundStaging") return; // Explorer, for a moment, while the task view opens
         if (now - _startingSince < TimeSpan.FromSeconds(1) || Native.IsIconic(Current.Window) || !IsWindowVisible(Current.Window)) return;
         _broughtToFront++;
         var name = System.IO.Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "") is { Length: > 0 } n ? n : "no program";
