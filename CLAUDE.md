@@ -16,3 +16,15 @@
 - An Xbox controller with the Xbox Wireless Adapter gives a program in the background nothing but raw input in Xbox mode. So View + Y was dead there after the controller had been switched off and on again on the desktop.
 - **Never switch the device off and on for it** (`CM_Disable_DevNode`). It worked with a virtual controller, but on a real one a program still had it open: Windows refused (23, CR_REMOVE_VETOED) and the controller was gone for every program afterwards (Build 581). Listening anew, looking for hardware changes or waiting does not help either.
 - What helps: show it while it is away, and hide it again the moment Windows knows it (`PadArrivals`, `ControllerBridge.Went`/`Came`; 1 to 16 ms after it comes). A program that tries every millisecond does get it in that time, so not while a game runs: there it stays hidden, and its shortcut is dead in Xbox mode until it is switched on once without a game. `docs/xbox-mode-test/Raw.cs` checks every order.
+
+## Whose frames the overlay shows while a shader is on
+
+- RTSS can draw its overlay in WinGlass's window (seen by the owner with PCSX2: the overlay lies unshaded above the shader). RTSS's own `Framerate` is then WinGlass's, not the game's.
+- **With *Show generated frames* on, the numbers and the graph are the game's.** The "(Generated frames)" overlays take them from Sidebar's LT MangoHud (`rtss_frame_feed`), which counts the game, or Lossless Scaling while it scales. `winglass.exe` is in `kOwnHelpers` (`engines/overlay/ltmh-embedded.patch`) and is never counted: it must stay there.
+- With it off, RTSS's own count is shown. LT MangoHud never counts WinGlass. The log tells whose frames it is: `RTSS overlay shows the frames of ...`.
+- Read from the code, not measured with PCSX2.
+
+## The on-screen keyboard and uiAccess
+
+- Sidebar has uiAccess: its topmost windows, and dialogs owned by them, lie above **everything**, also above Windows' on-screen keyboard. Never show a dialog of Windows from Sidebar.exe itself: `FileDialogs` lets `SidebarStart.exe` (no uiAccess) show it.
+- The panel ends above the keyboard while it is out (`PanelWindow.MakeRoomForKeyboard`, `TouchKeyboard`).

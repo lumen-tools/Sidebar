@@ -19,6 +19,9 @@ public sealed class App : Application
         // Beside the running Sidebar: shows the controllers again when it has ended.
         if (args.Length > 0 && args[0] == "--watch") return ControllerBridge.Watch(args);
 
+        // SidebarStart.exe: a file dialog for Sidebar, below the on-screen keyboard.
+        if (args.Length > 1 && args[0] == FileDialogs.Argument) return FileDialogs.Run(args);
+
         // SidebarStart.exe (Sidebar without uiAccess, for the scheduled task, the setup and the Start menu) starts
         // Sidebar.exe through the shell, so Windows grants it uiAccess (the panel above full screen games).
         if (UiAccess.IsStarter && !args.Any(a => a is "--uninstall" or "--quit" or "--release-controllers") && Launcher.IsElevated() && UiAccess.StartMain(args)) return 0;
@@ -110,7 +113,7 @@ public sealed class App : Application
         _cursor = new GamepadCursor();
         // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.
         _cursorTimer.Tick += (_, _) => CheckCursor();
-        _padFocus = new PadFocus { Game = () => _panel?.IsOpen != true && _cursor?.On == true ? CursorProgram() : _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
+        _padFocus = new PadFocus { Game = () => !PanelInUse && _cursor?.On == true ? CursorProgram() : _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -207,6 +210,14 @@ public sealed class App : Application
             // The meter starts once the panel is fully in, so starting audio capture never slows the slide.
             if (!open) { _meterTimer.Stop(); _loopback.Stop(); }
         };
+        _panel.DialogChanged += () =>
+        {
+            var open = _panel.IsOpen && !_panel.DialogOpen;
+            _controller.PanelOpen = open;
+            _bridge.PanelOpen = open;
+            if (_cursor is not null) _cursor.PanelOpen = open;
+            UpdateCursor();
+        };
         _panel.PadReachesGame = game => _bridge?.Reaches(Native.PidOf(game)) == true;
         if (_cursor is not null) _cursor.InGame = () => _games?.Current is { } g && Native.InFront(Native.PidOf(g.Window));
         _panel.Scaling = () => _engines.FrameGenActive;
@@ -297,16 +308,18 @@ public sealed class App : Application
         if (open) _lingerTimer.Stop(); else _lingerTimer.Start();
     }
 
-    private bool ReadsPage => (_panel?.IsOpen == true || _lingers) && RealPad.InXboxMode;
+    /// <summary>The panel is there to be used: open, and no dialog of Windows in its place.</summary>
+    private bool PanelInUse => _panel is { IsOpen: true, DialogOpen: false };
+    private bool ReadsPage => (PanelInUse || _lingers) && RealPad.InXboxMode;
 
     /// <summary>While the controller is the mouse (or moves in the panel), nobody else gets it.</summary>
     private void UpdateCursor()
     {
         var mouse = _cursor?.On == true;
         if (_bridge is not null) _bridge.CursorOn = mouse;
-        if (_padFocus is not null) { _padFocus.KeysPass = mouse && _panel?.IsOpen != true; _padFocus.Wanted = mouse || _panel?.IsOpen == true; }
+        if (_padFocus is not null) { _padFocus.KeysPass = mouse && !PanelInUse; _padFocus.Wanted = mouse || PanelInUse; }
         var read = ReadsPage;
-        _panel?.KeepPageAwake(read && !_panel.IsOpen);
+        _panel?.KeepPageAwake(read && !PanelInUse);
         _panel?.Send(new { type = "pad", on = read });
         if (!read) PadSources.Set(PadSources.Page, default); // nothing stays pressed
         _steamInput?.PanelChanged(mouse || _panel?.IsOpen == true);
@@ -716,7 +729,7 @@ public sealed class App : Application
                 PushShaderProfiles();
                 break;
             case "shaderProfileSaveAs":
-                if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp") is { } saveAs) SaveShaderProfile(exe, saveAs);
+                if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp", FileName(_games?.Current?.Name, ShaderName(_profiles.Effective(exe).ShaderPreset))) is { } saveAs) SaveShaderProfile(exe, saveAs);
                 break;
             case "shaderProfileLoad":
             {
@@ -732,7 +745,7 @@ public sealed class App : Application
             case "shaderSnapshot":
             {
                 // As in WinGlass: it asks where to save the picture.
-                if (_panel?.PickSave("Take Snapshot", "PNG (*.png)|*.png", "png") is not { } file) break;
+                if (_panel?.PickSave("Take Snapshot", "PNG (*.png)|*.png", "png", FileName(_games?.Current?.Name, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss"))) is not { } file) break;
                 var note = _engines.ShaderSnapshot(file) ? "" : "Turn on the shader first";
                 _panel?.Send(new { type = "shaderSnapshot", note });
                 break;
@@ -1164,6 +1177,16 @@ public sealed class App : Application
         }
         catch (Exception ex) { Log.Error("[shader] the profiles could not be listed", ex); }
     });
+
+    /// <summary>A file name to begin with, so that nothing has to be typed.</summary>
+    internal static string FileName(params string?[] parts)
+    {
+        var name = string.Join(" - ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+        name = new string(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c).ToArray()).Trim(' ', '.');
+        return name.Length > 80 ? name[..80].Trim() : name;
+    }
+
+    private static string ShaderName(string? preset) => System.IO.Path.GetFileNameWithoutExtension((preset ?? "").Replace('/', '\\'));
 
     private void SaveShaderProfile(string? exe, string file)
     {
