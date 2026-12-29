@@ -392,33 +392,69 @@ public sealed class PanelWindow : Window
     private bool _excludedFromCapture;
     private bool _dialogOpen;
 
-    /// <summary>Lets the user pick files; the panel stays open while the dialog is shown. Null when cancelled.</summary>
-    public string[]? PickFiles(string title, string filter)
+    /// <summary>Lets the user pick files; the panel is open, but out of sight while the dialog is shown. Null when cancelled.</summary>
+    public string[]? PickFiles(string title, string filter) => WithDialog(new(false, title, filter, "", "", 0, 0, 0), () =>
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, Multiselect = true, CheckFileExists = true };
+        return dialog.ShowDialog(this) == true ? dialog.FileNames : null;
+    });
+
+    /// <summary>Asks where to save a file, with a name to begin with; null if cancelled.</summary>
+    public string? PickSave(string title, string filter, string extension, string name) => WithDialog(new(true, title, filter, extension, name, 0, 0, 0), () =>
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = filter, DefaultExt = extension, AddExtension = true, OverwritePrompt = true, FileName = name };
+        return dialog.ShowDialog(this) == true ? [dialog.FileName] : null;
+    })?.FirstOrDefault();
+
+    /// <summary>
+    /// A dialog of Windows is shown: the panel is still open (the game and Lossless Scaling wait), but out of sight, and the
+    /// controller belongs to the dialog and the on-screen keyboard.
+    /// </summary>
+    public bool DialogOpen => _dialogOpen;
+    public event Action? DialogChanged;
+    private bool _closeAfterDialog;
+
+    private string[]? WithDialog(FileDialogs.Wanted wanted, Func<string[]?> here)
+    {
+        if (_dialogOpen) return null;
         EndInput();
         _dialogOpen = true;
-        try { return dialog.ShowDialog(this) == true ? dialog.FileNames : null; }
+        _closeAfterDialog = false;
+        try
+        {
+            DialogChanged?.Invoke();
+            Native.GetWindowRect(_hwnd, out var r);
+            _slideGeneration++;
+            Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            var files = FileDialogs.Ask(wanted with { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2, Sidebar = Environment.ProcessId }, out var shown);
+            return shown ? files : here();
+        }
         finally
         {
             _dialogOpen = false;
-            if (_open) { TakeFocus(); _web.Focus(); }
+            DialogChanged?.Invoke();
+            if (_closeAfterDialog) Close(returnFocus: true);
+            else if (_open)
+            {
+                Native.SetWindowPos(_hwnd, IntPtr.Zero, _xShown, _top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                TakeFocus();
+                _web.Focus();
+            }
         }
     }
 
-    /// <summary>Asks where to save a file; null if cancelled.</summary>
-    public string? PickSave(string title, string filter, string extension)
+    /// <summary>The panel would cover the right part of the on-screen keyboard: it ends above it.</summary>
+    private void MakeRoomForKeyboard()
     {
-        var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = filter, DefaultExt = extension, AddExtension = true, OverwritePrompt = true };
-        EndInput();
-        _dialogOpen = true;
-        try { return dialog.ShowDialog(this) == true ? dialog.FileName : null; }
-        finally
-        {
-            _dialogOpen = false;
-            if (_open) { TakeFocus(); _web.Focus(); }
-        }
+        if (_dialogOpen || _slidingIn) return;
+        var room = TouchKeyboard.Shown() is { } k && k.Left < _xShown + _width && k.Right > _xShown && k.Top > _top + 200 && k.Top < _top + _height ? k.Top - _top : _height;
+        if (room == _room) return;
+        _room = room;
+        if (_input is not null) _input.Height = room;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, _width, room, Native.SWP_NOMOVE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        Log.Info(room == _height ? "[panel] on-screen keyboard gone: full height again" : $"[panel] on-screen keyboard: the panel ends above it, {room} of {_height} pixels");
     }
+    private int _room; // the panel's height at the moment
 
     /// <summary>The colour behind the page, seen for a moment before it is painted: the lower end of the look's background (style.css).</summary>
     public void SetLook(string look)
@@ -608,7 +644,7 @@ public sealed class PanelWindow : Window
         // Full monitor height: over a fullscreen game the taskbar is not visible anyway.
         var r = info.rcMonitor;
         _top = r.Top;
-        _height = r.Bottom - r.Top;
+        _room = _height = r.Bottom - r.Top;
         var density = Native.GetDpiForMonitor(monitor, 2 /* MDT_RAW_DPI */, out var rawX, out var rawY) == 0 ? Math.Sqrt((double)rawX * rawY) : 0;
         var size = PanelScale.For(r.Right - r.Left, _height, scale, density);
         _width = (int)Math.Round(PanelScale.DesignWidth * size);
@@ -833,7 +869,9 @@ public sealed class PanelWindow : Window
     private void CheckOutside()
     {
         if (!_open) { _outsideWatch?.Stop(); return; }
+        if (_dialogOpen) return;
         RaiseIfCovered();
+        MakeRoomForKeyboard();
         if (_input is not null && Native.IsIconic(_returnFocusTo)) { GameWentAway(); return; }
         var front = Native.GetForegroundWindow();
         if (front == _lastFront) return;
@@ -852,6 +890,7 @@ public sealed class PanelWindow : Window
     public void Close(bool returnFocus)
     {
         if (!_open) return;
+        if (_dialogOpen) { _closeAfterDialog = true; return; } // it is out of sight already, the dialog stays
         _open = false;
         _slidingIn = false;
         _pendingSlide = false;

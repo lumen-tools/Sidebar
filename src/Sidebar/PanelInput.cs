@@ -17,7 +17,10 @@ internal sealed class PanelInput : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly InputGuard _guard;
     private readonly PointerWindow _pointer;
-    private readonly int _left, _top, _width, _height, _screenLeft;
+    private readonly int _left, _top, _width, _screenLeft;
+    private volatile int _height;
+    /// <summary>The panel ends higher up while the on-screen keyboard is out.</summary>
+    public int Height { set => _height = value; }
     private readonly double _scale; // pixels per CSS pixel
     private readonly object _gate = new();
     private int _x, _y;
