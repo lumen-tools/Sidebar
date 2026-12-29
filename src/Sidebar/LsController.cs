@@ -687,29 +687,7 @@ internal sealed class LsController : IDisposable
     }
 
     /// <summary>Starts it with its window shown but not activated, so the game keeps the focus.</summary>
-    private static void StartWithoutFocus(string exe)
-    {
-        var info = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 4 /* SW_SHOWNOACTIVATE */ };
-        if (!CreateProcessW(exe, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref info, out var process))
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        Native.CloseHandle(process.hThread);
-        Native.CloseHandle(process.hProcess);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct STARTUPINFO
-    {
-        public int cb;
-        public IntPtr lpReserved, lpDesktop, lpTitle;
-        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
-        public short wShowWindow, cbReserved2;
-        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateProcessW(string application, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
-        bool inheritHandles, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
+    private static void StartWithoutFocus(string exe) => CleanStart.Run(exe, [], notActivated: true).Dispose();
 
     /// <summary>Lossless Scaling makes its settings file itself when the user runs it for the first time.</summary>
     public static bool NeverOpened => !File.Exists(SettingsFile);

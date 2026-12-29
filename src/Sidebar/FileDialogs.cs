@@ -12,11 +12,11 @@ namespace Sidebar;
 /// <summary>
 /// Windows' dialogs for opening and saving a file. Sidebar runs with uiAccess, and with it a dialog of its own lay above
 /// everything, also above the on-screen keyboard, whose keys it covered. So SidebarStart.exe (the same program without
-/// uiAccess) shows it: above the game, below the keyboard. While the keyboard is out, the dialog ends above it.
+/// uiAccess, see CleanStart) shows it: above the game, below the keyboard. While the keyboard is out, the dialog ends above it.
 /// </summary>
 internal static class FileDialogs
 {
-    public sealed record Wanted(bool Save, string Title, string Filter, string Extension, string Name, int X, int Y, int Sidebar);
+    public sealed record Wanted(bool Save, string Title, string Filter, string Extension, string Name, int X, int Y, int Sidebar, string Answer = "");
 
     public const string Argument = "--file-dialog";
 
@@ -28,20 +28,16 @@ internal static class FileDialogs
         ok = false;
         try
         {
-            var text = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(wanted));
-            using var p = Process.Start(new ProcessStartInfo(StarterExe, $"{Argument} {text}")
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = AppContext.BaseDirectory,
-            });
-            if (p is null) return null;
+            var answerFile = Path.Combine(AppPaths.DataDir, "dialog-answer.json");
+            File.Delete(answerFile);
+            var text = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(wanted with { Answer = answerFile }));
+            using var p = CleanStart.Run(StarterExe, [Argument, text], noWindow: true);
             Native.AllowSetForegroundWindow(p.Id);
             var frame = new DispatcherFrame();
-            var answer = "";
-            p.OutputDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) answer = line; };
-            p.BeginOutputReadLine();
             Task.Run(() => { try { p.WaitForExit(); } finally { frame.Continue = false; } });
             Dispatcher.PushFrame(frame);
-            if (p.ExitCode != 0 || answer == "") { Log.Error($"[dialog] ended without an answer ({p.ExitCode})"); return null; }
+            var answer = File.Exists(answerFile) ? File.ReadAllText(answerFile) : "";
+            if (answer == "") { Log.Error($"[dialog] ended without an answer"); return null; }
             ok = true;
             return JsonSerializer.Deserialize<string[]>(answer) is { Length: > 0 } files ? files : null;
         }
@@ -83,9 +79,7 @@ internal static class FileDialogs
                 if (dialog.ShowDialog(owner) == true) files = dialog.FileNames;
             }
             timer.Stop();
-            using var output = Console.OpenStandardOutput();
-            output.Write(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(files) + "\n"));
-            output.Flush();
+            File.WriteAllText(wanted.Answer, JsonSerializer.Serialize(files));
             return 0;
         }
         catch (Exception ex) { Log.Error("[dialog] failed", ex); return 1; }
