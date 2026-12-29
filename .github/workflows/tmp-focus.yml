@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm], mode: [view], how: [uia] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [xbox, desktop], how: [short, long], code: [new, old] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -19,6 +19,9 @@ jobs:
           New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
           Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
           exit 0
+      - if: matrix.code == 'old'
+        shell: bash
+        run: cp old/PanelWindow.cs src/Sidebar/PanelWindow.cs
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
@@ -34,8 +37,8 @@ jobs:
           Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
           $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
-          try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'viewpanel uia' -PassThru } catch { "T EXC start $_" }
-          if ($p -and !$p.WaitForExit(1260000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
+          try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'viewpad ${{ matrix.mode }} ${{ matrix.how }}' -PassThru } catch { "T EXC start $_" }
+          if ($p -and !$p.WaitForExit(420000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
           Get-Content "$env:TEMP\uia.txt"
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"

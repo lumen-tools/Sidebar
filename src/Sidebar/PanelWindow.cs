@@ -867,7 +867,7 @@ public sealed class PanelWindow : Window
             if (game != IntPtr.Zero && Native.InFront(Native.PidOf(game))) KeepFocusOnGame(Native.GetForegroundWindow(), false);
             return;
         }
-        if (_taskView != IntPtr.Zero && ReturnsToTaskView) { ReturnToTaskView(_taskView); return; }
+        if (_taskView != IntPtr.Zero && ReturnsToTaskView) { ReturnToTaskView(); return; }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
@@ -881,25 +881,40 @@ public sealed class PanelWindow : Window
     internal static bool ReturnsToTaskView { get; set; } = true;
 
     /// <summary>
-    /// Opened from the task view, the panel goes back to it. If Windows has closed the view meanwhile, as it does when another
-    /// window takes the focus, it is opened again.
+    /// Opened from the task view, the panel goes back to it. Windows closes the view when another window takes the focus, but
+    /// not always: only if none is to be seen it is opened, as the same keys close one that is there. The button that closed
+    /// the panel must be let go before, or the view gets it and goes on into the chosen program.
     /// </summary>
-    private async void ReturnToTaskView(IntPtr view)
+    private async void ReturnToTaskView()
     {
         bool There() => Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode);
-        var shown = Native.IsWindow(view) && IsWindowVisible(view) && DwmGetWindowAttribute(view, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0;
-        if (shown)
+        for (var i = 0; i < 100 && !_open && RealPad.ButtonHeld; i++) await Task.Delay(20);
+        await Task.Delay(40); // Windows is told of it, too
+        for (var attempt = 1; attempt <= 2 && !_open; attempt++)
         {
-            GiveFocus(view);
-            for (var i = 0; i < 6 && !There(); i++) await Task.Delay(50);
+            var view = TaskViewShown();
+            if (view != IntPtr.Zero) GiveFocus(view);
+            else foreach (var (key, up) in new (byte, bool)[] { (0x5B, false), (0x09, false), (0x09, true), (0x5B, true) }) keybd_event(key, 0, up ? 2u : 0, 0);
+            for (var i = 0; i < 30 && !There(); i++) await Task.Delay(50);
+            await Task.Delay(250);
+            if (!There()) continue;
+            Log.Info($"[panel] back in the task view ({(view != IntPtr.Zero ? "it was still there" : "Windows had closed it, opened again")}{(attempt > 1 ? ", second try" : "")})");
+            return;
         }
-        if (There()) { await Task.Delay(300); shown = There(); }
-        else shown = false;
-        if (shown) { Log.Info("[panel] back to the task view"); return; }
-        if (_open || Leaving()) return;
-        foreach (var (key, up) in new (byte, bool)[] { (0x5B, false), (0x09, false), (0x09, true), (0x5B, true) }) keybd_event(key, 0, up ? 2u : 0, 0);
-        Log.Info("[panel] Windows had closed the task view: opened again");
+        if (!_open) Log.Info($"[panel] the task view did not come back, in front: {ForegroundName()}");
     }
+
+    private static IntPtr TaskViewShown()
+    {
+        var found = IntPtr.Zero;
+        for (var h = IntPtr.Zero; found == IntPtr.Zero && (h = FindWindowExW(IntPtr.Zero, h, null, null)) != IntPtr.Zero;)
+            if (Native.ClassOf(h) is "ShellUXFrameWindowClass" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" && IsWindowVisible(h)
+                && DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0
+                && Native.GetWindowRect(h, out var r) && r.Right - r.Left > 300 && r.Bottom - r.Top > 200) found = h;
+        return found;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? name, string? title);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
 
     /// <summary>
