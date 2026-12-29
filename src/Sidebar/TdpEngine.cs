@@ -39,6 +39,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private (int Sustained, int Slow, int Fast)? _taken; // what the device reported right after it took Sidebar's limit
     private long _handled = long.MinValue / 2;           // the change of the power supply that is written to the log
     private byte _line = 255;                            // plugged in (1) or not (0), as last seen
+    private long _seen = long.MinValue / 2;              // the change of the power supply after which it was tried anew
 
     /// <summary>
     /// Plugged in or unplugged (or awake again) a moment ago: Lenovo's firmware and Legion Space then put their own limits
@@ -91,6 +92,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
     private bool LineChanged()
     {
         if (!GetSystemPowerStatus(out var now) || now.Line > 1) return false;
+        if (Fake is not null) now.Line = Fake.Line;
         lock (_gate)
         {
             if (now.Line == _line) return false;
@@ -118,9 +120,13 @@ internal sealed class TdpEngine : IEngine, IDisposable
         {
             bool on, changed, stop; int watts;
             lock (_gate) { (on, watts, changed, stop) = (_on, _watts, _changed, _stop); _changed = false; }
-            var (status, own) = (Status, Supported.Own);
+            var (status, before) = (Status, Supported);
             try
             {
+                // The device takes less on battery than plugged in, and says so with the same limits it was asked for at the start.
+                // It can take a moment until it does, so they are asked for again and again after a change.
+                if (Interlocked.Read(ref _powerEvent) is var power && power != _seen) (_seen, _refused) = (power, false);
+                ReadLimits();
                 // Its own limit can be changed in Legion Space at any time.
                 if ((_before?.Sustained ?? Get(Sustained)) is { } now) Supported = Supported with { Own = Math.Clamp(now, Supported.Min, Supported.Max) };
                 if (stop || !on) { if (_before is not null) Restore(); _left = false; Status = _refused ? Refused : ""; }
@@ -128,9 +134,9 @@ internal sealed class TdpEngine : IEngine, IDisposable
             }
             catch (Exception ex) { Log.Once("tdp", "[tdp] " + ex.Message); }
             if (stop) return;
-            if (Status != status || Supported.Own != own) StatusChanged?.Invoke();
+            if (Status != status || Supported != before) StatusChanged?.Invoke();
             // Legion Space can set its own limits again at any time (its slider, its start, after sleep), so it is looked at.
-            _wake.WaitOne(!on || _refused ? Timeout.Infinite : 1000); // each second: a limit put back by Lenovo is felt in the game
+            _woken = _wake.WaitOne((!on || _refused) && !PowerChanged ? Timeout.Infinite : 1000); // each second: a limit put back by Lenovo is felt in the game
             if (on && LineChanged()) Interlocked.Exchange(ref _powerEvent, Environment.TickCount64); // Windows' message can be late
         }
     }
@@ -234,7 +240,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     // CPU power limits of the custom mode: sustained (SPL), for minutes (SPPT) and for a moment (FPPT).
     private const int Slow = 0x0101FF00, Sustained = 0x0102FF00, Fast = 0x0103FF00;
-    private readonly Dictionary<int, (int Min, int Max)> _ranges = new();
+    private Dictionary<int, (int Min, int Max)> _ranges = new();
 
     private static Support No(string reason) => new(false, 0, 0, 0, reason);
 
@@ -243,21 +249,15 @@ internal sealed class TdpEngine : IEngine, IDisposable
         const string elsewhere = "Only supported on Lenovo handhelds";
         using var bios = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
         string Bios(string name) => bios?.GetValue(name) as string ?? "";
-        if (!Bios("SystemManufacturer").Contains("LENOVO", StringComparison.OrdinalIgnoreCase)) return No(elsewhere);
+        if (Fake is null && !Bios("SystemManufacturer").Contains("LENOVO", StringComparison.OrdinalIgnoreCase)) return No(elsewhere);
         // Lenovo's gaming laptops have the same interface. With an external screen a handheld is told by its case or name.
         var named = Bios("SystemVersion") + "|" + Bios("SystemFamily") + "|" + Bios("SystemProductName");
-        if (!Handheld.Is && !named.Contains("Legion Go", StringComparison.OrdinalIgnoreCase) && !HandheldCase()) return No(elsewhere);
+        if (Fake is null && !Handheld.Is && !named.Contains("Legion Go", StringComparison.OrdinalIgnoreCase) && !HandheldCase()) return No(elsewhere);
 
         const string nothing = "Lenovo's TDP interface was not found on this device";
         try
         {
-            foreach (var o in Query("SELECT * FROM LENOVO_CAPABILITY_DATA_01"))
-                using (o)
-                {
-                    var id = Convert.ToInt32(o["IDs"]);
-                    if (id is Slow or Sustained or Fast)
-                        _ranges[id] = (Convert.ToInt32(o["MinValue"]), Convert.ToInt32(o["MaxValue"]));
-                }
+            _ranges = Ranges();
             if (_ranges.Count != 3 || Mode() is null || Get(Sustained) is null)
             {
                 Log.Info($"[tdp] {named}: {_ranges.Count} of 3 limits, mode {Mode()?.ToString() ?? "?"}, limit {Get(Sustained)?.ToString() ?? "?"}");
@@ -266,9 +266,51 @@ internal sealed class TdpEngine : IEngine, IDisposable
         }
         catch (Exception ex) { Log.Info($"[tdp] {named}: {ex.Message}"); return No(nothing); }
         var (min, max) = _ranges[Sustained];
-        if (min < 1 || max <= min || max > 100) { Log.Info($"[tdp] implausible limits: {min} to {max} W"); return No(nothing); }
+        if (!Plausible(_ranges)) { Log.Info($"[tdp] implausible limits: {min} to {max} W"); return No(nothing); }
         return new Support(true, min, max, Math.Clamp(Get(Sustained) ?? min, min, max), "");
     }
+
+    private static Dictionary<int, (int Min, int Max)> Ranges()
+    {
+        if (Fake is not null) return Fake.Ranges();
+        var ranges = new Dictionary<int, (int Min, int Max)>();
+        foreach (var o in Query("SELECT * FROM LENOVO_CAPABILITY_DATA_01"))
+            using (o)
+            {
+                var id = Convert.ToInt32(o["IDs"]);
+                if (id is Slow or Sustained or Fast)
+                    ranges[id] = (Convert.ToInt32(o["MinValue"]), Convert.ToInt32(o["MaxValue"]));
+            }
+        return ranges;
+    }
+
+    private static bool Plausible(Dictionary<int, (int Min, int Max)> ranges) => ranges.Count == 3 && ranges[Sustained] is var (min, max) && min >= 1 && max > min && max <= 100;
+
+    /// <summary>
+    /// The limits the device takes now, on battery or plugged in. The watts the user has chosen stay saved: they are only cut to
+    /// what it takes meanwhile, and are back as soon as it takes them again.
+    /// </summary>
+    private void ReadLimits()
+    {
+        // After a change of the power supply, and when the panel opens; not all the time.
+        if (!PowerChanged && (!_woken || Environment.TickCount64 - _limitsRead < 2000)) return;
+        _limitsRead = Environment.TickCount64;
+        Dictionary<int, (int Min, int Max)> ranges;
+        try { ranges = Ranges(); }
+        catch (Exception ex) { Log.Once("tdp-limits", "[tdp] the limits could not be read again: " + ex.Message); return; }
+        if (!Plausible(ranges)) return; // nothing, or nothing that makes sense, at this moment: as before
+        var (min, max) = ranges[Sustained];
+        if (ranges.All(r => _ranges.TryGetValue(r.Key, out var old) && old == r.Value)) return;
+        Log.Info($"[tdp] {(_line == 0 ? "on battery" : "plugged in")}: the device now takes {min} to {max} W ({Supported!.Min} to {Supported.Max} W before)");
+        _ranges = ranges;
+        Supported = Supported with { Min = min, Max = max, Own = Math.Clamp(Supported.Own, min, max) };
+    }
+    private long _limitsRead = long.MinValue / 2;
+    private bool _woken;
+
+    /// <summary>Stands in for the device in tests.</summary>
+    internal interface IDevice { byte Line { get; } Dictionary<int, (int Min, int Max)> Ranges(); int? Call(string method, params (string Name, int Value)[] values); }
+    internal static IDevice? Fake;
 
     private static bool HandheldCase()
     {
@@ -295,6 +337,7 @@ internal sealed class TdpEngine : IEngine, IDisposable
 
     private static int? Call(string type, string method, string? result, params (string Name, int Value)[] values)
     {
+        if (Fake is not null) return Fake.Call(method, values);
         foreach (var o in Query("SELECT * FROM " + type))
             using (o)
             {
