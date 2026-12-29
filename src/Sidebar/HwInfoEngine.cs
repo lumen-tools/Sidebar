@@ -85,8 +85,7 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
             // (After closing the desktop HWiNFO, which writes them when it ends.)
             try { HwInfoIsolation.SaveAndPrepare(); }
             catch (Exception ex) { Log.Error("[hwinfo] desktop HWiNFO's sensor settings could not be put aside", ex); Restore(); }
-            _process = OwnDesktop ? StartOutOfSight(exe, _copyDir) : StartWithoutFocus(exe, _copyDir);
-            if (_process is null) { Restore(); return; }
+            _process = StartOutOfSight(exe, _copyDir);
             ChildProcesses.Add(_process, "HWiNFO");
             Log.Info($"[hwinfo] Sidebar's HWiNFO started ({FileVersionInfo.GetVersionInfo(exe).FileVersion})");
             var started = _process;
@@ -96,9 +95,6 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
                 lock (_gate) if (ReferenceEquals(_process, started)) { Restore(); HwInfoTrace.EndOrphan(); }
             };
             started.EnableRaisingEvents = true;
-            // Watched before its windows are hidden: hiding them would pass the focus on to any window.
-            new Thread(() => FocusKeeper.Watch(started, "hwinfo", TimeSpan.FromSeconds(30))) { IsBackground = true, Name = "HWiNFO focus" }.Start();
-            new Thread(() => TrayHider.HideIconsOf(started, TimeSpan.FromSeconds(30), "hwinfo", hideWindows: true)) { IsBackground = true, Name = "HWiNFO tray" }.Start();
             new Thread(() => HwInfoBattery.Watch(started)) { IsBackground = true, Name = "HWiNFO battery" }.Start();
         }
         catch (Exception ex)
@@ -110,13 +106,11 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
         }
     }
 
-    /// <summary>For tests.</summary>
-    internal static bool OwnDesktop { get; set; } = true;
     private static IntPtr _desktop; // kept as long as Sidebar runs
 
     /// <summary>
     /// On a desktop of its own that is never shown. About three seconds after its start HWiNFO makes its windows and takes
-    /// the focus, however it is started; the task view and the Game Bar close at once then, and giving it back is too late.
+    /// the focus. Windows always lets it, as its manifest asks for uiAccess; the task view and the Game Bar close at once then, and giving it back is too late.
     /// From another desktop it cannot take it, and has no window and no tray icon where the user is.
     /// </summary>
     private static Process StartOutOfSight(string exe, string folder)
@@ -153,43 +147,6 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateProcessW(string application, System.Text.StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes,
         bool inherit, uint flags, IntPtr environment, string? directory, ref STARTUPINFO startup, out PROCESS_INFORMATION process);
-
-    /// <summary>
-    /// Minimized and without the focus, which stays with the game. (.NET's own "minimized" makes the program the active
-    /// one, and Lossless Scaling then waits for the game to come back.)
-    /// </summary>
-    private static Process? StartWithoutFocus(string exe, string folder)
-    {
-        var info = new SHELLEXECUTEINFO
-        {
-            cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(),
-            fMask = 0x40 /* SEE_MASK_NOCLOSEPROCESS */ | 0x100 /* SEE_MASK_NOASYNC */ | 0x400 /* SEE_MASK_FLAG_NO_UI */,
-            lpVerb = "runas", lpFile = exe, lpDirectory = folder,
-            nShow = 7 /* SW_SHOWMINNOACTIVE */,
-        };
-        if (!ShellExecuteExW(ref info)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        if (info.hProcess == IntPtr.Zero) return null;
-        try { return Process.GetProcessById((int)GetProcessId(info.hProcess)); }
-        finally { Native.CloseHandle(info.hProcess); }
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHELLEXECUTEINFO
-    {
-        public int cbSize;
-        public uint fMask;
-        public IntPtr hwnd;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? lpVerb, lpFile, lpParameters, lpDirectory;
-        public int nShow;
-        public IntPtr hInstApp, lpIDList;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? lpClass;
-        public IntPtr hkeyClass;
-        public uint dwHotKey;
-        public IntPtr hIcon, hProcess;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool ShellExecuteExW(ref SHELLEXECUTEINFO info);
-    [DllImport("kernel32.dll")] private static extern uint GetProcessId(IntPtr process);
 
     /// <summary>The installed HWiNFO's folder (installer or a folder in Program Files), or null.</summary>
     public static string? InstalledDir()
@@ -261,7 +218,8 @@ internal sealed class HwInfoEngine : IEngine, IDisposable, IDesktopCounterpart
         var p = _process!;
         try
         {
-            if (!p.CloseMainWindow() || !p.WaitForExit(3000)) // out of sight it has no window to be asked with { p.Kill(); p.WaitForExit(3000); }
+            // Out of sight it has no window to be asked with.
+            if (!p.CloseMainWindow() || !p.WaitForExit(3000)) { p.Kill(); p.WaitForExit(3000); }
             Log.Info("[hwinfo] Sidebar's HWiNFO ended");
         }
         catch { }

@@ -2,9 +2,9 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   bar-t:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], how: [with, without], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
@@ -19,8 +19,18 @@ jobs:
           New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
           Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
           exit 0
+      - shell: powershell
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; if(!$w){$w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"}
+          if(Test-Path $w){ & $w install --id REALiX.HWiNFO --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity --silent | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(!(Test-Path 'C:\Program Files\HWiNFO64')){ choco install hwinfo -y --no-progress | Select-Object -Last 8 | % { "T CHOCO $_" } }
+          Get-Process HWiNFO* -ErrorAction SilentlyContinue | Stop-Process -Force
+          $b=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes('C:\Program Files\HWiNFO64\HWiNFO64.EXE')); $k=$b.IndexOf('requestedExecutionLevel'); if($k -gt 0){ "T MANIFEST $($b.Substring($k,120) -replace '\s+',' ')" }
+          Get-ChildItem 'C:\Program Files\HWiNFO64' -ErrorAction SilentlyContinue | % { "T HW $($_.Name) $($_.Length)" }
+          exit 0
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
-      - run: dotnet publish src/Sidebar -c Release -r win-x64 --self-contained -v q -o sb
       - shell: powershell
         run: |
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus setup $($q.ExitCode) $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status)"
@@ -28,8 +38,8 @@ jobs:
           Get-ComputerInfo OsName,OsVersion | ForEach-Object { "T     $($_.OsName) $($_.OsVersion)" }; "T     xusb22 $(Test-Path C:\Windows\System32\drivers\xusb22.sys)  $((Get-ChildItem C:\Windows\System32\DriverStore\FileRepository -Filter xusb22* | Select-Object -First 1).Name)"
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\LosslessScaling.exe
-          $p = Start-Process out\PanelTest.exe -ArgumentList "mode ${{ matrix.how }} $pwd\sb\Sidebar.exe" -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          if (!$p.WaitForExit(1080000)) { "T TIMEOUT"; $p.Kill() }
+          $p = Start-Process out\PanelTest.exe -ArgumentList 'hw' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          if (!$p.WaitForExit(840000)) { "T TIMEOUT"; $p.Kill() }
           Get-Content o.txt; Get-Content e.txt | Select-Object -First 15 | ForEach-Object { "T STDERR $_" }
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"
@@ -44,9 +54,9 @@ jobs:
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "a-${{ matrix.how }}${{ matrix.n }}", path: 'C:\shots', if-no-files-found: ignore }
+        with: { name: "shots-${{ matrix.os }}", path: 'C:\shots', if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: "b-${{ matrix.how }}${{ matrix.n }}"
+          name: "shots2-${{ matrix.os }}"
           path: '**/shots/*.png'
