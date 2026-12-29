@@ -275,6 +275,7 @@ public sealed class PanelWindow : Window
     /// <summary>A dialog of Windows needs the focus: from here on the panel is an active window like any other.</summary>
     private void EndInput()
     {
+        if (_overView) { _overView = false; PadKeys.ForPanel = false; SetNoActivate(false); } // a dialog: the view closes with it
         if (_input is null) return;
         _input.Dispose();
         _input = null;
@@ -644,8 +645,19 @@ public sealed class PanelWindow : Window
                 () => { if (_open) { Log.Info("[panel] closed: a click beside it"); Close(returnFocus: false); } }) { MouseUsed = () => Send(new { type = "mouse" }) };
             Log.Info("[panel] opened without taking the focus: the game stays as it is");
         }
+        else if (_taskView != IntPtr.Zero && ReturnsToTaskView)
+        {
+            // The view closes as soon as it loses the focus. So it keeps it, and the keys it is steered with go to the panel.
+            SetNoActivate(true);
+            _overView = true;
+            PadKeys.ForPanel = true;
+            KeepPageAwake(true); // the page goes on as if it had the focus
+            Log.Info("[panel] opened over the task view, which stays");
+        }
         else
         {
+            _overView = PadKeys.ForPanel = false;
+            SetNoActivate(false);
             TakeFocus();
             _web.Focus();
         }
@@ -829,6 +841,7 @@ public sealed class PanelWindow : Window
         _lastFront = front;
         // Over a game that keeps the focus, the game in front is how it has to be.
         if (_input is not null && front != IntPtr.Zero && Native.PidOf(front) == Native.PidOf(_returnFocusTo)) return;
+        if (_overView && Native.IsTaskView(front, RealPad.InXboxMode)) return;
         if (front == _hwnd || IsActive || _slidingIn || _dialogOpen || front == IntPtr.Zero) return;
         if (HelperInFront() is not null) return;
         if (InStartGrace() || GameWentDownNow()) return;
@@ -845,6 +858,7 @@ public sealed class PanelWindow : Window
         _paintTimeout?.Stop();
         OpenChanged?.Invoke(false);
         Send(new { type = "hidden" });
+        if (_overView) { LeaveTaskView(returnFocus); return; }
         var kept = _input is not null; // the game had the focus all the time
         var leaves = _input?.UserLeaves == true;
         EndInput();
@@ -867,7 +881,6 @@ public sealed class PanelWindow : Window
             if (game != IntPtr.Zero && Native.InFront(Native.PidOf(game))) KeepFocusOnGame(Native.GetForegroundWindow(), false);
             return;
         }
-        if (_taskView != IntPtr.Zero && ReturnsToTaskView) { ReturnToTaskView(_taskView); return; }
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
@@ -877,29 +890,60 @@ public sealed class PanelWindow : Window
     }
 
     private IntPtr _taskView; // the panel was opened from it
+    private bool _overView;   // and lies over it without the focus
+
+    private async void LeaveTaskView(bool returnFocus)
+    {
+        _overView = false;
+        StartSlide();
+        KeepPageAwake(false);
+        // The button that closed the panel must not reach the view: B would leave it.
+        for (var i = 0; i < 100 && !_open && RealPad.ButtonHeld; i++) await Task.Delay(20);
+        await Task.Delay(60);
+        if (_open) return;
+        PadKeys.ForPanel = false;
+        SetNoActivate(false);
+        if (returnFocus && !Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode)) ReturnToTaskView();
+    }
+
     /// <summary>For tests.</summary>
     internal static bool ReturnsToTaskView { get; set; } = true;
 
     /// <summary>
-    /// Opened from the task view, the panel goes back to it. If Windows has closed the view meanwhile, as it does when another
-    /// window takes the focus, it is opened again.
+    /// Opened from the task view, the panel goes back to it. Windows closes the view when another window takes the focus, but
+    /// not always: only if none is to be seen it is opened, as the same keys close one that is there. The button that closed
+    /// the panel must be let go before, or the view gets it and goes on into the chosen program.
     /// </summary>
-    private async void ReturnToTaskView(IntPtr view)
+    private async void ReturnToTaskView()
     {
         bool There() => Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode);
-        var shown = Native.IsWindow(view) && IsWindowVisible(view) && DwmGetWindowAttribute(view, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0;
-        if (shown)
+        for (var i = 0; i < 100 && !_open && RealPad.ButtonHeld; i++) await Task.Delay(20);
+        await Task.Delay(40); // Windows is told of it, too
+        for (var attempt = 1; attempt <= 2 && !_open; attempt++)
         {
-            GiveFocus(view);
-            for (var i = 0; i < 6 && !There(); i++) await Task.Delay(50);
+            var view = TaskViewShown();
+            if (view != IntPtr.Zero) GiveFocus(view);
+            else foreach (var (key, up) in new (byte, bool)[] { (0x5B, false), (0x09, false), (0x09, true), (0x5B, true) }) keybd_event(key, 0, up ? 2u : 0, 0);
+            for (var i = 0; i < 30 && !There(); i++) await Task.Delay(50);
+            await Task.Delay(250);
+            if (!There()) continue;
+            Log.Info($"[panel] back in the task view ({(view != IntPtr.Zero ? "it was still there" : "Windows had closed it, opened again")}{(attempt > 1 ? ", second try" : "")})");
+            return;
         }
-        if (There()) { await Task.Delay(300); shown = There(); }
-        else shown = false;
-        if (shown) { Log.Info("[panel] back to the task view"); return; }
-        if (_open || Leaving()) return;
-        foreach (var (key, up) in new (byte, bool)[] { (0x5B, false), (0x09, false), (0x09, true), (0x5B, true) }) keybd_event(key, 0, up ? 2u : 0, 0);
-        Log.Info("[panel] Windows had closed the task view: opened again");
+        if (!_open) Log.Info($"[panel] the task view did not come back, in front: {ForegroundName()}");
     }
+
+    private static IntPtr TaskViewShown()
+    {
+        var found = IntPtr.Zero;
+        for (var h = IntPtr.Zero; found == IntPtr.Zero && (h = FindWindowExW(IntPtr.Zero, h, null, null)) != IntPtr.Zero;)
+            if (Native.ClassOf(h) is "ShellUXFrameWindowClass" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" && IsWindowVisible(h)
+                && DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked == 0
+                && Native.GetWindowRect(h, out var r) && r.Right - r.Left > 300 && r.Bottom - r.Top > 200) found = h;
+        return found;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? name, string? title);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
 
     /// <summary>

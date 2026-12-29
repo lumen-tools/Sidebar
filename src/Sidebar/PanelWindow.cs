@@ -973,6 +973,7 @@ public sealed class PanelWindow : Window
         var generation = ++_keepGeneration;
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         var logged = false;
+        var nobody = 0; // looks in a row at which no window was in front
         timer.Tick += (_, _) =>
         {
             if (_open || generation != _keepGeneration || DateTime.UtcNow > until.AddSeconds(13) || !Native.IsWindow(game)) { timer.Stop(); return; }
@@ -984,7 +985,9 @@ public sealed class PanelWindow : Window
                 return;
             }
             var front = Native.GetForegroundWindow();
-            if (front == game) return;
+            // For a moment that is so whenever the front changes, also while the task view opens: given back then, it closed again.
+            nobody = front == IntPtr.Zero ? nobody + 1 : 0;
+            if (front == game || nobody is 1 or 2 || Native.ClassOf(front) == "ForegroundStaging") return;
             Native.GetWindowThreadProcessId(front, out var frontPid);
             var ours = front == IntPtr.Zero || frontPid == (uint)Environment.ProcessId || HelperInFront() is not null;
             if (!ours) { timer.Stop(); return; }
