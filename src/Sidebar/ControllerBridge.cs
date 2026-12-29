@@ -599,8 +599,6 @@ internal sealed class ControllerBridge : IDisposable
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
                 var open = (PanelOpen || CursorOn) && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
-                _question = _leftAlone ? IntPtr.Zero : GameBarQuestion.InFront;
-                if (_question == IntPtr.Zero) GameBarQuestion.Gone();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -620,8 +618,6 @@ internal sealed class ControllerBridge : IDisposable
         finally { timeEndPeriod(1); }
     }
 
-    private readonly Native.XINPUT_GAMEPAD[] _let = new Native.XINPUT_GAMEPAD[4];
-    private IntPtr _question; // of Windows, see GameBarQuestion
     private const int SettleMs = 2500;
     private List<int> VirtualSlots => Enumerable.Range(0, 4).Where(p => _plugged[p] is not null).Select(p => _slot[p]).ToList();
     private long _keptPlaces;
@@ -681,16 +677,6 @@ internal sealed class ControllerBridge : IDisposable
             if (!wasOpen || changed) { Neutral(pad); pad.SetButtonState(Xbox360Button.Guide, xbox); pad.SubmitReport(); }
             return;
         }
-        if (_question != IntPtr.Zero)
-        {
-            // What is let through changes also while the controller itself reports nothing new.
-            var let = GameBarQuestion.Let(_question, place, state.Gamepad);
-            if (!wasOpen && _packet[place] == 0 && let.Equals(_let[place])) return;
-            (_let[place], _packet[place]) = (let, 0); // all of it once the question is gone
-            Copy(let, pad);
-            pad.SubmitReport();
-            return;
-        }
         if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
         _packet[place] = state.dwPacketNumber;
         Copy(state.Gamepad, pad);
@@ -727,6 +713,7 @@ internal sealed class ControllerBridge : IDisposable
             _slot[place] = DriverPad.FreeSlot(VirtualSlots);
             _plugged[place] = plugged;
             _virtual[place] = plugged.Pad;
+            PadKeys.Beside = true;
             _packet[place] = 0;
             Neutral(plugged.Pad);
             var path = plugged.Path;
@@ -784,6 +771,7 @@ internal sealed class ControllerBridge : IDisposable
     {
         if (_virtual[place] is null) return;
         _virtual[place] = null;
+        PadKeys.Beside = _virtual.Any(v => v is not null);
         _missingSince[place] = _notBefore[place] = 0;
         _plugged[place]?.Dispose();
         _plugged[place] = null;
