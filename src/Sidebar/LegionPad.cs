@@ -20,7 +20,7 @@ namespace Sidebar;
 internal static class LegionPad
 {
     private const string Device = "VID_1A86&PID_E310";
-    private const int Length = 33, SilentMs = 60, AliveMs = 100, Sends = 250;
+    private const int Length = 33, SilentMs = 60, FirstMs = 150, AliveMs = 100;
 
     /// <summary>For tests: the port of a controller that is taken for one with such a channel.</summary>
     internal static string? TestPort { get; set; }
@@ -33,11 +33,11 @@ internal static class LegionPad
 
     private static long Now => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
     private static volatile byte[]? _report;
-    private static long _ownAt, _xboxAt;
-    private static int _xboxReports;
+    private static long _ownAt, _xboxAt, _xboxOpened; // 0: not open
 
     internal static void Own(byte[] report) { _report = report; Interlocked.Exchange(ref _ownAt, Now); }
-    internal static void Xbox() { Interlocked.Exchange(ref _xboxAt, Now); if (_xboxReports < Sends) Interlocked.Increment(ref _xboxReports); }
+    internal static void Xbox() => Interlocked.Exchange(ref _xboxAt, Now);
+    internal static void XboxOpened(bool open) => Interlocked.Exchange(ref _xboxOpened, open ? Now : 0);
 
     /// <summary>Windows keeps the input back at the moment: the Xbox part is silent and the own channel goes on.</summary>
     public static bool KeptBack
@@ -45,7 +45,9 @@ internal static class LegionPad
         get
         {
             var now = Now;
-            return Wanted && Volatile.Read(ref _xboxReports) >= Sends && now - Interlocked.Read(ref _ownAt) < AliveMs && now - Interlocked.Read(ref _xboxAt) > SilentMs;
+            var opened = Interlocked.Read(ref _xboxOpened);
+            // Silent from the start: the Game Bar was open already when Sidebar began to read.
+            return Wanted && opened != 0 && now - opened > FirstMs && now - Interlocked.Read(ref _ownAt) < AliveMs && now - Interlocked.Read(ref _xboxAt) > SilentMs;
         }
     }
 
@@ -97,7 +99,7 @@ internal static class LegionPad
     private static void Compare(Native.XINPUT_GAMEPAD pad, int own, byte[] report)
     {
         var now = Now;
-        if (Volatile.Read(ref _xboxReports) < Sends || now - Interlocked.Read(ref _xboxAt) > 20 || now - Interlocked.Read(ref _ownAt) > 20) { _since = now; _compared = false; Array.Fill(StickSince, now); return; }
+        if (now - Interlocked.Read(ref _xboxAt) > 20 || now - Interlocked.Read(ref _ownAt) > 20) { _since = now; _compared = false; Array.Fill(StickSince, now); return; }
         CompareSticks(pad, report, now);
         var driver = pad.wButtons & 0xF3FF | (pad.bLeftTrigger > 200 ? PadChord.LeftTrigger : 0) | (pad.bRightTrigger > 200 ? PadChord.RightTrigger : 0);
         // A trigger pulled halfway: where the channel's own bit changes is not known.
@@ -188,7 +190,7 @@ internal static class LegionPad
             {
                 try { if (Wanted) { int open; lock (Gate) open = Open.Count; if (open < 2) Look(); } }
                 catch (Exception ex) { Log.Once("legion-pad", "[controller] its own channel: " + ex.Message); }
-                Thread.Sleep(500);
+                for (var i = 0; i < 20; i++) { var before = Wanted; Thread.Sleep(25); if (Wanted && !before) break; } // at once when it is to be read
             }
         }) { IsBackground = true, Name = "Sidebar.LegionPad" }.Start();
     }
@@ -223,14 +225,15 @@ internal static class LegionPad
         try
         {
             using var stream = new FileStream(handle, FileAccess.Read, 1 /* unbuffered */, isAsync: true);
-            if (!own) Volatile.Write(ref _xboxReports, 0);
+            if (!own) XboxOpened(true);
+            Log.Info($"[controller] {(own ? "its own channel" : "its Xbox part")} is read");
             var report = new byte[length];
             while (Wanted && stream.Read(report, 0, length) is var read and > 0)
                 if (!own) Xbox();
                 else if (read == Length) Own((byte[])report.Clone());
         }
         catch { } // gone: connected anew
-        if (own) _report = null; else Volatile.Write(ref _xboxReports, 0);
+        if (own) _report = null; else XboxOpened(false);
         handle.Dispose();
         lock (Gate) Open.Remove(path);
     }

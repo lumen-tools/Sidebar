@@ -397,7 +397,6 @@ internal sealed class ControllerBridge : IDisposable
     // ---------- Windows itself lets go of a hidden controller (PadLink) ----------
 
     private readonly bool[] _twice = new bool[4]; // Windows still has the real one at this place
-    private readonly bool[] _hears = new bool[4]; // and hears its Xbox button from it
     private long _askedParting;
 
     /// <summary>
@@ -407,11 +406,10 @@ internal sealed class ControllerBridge : IDisposable
     private bool Part(int place)
     {
         _twice[place] = true;
-        _hears[place] = false;
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
         // Windows gives a controller's input to the Game Bar alone while it is open. Without the real one it would have only what
         // Sidebar passes on, and Sidebar gets nothing then: so Windows keeps every one that has no channel of its own (LegionPad).
-        if (!LegionPad.Is(port)) { Heard(place, port); return true; }
+        if (!LegionPad.Is(port)) { _twice[place] = PadLink.WindowsHas(port) != false; return true; }
         HideParts(port); // also if there is nothing to part now: it can connect anew by itself later
         for (var i = 0; i < 2; i++)
         {
@@ -437,14 +435,6 @@ internal sealed class ControllerBridge : IDisposable
         _twice[place] = PadLink.WindowsHas(port) != false;
         if (_twice[place]) Log.Info($"[controller] Windows does not let go of {port}: its second key is stopped");
         return true;
-    }
-
-    private void Heard(int place, string port)
-    {
-        var has = PadLink.WindowsHas(port);
-        _twice[place] = has != false;
-        _hears[place] = has == true;
-        Log.Info($"[controller] {port}: Windows {(has == true ? "has it, too: its Xbox button is not passed on" : has == false ? "does not have it" : "may have it")}");
     }
 
     private readonly ConcurrentDictionary<string, bool> _parted = new(StringComparer.OrdinalIgnoreCase); // ports that are connected anew by Sidebar
@@ -774,8 +764,6 @@ internal sealed class ControllerBridge : IDisposable
             else if (now - _missingSince[place] > 5000) Remove(place);
             return;
         }
-        // Connected again meanwhile: Windows may not have it any more.
-        if (_missingSince[place] != 0 && _virtual[place] is not null && _port[place] is { } back && !LegionPad.Is(back)) { Heard(place, back); TellKeys(); }
         _missingSince[place] = 0;
         var itself = ReadItself(place, ref state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
@@ -804,8 +792,6 @@ internal sealed class ControllerBridge : IDisposable
         if (xbox && !_xboxDown[place]) GameBarWatch.Pressed();
         var changed = xbox != _xboxDown[place];
         _xboxDown[place] = xbox;
-        // From both controllers, one press mostly opens the Game Bar and shuts it at once (measured).
-        if (_hears[place]) { changed = xbox = false; state.Gamepad.wButtons &= 0xFBFF; }
         if (open)
         {
             // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
