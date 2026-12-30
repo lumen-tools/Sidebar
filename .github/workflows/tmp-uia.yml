@@ -2,7 +2,7 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [xbox, desktop], how: [uia] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [xbox], how: [uia], pol: ["C0", "40", "0"] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -33,6 +33,7 @@ jobs:
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=test" -CertStoreLocation Cert:\CurrentUser\My; Export-Certificate -Cert $cert -FilePath t.cer | Out-Null
           Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
+          Set-Content "$env:TEMP\pol.txt" '${{ matrix.pol }}'
           $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
           try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'tabuse ${{ matrix.mode }} uia' -PassThru } catch { "T EXC start $_" }
           if ($p -and !$p.WaitForExit(1560000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue

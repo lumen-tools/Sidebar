@@ -1,6 +1,9 @@
 namespace Sidebar;
 
-/// <summary>Whether the Xbox button is held on any controller, as Windows itself sees it (XInput, also with a game in front).</summary>
+/// <summary>
+/// Whether the Xbox button is held on any controller, as Windows itself sees it: on the desktop through XInput, in Xbox mode
+/// (where XInput brings nothing to a program in the background) through GameInput.
+/// </summary>
 internal sealed class XboxButton
 {
     private readonly long[] _askAgain = new long[4]; // empty slots are slow to ask
@@ -9,6 +12,11 @@ internal sealed class XboxButton
     {
         get
         {
+            if (RealPad.InXboxMode)
+            {
+                GameInputPad.Read(out _); // starts it
+                return GameInputPad.XboxHeld;
+            }
             var now = Environment.TickCount64;
             for (uint slot = 0; slot < 4; slot++)
             {
