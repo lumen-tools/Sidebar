@@ -118,7 +118,7 @@ public sealed class App : Application
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
         // Windows shuts down or signs out: stop the engines cleanly (RTSS entries, audio device).
-        SessionEnding += (_, _) => { Log.Info("Windows session ends"); Quit(); };
+        SessionEnding += (_, _) => { Log.Info("Windows session ends"); ControllerBridge.SessionEnds = true; Quit(); };
         _engines.StatusChanged += () => Dispatcher.BeginInvoke(PushState);
         // The device list changed (a device came or went): the profile's output is checked and applied again.
         _engines.DevicesChanged += () => Dispatcher.BeginInvoke(() => { if (ConnectedOutput()) ApplyCurrent(); });
