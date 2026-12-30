@@ -2,7 +2,7 @@ name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
   why:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], how: [silent, none] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], how: [secure] } }
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -32,9 +32,13 @@ jobs:
           if(!$msi){ $q=Start-Process msiexec -ArgumentList '/?' -PassThru; Stop-Process $q.Id -ErrorAction SilentlyContinue; $q=Start-Process .\h.exe -ArgumentList '/qn /norestart' -PassThru; for($i=0;$i -lt 60 -and !$msi;$i++){ Start-Sleep -Milliseconds 200; $m=Get-ChildItem 'C:\ProgramData\Nefarius Software Solutions' -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; if($m){ Start-Sleep 1; Copy-Item $m.FullName o.msi; $msi="$PWD\o.msi" } }; if(!$q.WaitForExit(20000)){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; $null=$q.WaitForExit(30000) }; $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? { $_.DisplayName -like 'HidHide*' -and $_.PSChildName -like '{*' } | Select-Object -First 1; if($k){ Start-Process msiexec -ArgumentList "/x $($k.PSChildName) /qn /norestart" -Wait }; "T msi from the cache $msi"; State 'before' }
           if(${{ matrix.n }} -eq 1){ [W]::Query($msi,'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`',4) | ? { $_ -match 'pdater|open|view' } | % { "T TABLE $_" }; [W]::Query($msi,'SELECT `Action`,`Condition`,`Sequence` FROM `InstallExecuteSequence`',3) | % { "T SEQ $_" } }
           $arg='/qn /norestart'
-          $sql=@{ silent='UPDATE `CustomAction` SET `Type`=1106, `Target`=''--install --silent --override-success-code 0'' WHERE `Action`=''RegisterUpdater'''; none='UPDATE `InstallExecuteSequence` SET `Condition`=''0'' WHERE `Action`=''RegisterUpdater''' }['${{ matrix.how }}']
-          if($sql){ Copy-Item $msi c.msi; "T transform $([W]::Transform($msi,"$PWD\c.msi",$sql,"$PWD\t.mst")) $((Get-Item t.mst).Length)"; $arg+=" TRANSFORMS=`"$PWD\t.mst`"" }
-          foreach($r in 1..3){ $q=Start-Process .\h.exe -ArgumentList $arg -PassThru; Watch2 $q "install $r" 60; State "after install $r"
+          Copy-Item $msi c.msi; $cl='Get-Unique'
+          $s1='UPDATE `CustomAction` SET `Type`=1106, `Target`=''--install --silent --override-success-code 0'' WHERE `Action`=''RegisterUpdater'''.Replace("''","'")
+          $s2='UPDATE `CustomAction` SET `Target`=''--uninstall --silent --override-success-code 0'' WHERE `Action`=''DeregisterUpdater'''.Replace("''","'")
+          "T transform $([W]::Transform($msi,"$PWD\c.msi",$s1,"$PWD\one.mst"))"; "T transform $([W]::Transform($msi,"$PWD\c.msi",$s2,"$PWD\t.mst")) $((Get-Item t.mst).Length)"; [W]::Query("$PWD\c.msi",'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`',4) | ? { $_ -match 'pdater' } | % { "T TABLE $_" }
+          if(${{ matrix.n }} -eq 1){ "MST64 "+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\t.mst")) }
+          Copy-Item t.mst keep.mst
+          foreach($r in 1..4){ $d="$env:TEMP\is-$r.tmp"; New-Item $d -ItemType Directory -Force | Out-Null; Copy-Item keep.mst "$d\HidHide-silent.mst"; $q=Start-Process .\h.exe -ArgumentList "/qn /norestart TRANSFORMS=`"$d\HidHide-silent.mst`" TRANSFORMSSECURE=1" -PassThru; Watch2 $q "install $r" 60; if($q.HasExited){ Remove-Item $d -Recurse -Force }; Get-ChildItem HKLM:\SOFTWARE\Classes\Installer\Products | Get-ItemProperty | ? { $_.ProductName -like 'HidHide*' } | % { "T STATE cached transform '$($_.Transforms)' ($((Get-ChildItem C:\Windows\Installer -Recurse -Filter *.mst -Force).FullName -join ','))" }; State "after install $r"
             if(!$q.HasExited){ Get-Process nefarius_HidHide_Updater*,h -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 15; State 'after ending the dialog' }
             $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? { $_.DisplayName -like 'HidHide*' -and $_.PSChildName -like '{*' } | Select-Object -First 1
             if($k){ $q=Start-Process msiexec -ArgumentList "/x $($k.PSChildName) /qn /norestart" -PassThru; Watch2 $q "uninstall $r" 60; State "after uninstall $r"; if(!$q.HasExited){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; Start-Sleep 10 } } }
