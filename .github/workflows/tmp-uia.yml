@@ -1,4 +1,4 @@
-name: tmp focus test
+name: tmp uia
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:

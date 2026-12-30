@@ -76,7 +76,7 @@ public sealed class PanelSettings
     public string SurroundAsio { get; set; } = "";
     public string SurroundLayout { get; set; } = "7.1"; // Real Surround's last format, kept while the mode is another
     public bool Shader { get; set; }
-    public string ShaderScope { get; set; } = "global";   // WinGlass's Input: global (Desktop), game (the game's window)
+    public string ShaderScope { get; set; } = "game";     // WinGlass's Input: game (the game's window), global (Desktop)
     public string ShaderDisplay { get; set; } = "";         // Desktop: the screen (\\.\DISPLAYn); empty: the primary one
     public string ShaderCrop { get; set; } = "0 0 0 0";     // Crop: left top right bottom, not for the desktop
     public string ShaderArea { get; set; } = "0 0 0 0";     // Lock Current Area: only kept for the profile, over the whole screen it has no use
@@ -373,7 +373,7 @@ public sealed class ProfileStore
 {
     private sealed class FileModel
     {
-        public int Version { get; set; } = 10;
+        public int Version { get; set; } = 11;
         public PanelSettings Global { get; set; } = new();
         public Dictionary<string, GameProfile> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         // Programs the overlay never shows in (for every overlay engine), by file name.
@@ -593,7 +593,14 @@ public sealed class ProfileStore
                 // Version 10: "Show generated frames" is on by default.
                 foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
                     if (settings is not null) settings.OverlayGeneratedFrames = true;
-                loaded.Version = 10;
+            }
+            if (loaded.Version < 11)
+            {
+                // Version 11: the shader's input is the game by default, no longer the desktop. Where a shader is on,
+                // its input stays as it is.
+                foreach (var settings in new[] { loaded.Global }.Concat(loaded.Games.Values.Select(g => g.Settings)))
+                    if (settings is { Shader: false, ShaderScope: "global" }) { settings.ShaderScope = "game"; ShaderProfile.InputChanged(settings); }
+                loaded.Version = 11;
                 _model = loaded;
                 Save();
                 return;

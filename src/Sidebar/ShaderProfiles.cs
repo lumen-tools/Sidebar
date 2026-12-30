@@ -55,6 +55,28 @@ internal static class ShaderProfile
         s.ShaderSolid = true;
     }
 
+    /// <summary>
+    /// The file name suggested for a profile: pack, preset and pixel size, "retro-crisis-ps2-dirty-2x". The pack is left out
+    /// where the preset names it itself (crt-royale-3x), and so is what all of Retro Crisis's presets begin with.
+    /// </summary>
+    public static string FileName(PanelSettings s)
+    {
+        var id = (s.ShaderPreset ?? "").Replace('\\', '/');
+        var name = id[(id.LastIndexOf('/') + 1)..];
+        var pack = "";
+        if (ShaderImports.Is(s.ShaderPreset ?? "")) name = System.IO.Path.GetFileNameWithoutExtension(name);
+        else if (id.Contains('/')) pack = Plain(id[..id.IndexOf('/')]);
+        const string crisis = "RC GDV-NTSC - ";
+        if (name.StartsWith(crisis, StringComparison.OrdinalIgnoreCase)) name = name[crisis.Length..];
+        name = Plain(name);
+        if (pack != "" && !$"-{name}-".Contains($"-{pack}-")) name = $"{pack}-{name}";
+        if (name.Length > 80) name = name[..80].TrimEnd('-');
+        return $"{(name == "" ? "shader" : name)}-{s.ShaderPixelSize}x";
+
+        static string Plain(string text) =>
+            string.Join("-", new string(text.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     public static bool Clone(PanelSettings s) => s.ShaderMode == "" ? s.ShaderScope != "global" : s.ShaderMode == "clone";
 
     /// <param name="source">The input's lines: (CaptureDesktop, name) or (CaptureWindow, title).</param>
