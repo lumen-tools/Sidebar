@@ -22,10 +22,12 @@ internal static class XboxMode
         return null;
     }
 
+    internal static bool? Say; // test only: the way back is told, as the test machine does not survive it
     public static bool Active
     {
         get
         {
+            if (Say is bool say) return say;
             if (Ask is null) return false;
             var active = false;
             try { active = Ask() != 0; } catch (Exception ex) { Log.Once("xbox-mode", "[xbox mode] cannot be asked: " + ex.Message); }
