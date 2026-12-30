@@ -22,6 +22,7 @@ static class FseTest {
   using(var g=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GamingConfiguration")){ g.SetValue("GamingHomeApp","Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App"); }
   foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000);
  }
+ public static bool Leave(){ for(var i=0;i<4&&XboxMode.Active;i++){ Keys(0x5B,0x7A); Thread.Sleep(5000); for(var j=0;j<4&&XboxMode.Active;j++){ var f=Path.GetFileName(Native.GetProcessPath(Native.PidOf(Native.GetForegroundWindow()))??""); I($"leaving {i}.{j}: active {XboxMode.Active}, in front {f}"); if(f!="GameBar.exe")break; Shot($"leave{i}{j}"); if(j>0)Keys(0x28); Keys(0x0D); Thread.Sleep(4000); } } return !XboxMode.Active; }
  public static bool Enter(){
   using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!) I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
   var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray();
