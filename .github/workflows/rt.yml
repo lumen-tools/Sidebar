@@ -1,16 +1,19 @@
 name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
-  why:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], how: [secure] } }
+  setup:
+    strategy: { fail-fast: false, matrix: { from: [new, v2.5.0], n: [1, 2, 3, 4, 5, 6, 7, 8] } }
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - shell: powershell
         run: |
           $ErrorActionPreference='Continue'
-          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe
-          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe
+          gh release download v2.5.1 -R lumen-tools/Sidebar -p '*.exe' -D new; if('${{ matrix.from }}' -ne 'new'){ gh release download ${{ matrix.from }} -R lumen-tools/Sidebar -p '*.exe' -D old }
+          $new=(Get-ChildItem new\*.exe).FullName; $old=(Get-ChildItem old\*.exe -ErrorAction SilentlyContinue).FullName; $a='/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          function All($w){ State $w; $b=(Get-Content "$env:ProgramFiles\Sidebar\build.txt" -ErrorAction SilentlyContinue); "T STATE $w sidebar $((Get-Item "$env:ProgramFiles\Sidebar\Sidebar.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion) vigem $((Get-Service ViGEmBus -ErrorAction SilentlyContinue).Status) by us $((Get-ItemProperty 'HKLM:\SOFTWARE\lumen-tools\Sidebar Setup' -ErrorAction SilentlyContinue | Out-String) -replace '\s+',' ' -replace 'PSPath.*','')" }
           Add-Type -TypeDefinition @'
           using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
           public static class W { delegate bool P(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint i); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -20,26 +23,16 @@ jobs:
             public static string Transform(string from, string copy, string sql, string mst) { int d,o,v; uint a=MsiOpenDatabaseW(copy,new IntPtr(1),out d), b=MsiDatabaseOpenViewW(d,sql,out v), c=MsiViewExecute(v,0); MsiCloseHandle(v); uint e=MsiDatabaseCommit(d), g=MsiOpenDatabaseW(from,IntPtr.Zero,out o), h=MsiDatabaseGenerateTransformW(d,o,mst,0,0), i=MsiCreateTransformSummaryInfoW(d,o,mst,0,0); MsiCloseHandle(o); MsiCloseHandle(d); return a+" "+b+" "+c+" "+e+" "+g+" "+h+" "+i; } }
           '@
           function State($w){ $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*,HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | ? { $_.DisplayName -like 'HidHide*' }; "T STATE $w listed '$($k.DisplayName -join ',')' driver $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) watchdog $((Get-Service *HidHide*Watchdog* -ErrorAction SilentlyContinue).Status) filter $((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{745a17a0-74d3-11d0-b6fe-00a0c90f57da}').UpperFilters -join ',') task $((Get-ScheduledTask | ? { $_.TaskName -match 'hidhide' }).TaskName -join ',') folder $(Test-Path 'C:\Program Files\Nefarius Software Solutions\HidHide')" }
-          function Watch2($q,$name,$limit){ $t=Get-Date; $null=$q.Handle; $told=$false
+          function Watch2($q,$name,$limit,$close){ $t=Get-Date; $null=$q.Handle; $told=$false
             while(!$q.HasExited -and ((Get-Date)-$t).TotalSeconds -lt $limit){ Start-Sleep -Milliseconds 500; $u=Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Select-Object -First 1
               if($u -and !$told -and ((Get-Date)-$u.StartTime).TotalSeconds -gt 8){ $told=$true; [W]::Of($u.Id) | % { "T WINDOW $_" }
-                try{ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $h=[W]::Of($u.Id) | ? { $_ -match '#32770' } | Select-Object -First 1; $e=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]($h -split ' ')[0]); $e.FindAll('Descendants',[System.Windows.Automation.Condition]::TrueCondition) | % { "T TEXT $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } }catch{ "T UIA $_" }
+                try{ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $h=[W]::Of($u.Id) | ? { $_ -match '#32770' } | Select-Object -First 1; $e=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]($h -split ' ')[0]); if($close){ $wp=$e.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern) }; $e.FindAll('Descendants',[System.Windows.Automation.Condition]::TrueCondition) | % { "T TEXT $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" }; if($close){ Start-Sleep 5; $wp.Close(); "T CLOSED the window as a user would"; $told=$false; Start-Sleep 3 } }catch{ "T UIA $_" }
                 Get-CimInstance Win32_Process -Filter "ProcessId=$($u.Id)" | % { $o=Invoke-CimMethod $_ -MethodName GetOwner; "T OWNER $($o.Domain)\$($o.User) session $($_.SessionId)" } } }
-            "T RESULT ${{ matrix.how }} $name $(if($q.HasExited){'ok   exit '+$q.ExitCode}else{'HANGS'}) after $([int]((Get-Date)-$t).TotalSeconds) s, dialog $told" }
-          $q=Start-Process .\v.exe -ArgumentList '/qn /norestart' -Wait -PassThru; "T vigem $($q.ExitCode)"
-          foreach($a in "/extract:$PWD\ex1","/extract $PWD\ex2","/extract:`"$PWD\ex3`" /exenoui"){ $q=Start-Process .\h.exe -ArgumentList $a -PassThru; $null=$q.WaitForExit(30000); Start-Sleep 1; $m=Get-ChildItem ex1,ex2,ex3 -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; "T extract '$a' ended $($q.HasExited) found $($m.FullName)"; if(!$q.HasExited){ [W]::Of($q.Id) | ? { $_ -match 'visible True' } | % { "T EXWIN $_" }; $q.Kill() }; if($m){ break } }
-          $msi=$m.FullName
-          if(!$msi){ $q=Start-Process msiexec -ArgumentList '/?' -PassThru; Stop-Process $q.Id -ErrorAction SilentlyContinue; $q=Start-Process .\h.exe -ArgumentList '/qn /norestart' -PassThru; for($i=0;$i -lt 60 -and !$msi;$i++){ Start-Sleep -Milliseconds 200; $m=Get-ChildItem 'C:\ProgramData\Nefarius Software Solutions' -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; if($m){ Start-Sleep 1; Copy-Item $m.FullName o.msi; $msi="$PWD\o.msi" } }; if(!$q.WaitForExit(20000)){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; $null=$q.WaitForExit(30000) }; $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? { $_.DisplayName -like 'HidHide*' -and $_.PSChildName -like '{*' } | Select-Object -First 1; if($k){ Start-Process msiexec -ArgumentList "/x $($k.PSChildName) /qn /norestart" -Wait }; "T msi from the cache $msi"; State 'before' }
-          if(${{ matrix.n }} -eq 1){ [W]::Query($msi,'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`',4) | ? { $_ -match 'pdater|open|view' } | % { "T TABLE $_" }; [W]::Query($msi,'SELECT `Action`,`Condition`,`Sequence` FROM `InstallExecuteSequence`',3) | % { "T SEQ $_" } }
-          $arg='/qn /norestart'
-          Copy-Item $msi c.msi; $cl='Get-Unique'
-          $s1='UPDATE `CustomAction` SET `Type`=1106, `Target`=''--install --silent --override-success-code 0'' WHERE `Action`=''RegisterUpdater'''.Replace("''","'")
-          $s2='UPDATE `CustomAction` SET `Target`=''--uninstall --silent --override-success-code 0'' WHERE `Action`=''DeregisterUpdater'''.Replace("''","'")
-          "T transform $([W]::Transform($msi,"$PWD\c.msi",$s1,"$PWD\one.mst"))"; "T transform $([W]::Transform($msi,"$PWD\c.msi",$s2,"$PWD\t.mst")) $((Get-Item t.mst).Length)"; [W]::Query("$PWD\c.msi",'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`',4) | ? { $_ -match 'pdater' } | % { "T TABLE $_" }
-          if(${{ matrix.n }} -eq 1){ "MST64 "+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\t.mst")) }
-          Copy-Item t.mst keep.mst
-          foreach($r in 1..4){ $d="$env:TEMP\is-$r.tmp"; New-Item $d -ItemType Directory -Force | Out-Null; Copy-Item keep.mst "$d\HidHide-silent.mst"; $q=Start-Process .\h.exe -ArgumentList "/qn /norestart TRANSFORMS=`"$d\HidHide-silent.mst`" TRANSFORMSSECURE=1" -PassThru; Watch2 $q "install $r" 60; if($q.HasExited){ Remove-Item $d -Recurse -Force }; Get-ChildItem HKLM:\SOFTWARE\Classes\Installer\Products | Get-ItemProperty | ? { $_.ProductName -like 'HidHide*' } | % { "T STATE cached transform '$($_.Transforms)' ($((Get-ChildItem C:\Windows\Installer -Recurse -Filter *.mst -Force).FullName -join ','))" }; State "after install $r"
-            if(!$q.HasExited){ Get-Process nefarius_HidHide_Updater*,h -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 15; State 'after ending the dialog' }
-            $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? { $_.DisplayName -like 'HidHide*' -and $_.PSChildName -like '{*' } | Select-Object -First 1
-            if($k){ $q=Start-Process msiexec -ArgumentList "/x $($k.PSChildName) /qn /norestart" -PassThru; Watch2 $q "uninstall $r" 60; State "after uninstall $r"; if(!$q.HasExited){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; Start-Sleep 10 } } }
+            "T RESULT ${{ matrix.from }} $name $(if($q.HasExited){'ok   exit '+$q.ExitCode}else{'HANGS'}) after $([int]((Get-Date)-$t).TotalSeconds) s, dialog $told" }
+          if($old){ $q=Start-Process $old -ArgumentList $a -PassThru; Watch2 $q 'old one first' 240 $true; All 'after the old one' }
+          $q=Start-Process $new -ArgumentList $a -PassThru; Watch2 $q $(if($old){'update to the new one'}else{'first installation'}) 240 $false; All 'after the new one'
+          $q=Start-Process $new -ArgumentList $a -PassThru; Watch2 $q 'over it' 240 $false
+          $u=(Get-ChildItem "$env:ProgramFiles\Sidebar\unins*.exe" | Select-Object -First 1).FullName; $t=Get-Date; $q=Start-Process $u -ArgumentList $a -PassThru; $null=$q.Handle
+          $s=$false; while(((Get-Date)-$t).TotalSeconds -lt 240 -and (Get-Process unins*,_unins*,_iu* -ErrorAction SilentlyContinue)){ if(!$s -and (Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | ? { ((Get-Date)-$_.StartTime).TotalSeconds -gt 4 })){ $s=$true; "T dialog while uninstalling" }; Start-Sleep -Milliseconds 500 }
+          "T RESULT ${{ matrix.from }} uninstall $(if(Get-Process unins*,_unins*,_iu* -ErrorAction SilentlyContinue){'HANGS'}else{'ok  '}) after $([int]((Get-Date)-$t).TotalSeconds) s, dialog $s"; Start-Sleep 5; All 'after uninstalling'
           exit 0
