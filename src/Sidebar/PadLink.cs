@@ -86,7 +86,8 @@ internal static class PadLink
         catch (Exception ex) { Log.Info($"[controller] {port} could not be connected anew ({ex.Message})"); return false; }
         if (!wait) return true;
         // It goes first, up to 1.5 s after it was asked for (measured): until then it is still there, not there again.
-        while (There(port))
+        // Asked twice: while devices come and go, one of them can fail to be read for a moment.
+        for (var missed = 0; missed < 2; missed = There(port) ? 0 : missed + 1)
         {
             if (Environment.TickCount64 - began > GoneMs) { Log.Info($"[controller] {port} was not seen to go within {GoneMs / 1000} s: taken as not connected anew"); return false; }
             Thread.Sleep(10);
