@@ -1,0 +1,23 @@
+on: {push: {branches: [tmp-waiter-test]}}
+permissions: {contents: read}
+jobs:
+  waiter:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          $d="$env:USERPROFILE\Downloads"; $s="$d\Sidebar-2.5.2"; mkdir $s -Force | Out-Null
+          copy w\Sidebar-Update-starten.cmd $d; copy w\warten.ps1 $s
+          gh release download v2.5.0 -R lumen-tools/Sidebar -p Sidebar-Setup-2.5.0.exe -D $env:TEMP
+          Start-Process "$d\Sidebar-Update-starten.cmd"
+          Start-Sleep 25
+          "--- while waiting"; Get-Content "$s\ergebnis.txt"
+          $f=[IO.File]::OpenRead("$env:TEMP\Sidebar-Setup-2.5.0.exe"); $b=New-Object byte[] (24MB); $i=1
+          while(($n=$f.Read($b,0,$b.Length)) -gt 0){ $o=[IO.File]::Create("$s\Sidebar-Setup-2.5.2.exe.{0:000}" -f $i++); $o.Write($b,0,$n); $o.Dispose() }
+          (Get-FileHash "$env:TEMP\Sidebar-Setup-2.5.0.exe").Hash | Set-Content "$s\fertig.txt"
+          for($t=0;$t -lt 90;$t++){ Start-Sleep 10; if((Get-Content "$s\ergebnis.txt" -Raw) -match 'FERTIG|FEHLER'){break} }
+          "--- result"; Get-Content "$s\ergebnis.txt"; dir "$env:ProgramFiles\SidebarUpdate*"
+          if((Get-Content "$s\ergebnis.txt" -Raw) -notmatch 'FERTIG'){ exit 1 }
