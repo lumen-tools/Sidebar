@@ -19,7 +19,7 @@ namespace Sidebar;
 /// </summary>
 internal static class PadLink
 {
-    private const int BackMs = 8000;
+    private const int GoneMs = 3000, BackMs = 8000;
     private static string RefusedFile => Path.Combine(AppPaths.DataDir, "controllers-not-reconnected.txt");
 
     /// <summary>For tests.</summary>
@@ -36,8 +36,8 @@ internal static class PadLink
             {
                 if (at.StartsWith("BTH", StringComparison.OrdinalIgnoreCase)) return null;
                 if (!at.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase) || at.Contains("&MI_", StringComparison.OrdinalIgnoreCase) || at.Contains("&IG_", StringComparison.OrdinalIgnoreCase)) continue;
-                // Receivers for wireless Xbox 360 controllers: the port is the receiver's.
-                if (new[] { "PID_0719", "PID_0291", "PID_02A9" }.Any(p => at.Contains(p, StringComparison.OrdinalIgnoreCase))) return null;
+                // Receivers (Xbox 360 wireless, Xbox Wireless Adapter): the port is the receiver's, with every controller on it.
+                if (new[] { "PID_0719", "PID_0291", "PID_02A9", "PID_02E6", "PID_02FE" }.Any(p => at.Contains(p, StringComparison.OrdinalIgnoreCase))) return null;
                 return at;
             }
         }
@@ -85,12 +85,18 @@ internal static class PadLink
         try { if (!(Cycle?.Invoke(port) ?? CyclePort(port))) return false; }
         catch (Exception ex) { Log.Info($"[controller] {port} could not be connected anew ({ex.Message})"); return false; }
         if (!wait) return true;
-        Thread.Sleep(700); // it goes first
-        var again = false;
-        while (Environment.TickCount64 - began < BackMs)
+        // It goes first, up to 1.5 s after it was asked for (measured): until then it is still there, not there again.
+        while (There(port))
         {
-            if (There(port)) { Log.Info($"[controller] {port} connected anew, back after {Environment.TickCount64 - began} ms"); return true; }
-            if (!again && Environment.TickCount64 - began > 4000) { again = true; LookForDevices(); }
+            if (Environment.TickCount64 - began > GoneMs) { Log.Info($"[controller] {port} was not seen to go within {GoneMs / 1000} s: taken as not connected anew"); return false; }
+            Thread.Sleep(10);
+        }
+        var gone = Environment.TickCount64;
+        var again = false;
+        while (Environment.TickCount64 - gone < BackMs)
+        {
+            if (There(port)) { Log.Info($"[controller] {port} connected anew, gone after {gone - began} ms, back after {Environment.TickCount64 - began} ms"); return true; }
+            if (!again && Environment.TickCount64 - gone > 4000) { again = true; LookForDevices(); }
             Thread.Sleep(50);
         }
         Log.Info($"[controller] {port} did not come back within {BackMs / 1000} s: from now on it is left connected");
@@ -112,10 +118,21 @@ internal static class PadLink
         if (CM_Locate_DevNodeW(out var root, null, 0) == 0) CM_Reenumerate_DevNode(root, 0);
     }
 
+    /// <summary>
+    /// The ports of these entries that may be connected anew. An Xbox One or Series controller has two entries, its own and the
+    /// USB one above it, and only the first tells what it is: the port both belong to is left alone.
+    /// </summary>
+    internal static List<string> Ports(IEnumerable<string> entries)
+    {
+        var ids = entries.Where(id => SonyPad.Kind(id) == 0).ToList();
+        var own = ids.Where(ControllerBridge.IsOwn).Select(Port).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ids.Where(id => !ControllerBridge.IsOwn(id)).Select(Port).OfType<string>().Where(port => !own.Contains(port)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>These are shown again: Windows opens them only when they connect.</summary>
     public static void GiveBack(IEnumerable<string> shown, bool wait)
     {
-        foreach (var port in shown.Where(id => SonyPad.Kind(id) == 0 && !ControllerBridge.IsOwn(id)).Select(Port).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        foreach (var port in Ports(shown))
             if (!Refused(port) && WindowsHas(port) == false && Renew(port, wait)) Log.Info($"[controller] {port}: Windows has it again");
     }
 

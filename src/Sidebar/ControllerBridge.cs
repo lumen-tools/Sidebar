@@ -405,7 +405,7 @@ internal sealed class ControllerBridge : IDisposable
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
         for (var i = 0; i < 2; i++)
         {
-            if (PadLink.WindowsHas(port) == false) { _twice[place] = false; return true; }
+            if (PadLink.WindowsHas(port) == false) { if (i == 0) Log.Info($"[controller] {port}: Windows does not have it open, nothing to part"); _twice[place] = false; return true; }
             if (PadLink.Refused(port) || GameRuns()) return true;
             DriverPad.LetGo(place);
             if (!PadLink.Renew(port))
