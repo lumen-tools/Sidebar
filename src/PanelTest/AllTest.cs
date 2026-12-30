@@ -69,9 +69,9 @@ static class AllTest {
  static volatile int held; static volatile bool frozen; static IXbox360Controller? the;
  static readonly (Xbox360Button K,int At,int Bit)[] Own=[(Xbox360Button.LeftThumb,1,2),(Xbox360Button.RightThumb,1,3),(Xbox360Button.Up,1,4),(Xbox360Button.Down,1,5),(Xbox360Button.Left,1,6),(Xbox360Button.Right,1,7),(Xbox360Button.A,2,0),(Xbox360Button.B,2,1),(Xbox360Button.X,2,2),(Xbox360Button.Y,2,3),(Xbox360Button.LeftShoulder,2,4),(Xbox360Button.RightShoulder,2,6),(Xbox360Button.Back,3,6),(Xbox360Button.Start,3,7)];
  static byte[] Report(int h){ var r=new byte[33]; for(var i=0;i<Own.Length;i++)if((h>>i&1)!=0)r[Own[i].At]|=(byte)(1<<Own[i].Bit); return r; }
- static void Channel(IXbox360Controller real){ the=real; LegionPad.TestPort=Id; new Thread(()=>{ for(var i=0;;i++){ if(!GuideTest.Open())LegionPad.Xbox(); if(i%2==0&&!frozen)LegionPad.Own(Report(held)); Thread.Sleep(4); } }){IsBackground=true,Priority=ThreadPriority.Highest}.Start(); }
+ static void Channel(IXbox360Controller real){ the=real; LegionPad.TestPort=Id; LegionPad.XboxOpened(true); new Thread(()=>{ for(var i=0;;i++){ if(!GuideTest.Open())LegionPad.Xbox(); if(i%2==0&&!frozen)LegionPad.Own(Report(held)); Thread.Sleep(4); } }){IsBackground=true,Priority=ThreadPriority.Highest}.Start(); }
  /// The rules alone, no Windows in it: buttons that agree, that do not, and the sticks' places.
- static void Rules(){ LegionPad.Wanted=true; Native.XINPUT_GAMEPAD drv=default; var rep=new byte[33]; var silent=false; Native.XINPUT_GAMEPAD got=default; var read=false;
+ static void Rules(){ LegionPad.Wanted=true; LegionPad.XboxOpened(true); Native.XINPUT_GAMEPAD drv=default; var rep=new byte[33]; var silent=false; Native.XINPUT_GAMEPAD got=default; var read=false;
   void Go(int ms){ for(var t=Stopwatch.StartNew();t.ElapsedMilliseconds<ms;){ if(!silent)LegionPad.Xbox(); LegionPad.Own((byte[])rep.Clone()); read=LegionPad.Read(drv,out got); Thread.Sleep(2); } }
   Go(1500); T("rules: nothing is read while Windows keeps nothing back",!read); rep[2]=1; silent=true; Go(200); T("rules: A is read once the Xbox part is silent",read&&got.wButtons==0x1000,$"{got.wButtons:X4}"); T("rules: the stick is not used before it is known",got.sThumbLX==0);
   silent=false; rep[2]=0; Go(300); T("rules: shut again, nothing is read",!read);
@@ -81,6 +81,7 @@ static class AllTest {
   void Stick(short lx,short ly,short rx,short ry){ drv.sThumbLX=lx;drv.sThumbLY=ly;drv.sThumbRX=rx;drv.sThumbRY=ry; rep[6]=(byte)(sbyte)(lx/258);rep[5]=(byte)(sbyte)(-ly/258);rep[8]=(byte)(sbyte)(rx/258);rep[7]=(byte)(sbyte)(-ry/258); }
   foreach(var (a,b2,c2,d) in new (short,short,short,short)[]{(32000,0,0,0),(0,0,0,0),(0,32000,0,0),(0,0,0,0),(0,0,32000,0),(0,0,0,0),(0,0,0,32000),(0,0,0,0)}){ Stick(a,b2,c2,d); Go(300); }
   Stick(-30000,20000,10000,-25000); drv=default; silent=true; Go(200); T("rules: the sticks are read at the places they have shown",Math.Abs(got.sThumbLX+30000)<600&&Math.Abs(got.sThumbLY-20000)<600&&Math.Abs(got.sThumbRX-10000)<600&&Math.Abs(got.sThumbRY+25000)<600,$"{got.sThumbLX} {got.sThumbLY} {got.sThumbRX} {got.sThumbRY}");
+  LegionPad.XboxOpened(false); Go(100); T("rules: the Xbox part is not open, nothing is read",!read); LegionPad.XboxOpened(true); Go(400); T("rules: silent from the moment it is opened, read all the same",read&&Math.Abs(got.sThumbLX+30000)<600);
   rep=new byte[33]; Go(100); T("rules: let go",read&&got.wButtons==0&&got.sThumbLX==0); Thread.Sleep(200); T("rules: the channel itself stops, nothing is read",!LegionPad.Read(drv,out _)); LegionPad.Wanted=false; }
  static void Set(IXbox360Controller[] ps,Xbox360Button b,bool on){ if(the!=null&&ps.Contains(the))for(var i=0;i<Own.Length;i++)if(Own[i].K==b)held=on?held|1<<i:held&~(1<<i);foreach(var p in ps)try{p.SetButtonState(b,on);p.SubmitReport();}catch{} }
 
