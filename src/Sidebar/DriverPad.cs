@@ -255,6 +255,9 @@ internal static class DriverPad
         lock (Gate) if (Pads.FirstOrDefault(p => p.Place == place) is { } pad) Drop(pad);
     }
 
+    /// <summary>It is back already: looked for at once, without waiting for the end of LetGo's time.</summary>
+    public static void LookAgain() { Interlocked.Exchange(ref _notBefore, 0); LookNow(); }
+
     /// <summary>Rumble for the real controller at this place.</summary>
     public static bool Rumble(uint place, byte large, byte small)
     {

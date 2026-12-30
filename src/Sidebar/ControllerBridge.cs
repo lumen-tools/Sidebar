@@ -417,6 +417,7 @@ internal sealed class ControllerBridge : IDisposable
                 return false;
             }
             HideRealControllers(); // should it have come back under another name
+            DriverPad.LookAgain();
             for (var ms = 0; ms < 3000 && DriverPad.Read((uint)place, out _) != 0; ms += 50) { DriverPad.LookNow(); Thread.Sleep(50); }
             if (!string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase)) return false; // another place: passed on from there
             Thread.Sleep(300);
