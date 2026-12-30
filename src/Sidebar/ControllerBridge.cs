@@ -638,6 +638,7 @@ internal sealed class ControllerBridge : IDisposable
         var now = Environment.TickCount64;
         if (DriverPad.Read((uint)place, out var state) != 0)
         {
+            PadKeys.Real(place, default);
             if (_virtual[place] is null) { _alone[place] = false; _absent[place] = true; _arrived[place] = 0; return; }
             // Away for a moment (Windows sets it up anew): the virtual one stays, with nothing pressed, or a game would lose it.
             if (_missingSince[place] == 0) { _missingSince[place] = now; Neutral(_virtual[place]!); _virtual[place]!.SubmitReport(); _packet[place] = 0; }
@@ -645,6 +646,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         _missingSince[place] = 0;
+        PadKeys.Real(place, state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
         if (_virtual[place] is not { } pad)
