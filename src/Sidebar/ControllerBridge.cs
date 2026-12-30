@@ -24,7 +24,8 @@ namespace Sidebar;
 /// Hidden when Sidebar starts, shown again when it ends; after a crash its watcher shows them at once (Watch). A launcher that
 /// had the real controller first is parted from it (TakeFromLaunchers), or everything would count twice there; only if that
 /// is not possible, nothing is hidden until it is closed. A running game is left alone: it keeps the real one, and the virtual
-/// one is silent while it is in front. The built-in controller is never switched off or plugged out. Not started
+/// one is silent while it is in front. Once hidden, and once shown again, a controller is connected anew, so that Windows itself
+/// lets go of it or has it again (PadLink); it is never disabled. Not started
 /// while Handheld Companion runs (both would handle the same controller).
 /// </summary>
 internal sealed class ControllerBridge : IDisposable
@@ -55,7 +56,7 @@ internal sealed class ControllerBridge : IDisposable
 
     public string Status { get; private set; } = "";
 
-    private readonly HidHideControlService? _hidHide;
+    private readonly IHidHideControlService? _hidHide;
     private readonly List<string> _hidden = new(); // within _list
     private readonly object _list = new();
     private PadArrivals? _arrivals;
@@ -81,11 +82,18 @@ internal sealed class ControllerBridge : IDisposable
     private long _askedUsers;
     private long _hiddenSince = DateTime.MaxValue.Ticks; // UTC
 
+    /// <summary>Windows shuts down or signs out: the controllers connect anew by themselves.</summary>
+    public static volatile bool SessionEnds;
+
     /// <summary>Uninstall: shows the controllers again that a Sidebar left hidden.</summary>
     public static void Restore() { ShowAgainAfterCrash(); XboxCursor.Restore(); }
 
+    /// <summary>For tests.</summary>
+    internal static Func<IHidHideControlService>? Service { get; set; }
+    private static IHidHideControlService HidHide() => Service?.Invoke() ?? new HidHideControlService();
+
     // Installed = in Windows' app list (a driver's service key stays after an uninstall until the next restart).
-    public static bool HidHideInstalled() => AppListed("HidHide");
+    public static bool HidHideInstalled() => Service is not null || AppListed("HidHide");
     public static bool ViGEmBusInstalled() => AppListed("ViGEm Bus Driver");
 
     /// <summary>The setup ends Sidebar for an update: a program that runs meanwhile (Steam) would take the controller if it were shown.</summary>
@@ -166,7 +174,7 @@ internal sealed class ControllerBridge : IDisposable
         }
         try
         {
-            _hidHide = new HidHideControlService();
+            _hidHide = HidHide();
             if (!_hidHide.IsInstalled)
             {
                 Status = "HidHide is not working (restart Windows)";
@@ -215,11 +223,13 @@ internal sealed class ControllerBridge : IDisposable
         _xbox = RealPad.InXboxMode;
         if (_xbox)
         {
-            ShowXbox();
+            var shown = ShowXbox();
             // After it: programs look for controllers again when one goes, and find the real one.
             for (var place = 0; place < 4; place++) if (!DriverPad.IsSony((uint)place)) Remove(place);
             _hidHide!.IsActive = true;
             SaveState();
+            PadLink.GiveBack(shown, wait: true);
+            DriverPad.LookNow();
             DriverPad.FirstPlaces(VirtualSlots);
             _leftAlone = true;
             _users = new();
@@ -260,7 +270,7 @@ internal sealed class ControllerBridge : IDisposable
     /// The controllers this is about (Xbox One and later): Windows' Xbox interface is on their own device. Older ones and those
     /// built into handhelds have it on the USB device; they can be read in Xbox mode without raw input and stay hidden.
     /// </summary>
-    private static bool IsOwn(string id) => CountsAsOwn?.Invoke(id) ??
+    internal static bool IsOwn(string id) => CountsAsOwn?.Invoke(id) ??
         (id.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase) && id.Contains("IG_", StringComparison.OrdinalIgnoreCase) && DriverPad.HasXboxInterface(id));
 
     /// <summary>
@@ -369,14 +379,73 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
-    private void ShowXbox()
+    private List<string> ShowXbox()
     {
         lock (_list)
         {
-            foreach (var id in _hidden.Where(id => SonyPad.Kind(id) == 0).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
+            var shown = _hidden.Where(id => SonyPad.Kind(id) == 0).ToList();
+            foreach (var id in shown) { Try(() => _hidHide!.RemoveBlockedInstanceId(id)); _hidden.Remove(id); }
             SaveState();
+            return shown;
         }
     }
+
+    // ---------- Windows itself lets go of a hidden controller (PadLink) ----------
+
+    private readonly bool[] _twice = new bool[4]; // Windows still has the real one at this place
+    private long _askedParting;
+
+    /// <summary>
+    /// The controller at this place is hidden: if Windows has it still open, it is connected anew. Not while a game runs: it
+    /// could have it, and would lose it; then it is done once the game has ended. False: it is not there at the moment.
+    /// </summary>
+    private bool Part(int place)
+    {
+        _twice[place] = true;
+        if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
+        for (var i = 0; i < 2; i++)
+        {
+            if (PadLink.WindowsHas(port) == false) { _twice[place] = false; return true; }
+            if (PadLink.Refused(port) || GameRuns()) return true;
+            DriverPad.LetGo(place);
+            if (!PadLink.Renew(port))
+            {
+                if (!PadLink.Refused(port)) return true; // nothing was done
+                // It did not come back hidden. Shown to everybody, and Windows looks for it again.
+                ShowXbox();
+                PadLink.LookForDevices();
+                return false;
+            }
+            HideRealControllers(); // should it have come back under another name
+            for (var ms = 0; ms < 3000 && DriverPad.Read((uint)place, out _) != 0; ms += 50) { DriverPad.LookNow(); Thread.Sleep(50); }
+            if (!string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase)) return false; // another place: passed on from there
+            Thread.Sleep(300);
+        }
+        _twice[place] = PadLink.WindowsHas(port) != false;
+        if (_twice[place]) Log.Info($"[controller] Windows does not let go of {port}: its second key is stopped");
+        return true;
+    }
+
+    private void TellKeys() => PadKeys.Beside = Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && _twice[p]);
+
+    /// <summary>What a running game was in the way of.</summary>
+    private void PartLater()
+    {
+        if (!PadKeys.Beside || PanelOpen || Environment.TickCount64 - _askedParting < 5000) return;
+        _askedParting = Environment.TickCount64;
+        for (var place = 0; place < 4; place++)
+            if (_virtual[place] is { } pad && _twice[place] && DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id)
+                && PadLink.Port(id) is { } port && !PadLink.Refused(port) && !_givenUp.Contains(port) && !GameRuns())
+            {
+                Neutral(pad);
+                pad.SubmitReport();
+                _packet[place] = 0;
+                Part(place);
+                if (_twice[place]) _givenUp.Add(port);
+                TellKeys();
+            }
+    }
+    private readonly HashSet<string> _givenUp = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The running game's process (0: none).</summary>
     public Func<uint> Game { get; set; } = () => 0;
@@ -610,7 +679,7 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
-                if (Environment.TickCount64 - _keptPlaces >= 250) KeepPlaces();
+                if (Environment.TickCount64 - _keptPlaces >= 250) { KeepPlaces(); if (!_leftAlone) PartLater(); }
                 Thread.Sleep(any ? 1 : 50);
             }
         }
@@ -698,6 +767,7 @@ internal sealed class ControllerBridge : IDisposable
                 Log.Info($"[controller] place {place + 1}: a program does not let go of this new controller; it stays as it is");
                 return;
             }
+            if (!Part(place)) return; // comes back in a moment
             lock (_taking) TakeFromSurfaces();
             EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
@@ -713,7 +783,7 @@ internal sealed class ControllerBridge : IDisposable
             _slot[place] = DriverPad.FreeSlot(VirtualSlots);
             _plugged[place] = plugged;
             _virtual[place] = plugged.Pad;
-            PadKeys.Beside = true;
+            TellKeys();
             _packet[place] = 0;
             Neutral(plugged.Pad);
             var path = plugged.Path;
@@ -725,7 +795,7 @@ internal sealed class ControllerBridge : IDisposable
 
     /// <summary>
     /// Takes a controller away from the programs that have opened it already: plugged out and in by Windows at its USB port, it
-    /// is hidden when it comes back. Never done to a handheld's built-in one. It is never switched off (CM_Disable_DevNode):
+    /// is hidden when it comes back. The built-in one of a handheld is only connected anew by PadLink. It is never switched off (CM_Disable_DevNode):
     /// Windows can refuse that halfway, and the controller is gone for everyone afterwards.
     /// </summary>
     private bool LetGo(int place)
@@ -771,7 +841,7 @@ internal sealed class ControllerBridge : IDisposable
     {
         if (_virtual[place] is null) return;
         _virtual[place] = null;
-        PadKeys.Beside = _virtual.Any(v => v is not null);
+        TellKeys();
         _missingSince[place] = _notBefore[place] = 0;
         _plugged[place]?.Dispose();
         _plugged[place] = null;
@@ -822,6 +892,8 @@ internal sealed class ControllerBridge : IDisposable
     {
         try
         {
+            List<string> shown;
+            lock (_list) shown = _hidden.ToList();
             if (_hidHide is not null)
             {
                 lock (_list) foreach (var id in _hidden) Try(() => _hidHide.RemoveBlockedInstanceId(id));
@@ -831,6 +903,7 @@ internal sealed class ControllerBridge : IDisposable
             lock (_list) _hidden.Clear();
             _allowed.Clear();
             if (File.Exists(StateFile)) File.Delete(StateFile);
+            if (!SessionEnds) PadLink.GiveBack(shown, wait: false);
             DriverPad.FirstPlaces();
         }
         catch (Exception ex) { Log.Error("[controller] controller could not be shown again", ex); }
@@ -845,13 +918,14 @@ internal sealed class ControllerBridge : IDisposable
             var lines = File.ReadAllLines(StateFile).Where(l => l.Length > 0).ToList();
             if (lines.Count > 0 && HidHideInstalled())
             {
-                var hh = new HidHideControlService();
+                var hh = HidHide();
                 foreach (var line in lines)
                 {
                     if (line == "deactivate") Try(() => hh.IsActive = false);
                     else if (line.StartsWith("app:")) Try(() => hh.RemoveApplicationPath(line[4..]));
                     else Try(() => hh.RemoveBlockedInstanceId(line));
                 }
+                PadLink.GiveBack(lines.Where(l => l != "deactivate" && !l.StartsWith("app:")), wait: false);
                 DriverPad.FirstPlaces();
                 Log.Info("[controller] the controllers that an earlier Sidebar had hidden are shown again");
             }

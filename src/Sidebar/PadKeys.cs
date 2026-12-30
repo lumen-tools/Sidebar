@@ -5,8 +5,9 @@ namespace Sidebar;
 /// <summary>
 /// Windows steers its own apps, the task view and its questions with a controller by turning every press into a key
 /// (VK_GAMEPAD_...) for the window with the focus. Its window manager (dwm) does that for every controller it has open, also
-/// for the real one if it opened it before it was hidden, and it cannot be taken from it. Then every press comes twice,
-/// from the real and from the virtual controller, a few milliseconds apart. The second one is stopped here, for every key and
+/// for the real one if it opened it before it was hidden. Then every press comes twice,
+/// from the real and from the virtual controller, a few milliseconds apart. A controller at a USB port of its own is connected
+/// anew for that (PadLink), and nothing comes twice. For the others (Bluetooth, receivers, Xbox One and later) the second one is stopped here, for every key and
 /// every window. Which of the two it is does not matter. Held keys are repeated by Windows, first after 850 ms and then every
 /// 95 ms: they go on, once each.
 /// </summary>
@@ -16,7 +17,7 @@ internal static class PadKeys
     // Between the two when a key is pressed anew, for repeats of a held one, and until a held one can be repeated at all.
     private const int Together = 45, Repeats = 60, BeforeRepeats = 700;
 
-    /// <summary>There are virtual controllers beside the real ones. Without them nothing can come twice.</summary>
+    /// <summary>Windows has a real controller beside its virtual one. Otherwise nothing can come twice.</summary>
     public static volatile bool Beside;
 
     /// <summary>The panel lies over the task view, which keeps the focus: what would steer the view goes to the panel. The controller Sidebar reads itself.</summary>
