@@ -202,7 +202,7 @@ internal sealed class ControllerBridge : IDisposable
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
-            HidPad.Start();
+            LegionPad.Start();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
             _arrivals = new PadArrivals((came, id) => { if (came) { PartCame(id); Came(id); } else Went(id); });
@@ -397,6 +397,7 @@ internal sealed class ControllerBridge : IDisposable
     // ---------- Windows itself lets go of a hidden controller (PadLink) ----------
 
     private readonly bool[] _twice = new bool[4]; // Windows still has the real one at this place
+    private readonly bool[] _hears = new bool[4]; // and hears its Xbox button from it
     private long _askedParting;
 
     /// <summary>
@@ -406,7 +407,11 @@ internal sealed class ControllerBridge : IDisposable
     private bool Part(int place)
     {
         _twice[place] = true;
+        _hears[place] = false;
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
+        // Windows gives a controller's input to the Game Bar alone while it is open. Without the real one it would have only what
+        // Sidebar passes on, and Sidebar gets nothing then: so Windows keeps every one that has no channel of its own (LegionPad).
+        if (!LegionPad.Is(port)) { Heard(place, port); return true; }
         HideParts(port); // also if there is nothing to part now: it can connect anew by itself later
         for (var i = 0; i < 2; i++)
         {
@@ -434,7 +439,14 @@ internal sealed class ControllerBridge : IDisposable
         return true;
     }
 
-    internal static string Off = ""; // TEST ONLY: which parts are left out
+    private void Heard(int place, string port)
+    {
+        var has = PadLink.WindowsHas(port);
+        _twice[place] = has != false;
+        _hears[place] = has == true;
+        Log.Info($"[controller] {port}: Windows {(has == true ? "has it, too: its Xbox button is not passed on" : has == false ? "does not have it" : "may have it")}");
+    }
+
     private readonly ConcurrentDictionary<string, bool> _parted = new(StringComparer.OrdinalIgnoreCase); // ports that are connected anew by Sidebar
 
     /// <summary>
@@ -483,7 +495,7 @@ internal sealed class ControllerBridge : IDisposable
         _askedParting = Environment.TickCount64;
         for (var place = 0; place < 4; place++)
             if (_virtual[place] is { } pad && _twice[place] && DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id)
-                && PadLink.Port(id) is { } port && !PadLink.Refused(port) && !_givenUp.Contains(port) && !GameRuns())
+                && PadLink.Port(id) is { } port && LegionPad.Is(port) && !PadLink.Refused(port) && !_givenUp.Contains(port) && !GameRuns())
             {
                 Neutral(pad);
                 pad.SubmitReport();
@@ -715,7 +727,7 @@ internal sealed class ControllerBridge : IDisposable
                     try { if (!_users.Any(u => PadUsers.Runs(u.Pid, u.Started))) HideUnlessUsed(); }
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
-                var open = PanelOpen && !GameBarWatch.Open || CursorOn && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
+                var open = PanelOpen && !GameBarWatch.Open || CursorOn && !GameBarWatch.TakesController && !LegionPad.KeptBack || !_leftAlone && GameHasReal();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -727,7 +739,7 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
-                HidPad.ForGameBar = GameBarWatch.Open && Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && !_twice[p] && _port[p] is not null);
+                LegionPad.Wanted = Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && !_twice[p] && _port[p] is { } port && LegionPad.Is(port));
                 if (Environment.TickCount64 - _keptPlaces >= 250) { KeepPlaces(); if (!_leftAlone) PartLater(); }
                 Thread.Sleep(any ? 1 : 50);
             }
@@ -762,6 +774,8 @@ internal sealed class ControllerBridge : IDisposable
             else if (now - _missingSince[place] > 5000) Remove(place);
             return;
         }
+        // Connected again meanwhile: Windows may not have it any more.
+        if (_missingSince[place] != 0 && _virtual[place] is not null && _port[place] is { } back && !LegionPad.Is(back)) { Heard(place, back); TellKeys(); }
         _missingSince[place] = 0;
         var itself = ReadItself(place, ref state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
@@ -790,8 +804,8 @@ internal sealed class ControllerBridge : IDisposable
         if (xbox && !_xboxDown[place]) GameBarWatch.Pressed();
         var changed = xbox != _xboxDown[place];
         _xboxDown[place] = xbox;
-        // Windows has the real one open as well, and hears its Xbox button itself: from both, the Game Bar opens and shuts at once.
-        if (_twice[place] && Off.Contains("guide")) { changed = false; xbox = false; state.Gamepad.wButtons &= 0xFBFF; }
+        // From both controllers, one press mostly opens the Game Bar and shuts it at once (measured).
+        if (_hears[place]) { changed = xbox = false; state.Gamepad.wButtons &= 0xFBFF; }
         if (open)
         {
             // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
@@ -812,13 +826,13 @@ internal sealed class ControllerBridge : IDisposable
     }
 
     /// <summary>
-    /// While the Game Bar is open, Windows gives a controller's input to it alone: the driver tells Sidebar of the Xbox button
-    /// and of nothing else. The Game Bar has only the virtual controller, once Windows itself has let go of the real one
-    /// (Part), and would get nothing at all. The real one is then read from the device itself.
+    /// While the Game Bar is open, Windows gives a controller's input to it alone, and the driver tells Sidebar nothing. The Game
+    /// Bar has only the virtual controller, once Windows itself has let go of the real one (Part): what goes to it then comes
+    /// from the controller's own channel (LegionPad).
     /// </summary>
     private bool ReadItself(int place, ref Native.XINPUT_GAMEPAD pad)
     {
-        if (Off.Contains("itself") || !GameBarWatch.Open || _virtual[place] is null || _twice[place] || _port[place] is not { } port || !HidPad.Read(port, out var its)) return false;
+        if (_virtual[place] is null || _twice[place] || _port[place] is not { } port || !LegionPad.Is(port) || !LegionPad.Read(pad, out var its)) return false;
         PadSources.Add(ref pad, its);
         return true;
     }
@@ -840,8 +854,8 @@ internal sealed class ControllerBridge : IDisposable
             }
             if (!Part(place)) return; // comes back in a moment
             _port[place] = DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id) ? PadLink.Port(id) : null;
-            if (!Off.Contains("surf")) lock (_taking) TakeFromSurfaces();
-            if (!Off.Contains("end") && !Off.Contains("after")) EndOldGameBar();
+            lock (_taking) TakeFromSurfaces();
+            EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
             {
                 pad.AutoSubmitReport = false;
@@ -1012,7 +1026,7 @@ internal sealed class ControllerBridge : IDisposable
         _running = false;
         _arrivals?.Dispose();
         _thread?.Join(500);
-        HidPad.ForGameBar = false;
+        LegionPad.Wanted = false;
         SystemEvents.PowerModeChanged -= OnPower;
         for (var place = 0; place < 4; place++) Remove(place);
         for (var place = 0; place < 4; place++) { _plugged[place]?.Dispose(); _plugged[place] = null; }
