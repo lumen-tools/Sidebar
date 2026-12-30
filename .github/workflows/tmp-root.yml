@@ -4,12 +4,14 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: tmp-root, cancel-in-progress: true }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [order, new-told, new-real, old-told, old-real], exclude: [{ n: 2, what: new-real }, { n: 2, what: old-real }] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [order, old-real, new-real, fix-real, gap-real] } }
     runs-on: windows-11-arm
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - if: startsWith(matrix.what, 'new')
+        run: git checkout 7f795269f17aa89a9e799f8064964ec8a74bf379 -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadLink.cs
       - if: startsWith(matrix.what, 'old')
         shell: powershell
         run: |
@@ -39,8 +41,10 @@ jobs:
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe
           $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
           function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
-          $p=Start-Process out\PanelTest.exe -ArgumentList ('all '+@{order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]]) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          $end=(Get-Date).AddMinutes(33)
+          if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
+          net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add; $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList ('all '+@{order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]]) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $end=(Get-Date).AddMinutes(38)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
