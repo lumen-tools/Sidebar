@@ -1,9 +1,9 @@
 name: tmp root
-on: { push: { branches: [tmp-focus-test] } }
+on: { push: { branches: [tmp-padlink-test] } }
 permissions: { contents: read, statuses: write }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], what: [xbox] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [xbox, desk] } }
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -34,4 +34,4 @@ jobs:
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app ' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
-          Start-Sleep 8; exit 0
+          Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
