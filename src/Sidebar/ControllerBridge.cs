@@ -403,16 +403,17 @@ internal sealed class ControllerBridge : IDisposable
     {
         _twice[place] = true;
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
+        HideParts(port); // also if there is nothing to part now: it can connect anew by itself later
         for (var i = 0; i < 2; i++)
         {
             if (PadLink.WindowsHas(port) == false) { if (i == 0) Log.Info($"[controller] {port}: Windows does not have it open, nothing to part"); _twice[place] = false; return true; }
             if (PadLink.Refused(port) || GameRuns()) return true;
-            HideParts(port);
             DriverPad.LetGo(place);
             if (!PadLink.Renew(port))
             {
                 if (!PadLink.Refused(port)) return true; // nothing was done
                 // It did not come back hidden. Shown to everybody, and Windows looks for it again.
+                _parted.TryRemove(port, out _); // not hidden again the moment it comes
                 ShowXbox();
                 PadLink.LookForDevices();
                 return false;
@@ -429,6 +430,7 @@ internal sealed class ControllerBridge : IDisposable
         return true;
     }
 
+    internal static string Off = ""; // TEST ONLY: which parts are left out
     private readonly ConcurrentDictionary<string, bool> _parted = new(StringComparer.OrdinalIgnoreCase); // ports that are connected anew by Sidebar
 
     /// <summary>
@@ -442,8 +444,11 @@ internal sealed class ControllerBridge : IDisposable
         lock (_list)
         {
             var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var id in parts.Where(id => !blocked.Contains(id))) { _hidHide.AddBlockedInstanceId(id); _hidden.Add(id); }
-            SaveState();
+            var missing = parts.Where(id => !blocked.Contains(id)).ToList();
+            if (missing.Count == 0) return;
+            _hidden.AddRange(missing.Where(id => !_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)));
+            SaveState(); // before they are hidden: should Sidebar crash in between, they are shown again
+            foreach (var id in missing) _hidHide.AddBlockedInstanceId(id);
         }
     }
 
@@ -456,10 +461,11 @@ internal sealed class ControllerBridge : IDisposable
         {
             if (!_running || _xbox || _leftAlone) return;
             var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var added = false;
-            foreach (var entry in new[] { id, DriverPad.ParentOf(id) }.OfType<string>().Where(e => !blocked.Contains(e))) { _hidHide.AddBlockedInstanceId(entry); _hidden.Add(entry); added = true; }
-            if (!added) return;
+            var missing = new[] { id, DriverPad.ParentOf(id) }.OfType<string>().Where(e => !blocked.Contains(e)).ToList();
+            if (missing.Count == 0) return;
+            _hidden.AddRange(missing.Where(e => !_hidden.Contains(e, StringComparer.OrdinalIgnoreCase)));
             SaveState();
+            foreach (var entry in missing) _hidHide.AddBlockedInstanceId(entry);
         }
         Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
@@ -733,6 +739,7 @@ internal sealed class ControllerBridge : IDisposable
     private void KeepPlaces()
     {
         _keptPlaces = Environment.TickCount64;
+        if (Off.Contains("keep")) return;
         if (_endBar) EndOldGameBar();
         if (_xbox && DriverPad.JustCame) DriverPad.FirstPlaces(VirtualSlots);
         for (var place = 0; place < 4; place++)
@@ -806,8 +813,8 @@ internal sealed class ControllerBridge : IDisposable
                 return;
             }
             if (!Part(place)) return; // comes back in a moment
-            lock (_taking) TakeFromSurfaces();
-            EndOldGameBar();
+            if (!Off.Contains("surf")) lock (_taking) TakeFromSurfaces();
+            if (!Off.Contains("end") && !Off.Contains("after")) EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
             {
                 pad.AutoSubmitReport = false;
@@ -825,8 +832,9 @@ internal sealed class ControllerBridge : IDisposable
             _packet[place] = 0;
             Neutral(plugged.Pad);
             var path = plugged.Path;
-            var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
+            var first = path is not null && !Off.Contains("slot") && DriverPad.GiveSlot(path, _slot[place], place);
             Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
+            if (Off.Contains("after")) { Thread.Sleep(1500); EndOldGameBar(); }
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
