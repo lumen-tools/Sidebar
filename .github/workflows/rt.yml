@@ -1,20 +1,37 @@
 name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
-  setup:
-    strategy: { fail-fast: false, matrix: { ver: [v2.5.0, v2.5.1], n: [1, 2, 3, 4] } }
+  why:
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3], how: [wait, direct, kill] } }
     runs-on: windows-latest
-    timeout-minutes: 12
-    permissions: { contents: write }
-    env: { GH_TOKEN: "${{ github.token }}" }
+    timeout-minutes: 25
     steps:
       - shell: powershell
         run: |
           $ErrorActionPreference='Continue'
-          gh release download ${{ matrix.ver }} -R lumen-tools/Sidebar -p '*.exe' -D dl
-          foreach($r in 'first','over it'){
-            $t=Get-Date; $p=Start-Process (Get-ChildItem dl\*.exe).FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$PWD\s.log`"" -PassThru
-            if(!$p.WaitForExit(200000)){ "T BAD ${{ matrix.ver }} $r hangs"; Get-CimInstance Win32_Process | ? { $_.CreationDate -gt $t } | % { "T PROC $($_.ProcessId) parent $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }; Get-Content s.log | Select-Object -Last 25 | % { "T LOG $_" }; Get-Process *HidHide*,*ViGEm*,msiexec -ErrorAction SilentlyContinue | Stop-Process -Force; if(!$p.WaitForExit(60000)){$p.Kill()} ; "T after ending the helper: exit $($p.ExitCode)" }
-            else { "T ok  ${{ matrix.ver }} $r exit $($p.ExitCode) after $([int]((Get-Date)-$t).TotalSeconds) s" }
-          }
+          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe
+          $x='C:\Program Files\Nefarius Software Solutions\HidHide'; $up="$x\x64\nefarius_HidHide_Updater.exe"
+          function State($w){ $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*,HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | ? { $_.DisplayName -like 'HidHide*' }; "T STATE $w listed '$($k.DisplayName -join ',')' driver $((Get-Service HidHide -ErrorAction SilentlyContinue).Status) watchdog $((Get-Service *HidHide*Watchdog* -ErrorAction SilentlyContinue).Status) filters $((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{745a17a0-74d3-11d0-b6fe-00a0c90f57da}').UpperFilters -join ',') tasks $((Get-ScheduledTask | ? { $_.TaskName -match 'hidhide|nefarius' -or $_.TaskPath -match 'nefarius' } | % { $_.TaskPath+$_.TaskName }) -join ',') run $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run,HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue | Out-String) -replace '\s+',' ')"; & "$x\x64\HidHideCLI.exe" --cloak-state 2>&1 | % { "T CLI $_" } }
+          $t=Get-Date; $q=Start-Process .\h.exe -ArgumentList '/qn /norestart /L*v m.log' -PassThru; $q.Handle | Out-Null
+          $limit = if('${{ matrix.how }}' -eq 'wait'){900}else{90}
+          $seen=$false
+          while(!$q.HasExited -and ((Get-Date)-$t).TotalSeconds -lt $limit){ Start-Sleep 1; $u=Get-Process nefarius_HidHide_Updater* -ErrorAction SilentlyContinue | Select-Object -First 1
+            if($u -and !$seen){ $seen=$true; $st=Get-Date; "T UPDATER began after $([int]((Get-Date)-$t).TotalSeconds) s, session $($u.SessionId)" }
+            if($u -and $seen -and !$dumped -and ((Get-Date)-$st).TotalSeconds -gt 25){ $dumped=$true
+              Get-NetTCPConnection -OwningProcess $u.Id -ErrorAction SilentlyContinue | % { "T NET $($_.State) $($_.RemoteAddress):$($_.RemotePort)" }
+              "T CPU $($u.CPU) threads: $(($u.Threads | % { "$($_.ThreadState)/$($_.WaitReason)" }) -join ' ')"
+              "T MODULES $(($u.Modules | % { $_.ModuleName }) -join ' ')"
+              Get-CimInstance Win32_Process -Filter "ParentProcessId=$($u.Id)" | % { "T CHILD $($_.Name) $($_.CommandLine)" }
+              $cdb=(Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue).FullName; "T CDB $cdb"
+              if($cdb){ & $cdb -pv -p $u.Id -c '~*kn 40; qd' 2>&1 | Select-Object -Last 160 | % { "T STACK $_" } }
+              if('${{ matrix.how }}' -eq 'kill'){ Stop-Process $u.Id -Force; "T ended the updater" } } }
+          "T ENDED ${{ matrix.how }} $($q.HasExited) code $($q.ExitCode) after $([int]((Get-Date)-$t).TotalSeconds) s, updater seen $seen"
+          State 'after'
+          Get-Content m.log -ErrorAction SilentlyContinue | Select-String -Pattern 'updater|CustomAction .* returned|Return value 3|override' | Select-Object -Last 40 | % { "T MSI $_" }
+          $msi=Get-ChildItem 'C:\ProgramData\Nefarius Software Solutions' -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; "T FILE $($msi.FullName)"
+          if($msi -and ${{ matrix.n }} -eq 1){ Copy-Item $msi.FullName c.msi; $i=New-Object -ComObject WindowsInstaller.Installer; $db=$i.GetType().InvokeMember('OpenDatabase','InvokeMethod',$null,$i,@("$PWD\c.msi",0))
+            foreach($s in 'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`','SELECT `Action`,`Condition`,`Sequence` FROM `InstallExecuteSequence`'){ $v=$db.GetType().InvokeMember('OpenView','InvokeMethod',$null,$db,@($s)); $v.GetType().InvokeMember('Execute','InvokeMethod',$null,$v,$null) | Out-Null
+              while($r=$v.GetType().InvokeMember('Fetch','InvokeMethod',$null,$v,$null)){ "T TABLE "+((1..4 | % { try{$r.GetType().InvokeMember('StringData','GetProperty',$null,$r,@($_))}catch{} }) -join ' | ') } } }
+          if('${{ matrix.how }}' -eq 'direct'){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; Start-Sleep 15
+            foreach($a in '--install --override-success-code 0','--install --silent --override-success-code 0'){ $t=Get-Date; $p=Start-Process $up -ArgumentList "$a --log-level trace --log-to-file $PWD\u.txt" -PassThru; $null=$p.Handle; $e=$p.WaitForExit(60000); "T DIRECT '$a' ended $e code $(if($e){$p.ExitCode}) after $([int]((Get-Date)-$t).TotalSeconds) s, title '$((Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle)'"; Get-Content u.txt -ErrorAction SilentlyContinue | Select-Object -First 40 | % { "T ULOG $_" }; Remove-Item u.txt -ErrorAction SilentlyContinue; if(!$e){$p.Kill()} }; State 'direct' }
           exit 0
