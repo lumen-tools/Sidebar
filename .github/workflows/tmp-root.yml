@@ -4,11 +4,20 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: tmp-root, cancel-in-progress: true }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [xbox, desk] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [order, new-told, new-real, old-told, old-real], exclude: [{ n: 2, what: new-real }, { n: 2, what: old-real }] } }
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: startsWith(matrix.what, 'old')
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'; $u=New-Object Text.UTF8Encoding $false
+          git checkout v2.5.1 -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadKeys.cs; if($LASTEXITCODE){ exit 1 }
+          $f="$PWD\src\Sidebar\ControllerBridge.cs"; $t=[IO.File]::ReadAllText($f)
+          foreach($p in @('new HidHideControlService()','HidHide()'),@('readonly HidHideControlService?','readonly IHidHideControlService?'),@('private static bool IsOwn(','internal static bool IsOwn('),@('public static bool HidHideInstalled() => AppListed("HidHide");','public static volatile bool SessionEnds; internal static Func<IHidHideControlService>? Service { get; set; } private static IHidHideControlService HidHide() => Service?.Invoke() ?? new HidHideControlService(); public static bool HidHideInstalled() => Service is not null || AppListed("HidHide");')){ if(!$t.Contains($p[0])){ throw "missing: $($p[0])" }; $t=$t.Replace($p[0],$p[1]) }
+          [IO.File]::WriteAllText($f,$t,$u); "T     the controller part of 2.5.1"; git diff --stat HEAD
       - shell: powershell
         continue-on-error: true
         timeout-minutes: 4
@@ -30,9 +39,10 @@ jobs:
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe
           $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
           function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
-          $p=Start-Process out\PanelTest.exe -ArgumentList 'bridge ${{ matrix.what }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          $end=(Get-Date).AddMinutes(9)
-          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app ' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
+          $p=Start-Process out\PanelTest.exe -ArgumentList ('all '+@{order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]]) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $end=(Get-Date).AddMinutes(33)
+          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
+          Get-Content o.txt | ? { $_ -match '^T PIC' }
           Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
