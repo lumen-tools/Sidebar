@@ -2,7 +2,7 @@ name: tmp root
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest], n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], n: [1, 2] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -11,7 +11,7 @@ jobs:
       - shell: powershell
         run: |
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus $($q.ExitCode)"
-          Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList "/qn /norestart TRANSFORMS=`"$PWD\hidhide-silent.mst`" TRANSFORMSSECURE=1" -PassThru; $null=$q.WaitForExit(90000); "T     HidHide $($q.ExitCode) $((Get-Service HidHide).Status)"
+          $env:GH_TOKEN='${{ github.token }}'; (gh api 'repos/nefarius/HidHide/releases?per_page=3' | ConvertFrom-Json) | % { "T HIDHIDE $($_.tag_name) $($_.assets.name -join ', ')" }
           Get-ComputerInfo OsName,OsVersion | % { "T     $($_.OsName) $($_.OsVersion)" }; Start-Sleep 5
           Get-Process WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           $p=Start-Process out\PanelTest.exe -ArgumentList 'root' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt; if(!$p.WaitForExit(700000)){ 'T TIMEOUT'; $p.Kill() }
