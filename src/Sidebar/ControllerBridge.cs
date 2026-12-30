@@ -201,7 +201,7 @@ internal sealed class ControllerBridge : IDisposable
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            _arrivals = new PadArrivals((came, id) => { if (came) Came(id); else Went(id); });
+            _arrivals = new PadArrivals((came, id) => { if (came) { PartCame(id); Came(id); } else Went(id); });
             ShowAbsent();
         }
         catch (Exception ex)
@@ -407,6 +407,7 @@ internal sealed class ControllerBridge : IDisposable
         {
             if (PadLink.WindowsHas(port) == false) { if (i == 0) Log.Info($"[controller] {port}: Windows does not have it open, nothing to part"); _twice[place] = false; return true; }
             if (PadLink.Refused(port) || GameRuns()) return true;
+            HideParts(port);
             DriverPad.LetGo(place);
             if (!PadLink.Renew(port))
             {
@@ -416,7 +417,8 @@ internal sealed class ControllerBridge : IDisposable
                 PadLink.LookForDevices();
                 return false;
             }
-            HideRealControllers(); // should it have come back under another name
+            PadLink.WaitForParts(port);
+            HideRealControllers(); // should it have come back under a name Windows has never given it before
             DriverPad.LookAgain();
             for (var ms = 0; ms < 3000 && DriverPad.Read((uint)place, out _) != 0; ms += 50) { DriverPad.LookNow(); Thread.Sleep(50); }
             if (!string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase)) return false; // another place: passed on from there
@@ -425,6 +427,41 @@ internal sealed class ControllerBridge : IDisposable
         _twice[place] = PadLink.WindowsHas(port) != false;
         if (_twice[place]) Log.Info($"[controller] Windows does not let go of {port}: its second key is stopped");
         return true;
+    }
+
+    private readonly ConcurrentDictionary<string, bool> _parted = new(StringComparer.OrdinalIgnoreCase); // ports that are connected anew by Sidebar
+
+    /// <summary>
+    /// Windows numbers the parts of a controller (IG_00 to IG_03) by the place that is free when it connects: connected anew it
+    /// can come back under another name than the one that was hidden. So every name Windows knows for it is hidden before.
+    /// </summary>
+    private void HideParts(string port)
+    {
+        _parted[port] = true;
+        var parts = PadLink.Parts(port); // asking Windows takes a moment: not within the lock
+        lock (_list)
+        {
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in parts.Where(id => !blocked.Contains(id))) { _hidHide.AddBlockedInstanceId(id); _hidden.Add(id); }
+            SaveState();
+        }
+    }
+
+    /// <summary>A part of a controller Sidebar has connected anew: hidden the moment it comes, whatever its name.</summary>
+    private void PartCame(string id)
+    {
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || _parted.IsEmpty) return;
+        if (PadLink.Port(id) is not { } port || !_parted.ContainsKey(port)) return;
+        lock (_list)
+        {
+            if (!_running || _xbox || _leftAlone) return;
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = false;
+            foreach (var entry in new[] { id, DriverPad.ParentOf(id) }.OfType<string>().Where(e => !blocked.Contains(e))) { _hidHide.AddBlockedInstanceId(entry); _hidden.Add(entry); added = true; }
+            if (!added) return;
+            SaveState();
+        }
+        Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
 
     private void TellKeys() => PadKeys.Beside = Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && _twice[p]);

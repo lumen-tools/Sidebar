@@ -107,6 +107,35 @@ internal static class PadLink
 
     private static bool There(string port) => DriverPad.RealPaths().Any(p => Belongs(p, port));
 
+    /// <summary>Every part Windows knows of the controller at this port, also under the names it does not have at the moment.</summary>
+    public static List<string> Parts(string port)
+    {
+        var parts = new List<string>();
+        foreach (var kind in new[] { "USB", "HID" })
+            try
+            {
+                if (CM_Get_Device_ID_List_SizeW(out var length, kind, 1 /* of this kind, not only those that are there */) != 0 || length < 2) continue;
+                var names = new char[length];
+                if (CM_Get_Device_ID_ListW(kind, names, length, 1) != 0) continue;
+                foreach (var id in new string(names).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(id => id.Contains("IG_", StringComparison.OrdinalIgnoreCase)))
+                    if (string.Equals(Port(id), port, StringComparison.OrdinalIgnoreCase)) parts.Add(id);
+            }
+            catch (Exception ex) { Log.Info($"[controller] the parts of {port} are not known ({ex.Message})"); }
+        return parts;
+    }
+
+    /// <summary>Its HID part comes a moment after the rest (measured: 0.1 s), and has to be hidden as well.</summary>
+    public static void WaitForParts(string port)
+    {
+        var began = Environment.TickCount64;
+        while (Environment.TickCount64 - began < 1500)
+        {
+            if (DriverPad.RealPaths().Any(p => p.StartsWith(@"\\?\HID#", StringComparison.OrdinalIgnoreCase) && Belongs(p, port))) return;
+            Thread.Sleep(10);
+        }
+        Log.Info($"[controller] {port}: no HID part came within 1.5 s");
+    }
+
     private static bool CyclePort(string port)
     {
         PnPDevice.GetDeviceByInstanceId(port).ToUsbPnPDevice().CyclePort();
@@ -137,6 +166,8 @@ internal static class PadLink
             if (!Refused(port) && WindowsHas(port) == false && Renew(port, wait)) Log.Info($"[controller] {port}: Windows has it again");
     }
 
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_ID_List_SizeW(out int length, string? filter, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_ID_ListW(string? filter, [Out] char[] names, int length, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string? id, uint flags);
     [DllImport("cfgmgr32.dll")] private static extern int CM_Reenumerate_DevNode(uint node, uint flags);
 }
