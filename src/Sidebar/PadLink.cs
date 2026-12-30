@@ -16,6 +16,7 @@ namespace Sidebar;
 /// disabled (CM_Disable_DevNode): that is remembered by Windows, and one that did not come back was gone after a restart too.
 /// Not for controllers without a port of their own (Bluetooth, receivers), nor Xbox One and later (Windows' raw input would
 /// lose them, see ControllerBridge.Came): for them PadKeys stops the second key.
+/// After it was hidden only one with a channel of its own (LegionPad): any other would leave the Game Bar without a controller.
 /// </summary>
 internal static class PadLink
 {

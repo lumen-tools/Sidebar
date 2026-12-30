@@ -120,7 +120,7 @@ internal static class LegionPad
     // Four bytes, -128 to 127, 0 in the middle. Which of them is which axis, and which way round, differs from one source to the
     // other: each axis starts with all eight possibilities, and what the driver tells rules them out until one is left.
 
-    private const int FirstStick = 5, All = 0xFF;
+    private const int FirstStick = 5, All = 0xFF, Enough = 10; // reports with the stick pushed: 80 ms
     private static string File_ => Path.Combine(AppPaths.DataDir, "legion-sticks.txt");
     private static readonly int[] Possible = [All, All, All, All];
     private static readonly int[] Samples = new int[4];
@@ -128,7 +128,7 @@ internal static class LegionPad
     private static readonly long[] StickSince = new long[4];
     private static byte[]? _sticksOf;
 
-    private static bool Known(int axis) => BitOperations.PopCount((uint)Possible[axis]) == 1 && Samples[axis] >= 20;
+    private static bool Known(int axis) => BitOperations.PopCount((uint)Possible[axis]) == 1 && Samples[axis] >= Enough;
 
     private static int Value(byte[] report, int possibility) => (possibility & 1) == 0 ? (sbyte)report[FirstStick + possibility / 2] : -(sbyte)report[FirstStick + possibility / 2];
 
@@ -152,7 +152,7 @@ internal static class LegionPad
                 if (Math.Abs(value) <= 6000 ? Math.Abs(its) > 50 : value > 0 ? its < 60 : its > -60) Possible[axis] &= ~(1 << p);
             }
             if (Possible[axis] == 0) { Possible[axis] = All; Samples[axis] = 0; }
-            else if (Math.Abs(value) >= 24000 && Samples[axis] < 20) Samples[axis]++;
+            else if (Math.Abs(value) >= 24000 && Samples[axis] < Enough) Samples[axis]++;
             if (Known(axis) != before) Keep();
         }
     }
@@ -169,7 +169,7 @@ internal static class LegionPad
         {
             if (!File.Exists(File_)) return;
             var kept = File.ReadAllText(File_).Split(' ').Select(int.Parse).ToArray();
-            for (var axis = 0; axis < 4 && kept.Length == 4; axis++) if (kept[axis] is > 0 and < All && BitOperations.PopCount((uint)kept[axis]) == 1) (Possible[axis], Samples[axis]) = (kept[axis], 20);
+            for (var axis = 0; axis < 4 && kept.Length == 4; axis++) if (kept[axis] is > 0 and < All && BitOperations.PopCount((uint)kept[axis]) == 1) (Possible[axis], Samples[axis]) = (kept[axis], Enough);
         }
         catch { }
     }
