@@ -341,6 +341,7 @@ jobs:
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw "WebView2 installer signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
           "WebView2 installer: {0:N1} MB, signed by Microsoft" -f ((Get-Item out\redist\MicrosoftEdgeWebView2RuntimeInstallerX64.exe).Length / 1MB)
           # Controller drivers (as Handheld Companion): official releases by Nefarius, checked for their signature.
+          # Another HidHide version needs its own installer/hidhide-silent.mst (see Sidebar.iss).
           foreach ($d in @(@{ Repo = "nefarius/HidHide"; Tag = "v1.5.230.0"; Out = "HidHide-Setup.exe" },
                            @{ Repo = "nefarius/ViGEmBus"; Tag = "v1.22.0"; Out = "ViGEmBus-Setup.exe" })) {
             $rel = Invoke-RestMethod -Headers @{ Authorization = "Bearer ${{ github.token }}" } "https://api.github.com/repos/$($d.Repo)/releases/tags/$($d.Tag)"

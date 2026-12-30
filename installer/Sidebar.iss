@@ -44,6 +44,10 @@ Source: "..\out\redist\Sidebar-signing.cer"; DestDir: "{tmp}"; Flags: deleteafte
 ; Controller drivers (as Handheld Companion): HidHide hides the real controller from games, ViGEmBus gives them a
 ; virtual one. Installed only where missing; Sidebar removes them again when uninstalled only if it installed them.
 Source: "..\out\redist\HidHide-Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not DriverInstalled('HidHide')
+; A Windows Installer transform for HidHide 1.5.230: its setup runs HidHide's updater, which often cannot register itself
+; there, shows "Failed to register in autostart" and waits for a click, silent or not; ended from outside, HidHide is
+; rolled back. With it the updater runs with --silent (installing and uninstalling), and its failure does not count.
+Source: "hidhide-silent.mst"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not DriverInstalled('HidHide')
 Source: "..\out\redist\ViGEmBus-Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: not DriverInstalled('ViGEmBus')
 
 ; The font of the RTSS overlays (MangoHud look): Unispace Bold, CC0. Stays installed (other programs may use it).
@@ -111,13 +115,13 @@ begin
 end;
 
 { Installs a controller driver silently if it is missing and remembers that Sidebar installed it. }
-procedure InstallDriver(Service, Setup, Title: String);
+procedure InstallDriver(Service, Setup, Options, Title: String);
 var
   Code: Integer;
 begin
   if DriverInstalled(Service) or not FileExists(Setup) then exit;
   WizardForm.StatusLabel.Caption := 'Installing ' + Title + '...';
-  if Exec(Setup, '/qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  if Exec(Setup, '/qn /norestart' + Options, '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
     if Code = 3010 then RestartNeeded := True;
     if DriverInstalled(Service) then
@@ -370,8 +374,10 @@ begin
   if CurStep = ssPostInstall then
   begin
     SetSigningCertificate(True);
-    InstallDriver('ViGEmBus', ExpandConstant('{tmp}\ViGEmBus-Setup.exe'), 'ViGEmBus (virtual controller)');
-    InstallDriver('HidHide', ExpandConstant('{tmp}\HidHide-Setup.exe'), 'HidHide (hides the controller from games)');
+    InstallDriver('ViGEmBus', ExpandConstant('{tmp}\ViGEmBus-Setup.exe'), '', 'ViGEmBus (virtual controller)');
+    { TRANSFORMSSECURE: Windows keeps the transform and uses it for uninstalling, too. }
+    InstallDriver('HidHide', ExpandConstant('{tmp}\HidHide-Setup.exe'), ExpandConstant(' TRANSFORMS="{tmp}\hidhide-silent.mst" TRANSFORMSSECURE=1'),
+      'HidHide (hides the controller from games)');
     { HidHide's setup puts a shortcut to its configuration app on the desktop: not wanted, removed again. }
     if InstalledBySidebar('HidHide') then
     begin
@@ -427,6 +433,12 @@ begin
     Root := HKLM32;
     if not FindProductKey(Root, Name, Key) then exit;
   end;
+  { Installed by an earlier version, without hidhide-silent.mst: HidHide's updater can show a window and wait for a click
+    here, too. It is ended then; for uninstalling, its result does not count. }
+  if Service = 'HidHide' then
+    Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "$end = (Get-Date).AddMinutes(2); while ((Get-Date) -lt $end) { Start-Sleep 1; ' +
+      'Get-CimInstance Win32_Process -Filter ''Name = \"nefarius_HidHide_Updater.exe\"'' | Where-Object { $_.CommandLine -match ''--uninstall'' -and $_.CreationDate -lt (Get-Date).AddSeconds(-6) } | ' +
+      'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }"', '', SW_HIDE, ewNoWait, Code);
   if (Copy(Key, 1, 1) = '{') and (Length(Key) = 38) then
     Exec('msiexec.exe', '/x ' + Key + ' /qn /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code)
   else if RegQueryStringValue(Root, UninstallKey + '\' + Key, 'QuietUninstallString', Command) then
