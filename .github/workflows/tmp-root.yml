@@ -3,7 +3,7 @@ on: { push: { branches: [tmp-focus-test] } }
 permissions: { contents: read, statuses: write }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [xbox] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [live1, live2, live3, live4] } }
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -28,7 +28,7 @@ jobs:
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe
           $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
-          function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("x${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
+          function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
           $p=Start-Process out\PanelTest.exe -ArgumentList 'bridge ${{ matrix.what }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $end=(Get-Date).AddMinutes(9)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app ' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
