@@ -790,6 +790,8 @@ internal sealed class ControllerBridge : IDisposable
         if (xbox && !_xboxDown[place]) GameBarWatch.Pressed();
         var changed = xbox != _xboxDown[place];
         _xboxDown[place] = xbox;
+        // Windows has the real one open as well, and hears its Xbox button itself: from both, the Game Bar opens and shuts at once.
+        if (_twice[place] && Off.Contains("guide")) { changed = false; xbox = false; state.Gamepad.wButtons &= 0xFBFF; }
         if (open)
         {
             // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
