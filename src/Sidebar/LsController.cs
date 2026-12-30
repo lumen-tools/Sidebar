@@ -104,49 +104,10 @@ internal sealed class LsController : IDisposable
     /// </summary>
     public void GameBarChanged(bool open)
     {
-        var now = Environment.TickCount64;
         lock (_gate) _barOpen = open;
-        if (open) (_viewSince, _viewIsOpen) = (now, GameBarWatch.TaskViewOpen);
-        else if (_viewIsOpen && now - _viewSince < 1000 && _ours && ScalingSince is null && (IsLossless(GetForegroundWindow()) || now - Interlocked.Read(ref _losslessInFront) < 700))
-        {
-            Interlocked.Exchange(ref _holdUntil, now + 4000);
-            new Thread(OpenTaskViewAgain) { IsBackground = true, Name = "Lossless Scaling task view" }.Start();
-        }
-        if (!open) _viewIsOpen = false;
         _wake.Set();
     }
-    private bool _barOpen, _viewIsOpen;
-    private long _viewSince;
-    private long _losslessInFront; // when it was last seen there while it was starting
-    private long _holdUntil;       // the task view is being opened again: as if it were open
-    private bool Hold => Environment.TickCount64 < Interlocked.Read(ref _holdUntil);
-
-    /// <summary>
-    /// Lossless Scaling took the front while it was starting, in the very moment the task view opened, and Windows closed the
-    /// view because of it. In Xbox mode no program in the background gets to know of the Xbox button, so this cannot be
-    /// foreseen: Lossless Scaling is closed and the view opened again.
-    /// </summary>
-    private void OpenTaskViewAgain()
-    {
-        static bool There() => Native.IsTaskView(GetForegroundWindow(), RealPad.InXboxMode);
-        try
-        {
-            for (var i = 0; i < 100 && _ours; i++) Thread.Sleep(20); // the worker closes it
-            for (var attempt = 1; attempt <= 2 && !_stopping; attempt++)
-            {
-                bool panel; lock (_gate) panel = _panelOpen;
-                if (panel) return;
-                if (!There()) PressHotkey(0x09 /* Tab */, [0x5B /* Windows */]);
-                for (var i = 0; i < 60 && !There(); i++) Thread.Sleep(20);
-                Thread.Sleep(150);
-                if (!There()) continue;
-                Log.Info($"[lossless] had closed the task view while it was starting: opened again{(attempt > 1 ? ", second try" : "")}");
-                return;
-            }
-            Log.Info("[lossless] had closed the task view while it was starting; it did not open again");
-        }
-        finally { Interlocked.Exchange(ref _holdUntil, 0); _wake.Set(); }
-    }
+    private bool _barOpen;
 
     /// <summary>As PanelChanged(true), and done once Lossless Scaling is gone.</summary>
     public async Task CloseForPanel()
@@ -179,7 +140,7 @@ internal sealed class LsController : IDisposable
             _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
-            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen || _barOpen || Hold;
+            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen || _barOpen;
                 manual = _manual; pressed = _pressed; }
             try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
@@ -479,7 +440,7 @@ internal sealed class LsController : IDisposable
                 // ended at once, before it gets that far. With its window there it is asked, but not waited for so long; and
                 // not asked at all under the task view or the Game Bar, which close when it takes the front meanwhile.
                 var starting = _ours && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(4);
-                bool bar; lock (_gate) bar = _barOpen || Hold;
+                bool bar; lock (_gate) bar = _barOpen;
                 if (starting && (bar || !WindowsOf((uint)p.Id).Any(IsWindowVisible))) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] was only just starting; ended at once"); continue; }
                 foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
                 for (var i = 0; starting && i < 5 && !p.WaitForExit(200); i++)
@@ -675,8 +636,8 @@ internal sealed class LsController : IDisposable
     }
 
     /// <summary>The panel, the Game Bar or the task view is open: the focus stays where it is.</summary>
-    private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen || Hold; } }
-    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen && !Hold ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar or the task view is open"; } }
+    private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen; } }
+    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar or the task view is open"; } }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game
@@ -693,14 +654,13 @@ internal sealed class LsController : IDisposable
         var restored = 0;
         while (DateTime.UtcNow < until)
         {
-            for (var i = 0; i < 7 && !PanelIsOpen; i++) Thread.Sleep(15);
+            Thread.Sleep(100);
             if (PanelIsOpen || _stopping || generation != _generation) return; // the panel has the focus now: leave it there
             var front = GetForegroundWindow();
             GetWindowThreadProcessId(front, out var pid);
             string? name = null;
             try { name = Process.GetProcessById((int)pid).ProcessName; } catch { }
             var byLossless = string.Equals(name, ProcessName, StringComparison.OrdinalIgnoreCase);
-            if (byLossless) Interlocked.Exchange(ref _losslessInFront, Environment.TickCount64);
             if (byLossless && !taken) { taken = true; Log.Info("[lossless] took the focus: given back to the game"); }
             // The user leaving the game (Alt+Tab, the Windows key) is not undone.
             foreach (var key in new[] { 0x12 /* Alt */, 0x5B, 0x5C /* Windows */ })
@@ -722,7 +682,7 @@ internal sealed class LsController : IDisposable
                 SetForegroundWindow(game);
                 Thread.Sleep(400);
             }
-            else if (byLossless && !PanelIsOpen && GetForegroundWindow() == front) SetForegroundWindow(game); // the task view may have opened just now
+            else if (byLossless) SetForegroundWindow(game);
         }
     }
 

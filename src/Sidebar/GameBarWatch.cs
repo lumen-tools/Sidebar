@@ -19,8 +19,6 @@ internal sealed class GameBarWatch : IDisposable
     /// <summary>The setting: twice does something.</summary>
     public static volatile bool Enabled;
     public static bool Open { get; private set; }
-    /// <summary>The task view is in front.</summary>
-    public static bool TaskViewOpen { get; private set; }
     /// <summary>Looked at this very moment, for what must not happen even a few milliseconds after it has opened.</summary>
     public static bool IsOpenNow => Open || _windows.Any(IsShown);
     /// <summary>The Game Bar or the task view is open: they are used with the controller.</summary>
@@ -63,7 +61,7 @@ internal sealed class GameBarWatch : IDisposable
         _front = front;
         var view = Native.IsTaskView(front, RealPad.InXboxMode);
         if (view == _taskView) return;
-        TaskViewOpen = _taskView = view;
+        _taskView = view;
         (_inner, _without, _gave, _given) = (IntPtr.Zero, 0, 0, 0);
         if (view) Log.Info($"[controller] the task view is in front ({Path.GetFileName(Native.GetProcessPath(Native.PidOf(front)) ?? "")}, {Native.ClassOf(front)})");
         Tell();
@@ -162,7 +160,7 @@ internal sealed class GameBarWatch : IDisposable
     {
         _running = false;
         _thread.Join(500);
-        Open = TaskViewOpen = false;
+        Open = false;
         _windows = new();
     }
 
