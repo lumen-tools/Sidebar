@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [rules, desk-legion, desk-other, bt-xbox, bt-desk] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [rumble] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -20,7 +20,8 @@ jobs:
           $f="$PWD\src\Sidebar\ControllerBridge.cs"; $t=[IO.File]::ReadAllText($f)
           foreach($p in @('new HidHideControlService()','HidHide()'),@('readonly HidHideControlService?','readonly IHidHideControlService?'),@('private static bool IsOwn(','internal static bool IsOwn('),@('public static bool HidHideInstalled() => AppListed("HidHide");','public static volatile bool SessionEnds; internal static Func<IHidHideControlService>? Service { get; set; } private static IHidHideControlService HidHide() => Service?.Invoke() ?? new HidHideControlService(); public static bool HidHideInstalled() => Service is not null || AppListed("HidHide");')){ if(!$t.Contains($p[0])){ throw "missing: $($p[0])" }; $t=$t.Replace($p[0],$p[1]) }
           [IO.File]::WriteAllText($f,$t,$u); "T     the controller part of 2.5.1"; git diff --stat HEAD
-      - shell: powershell
+      - if: matrix.what != 'rumble'
+        shell: powershell
         continue-on-error: true
         timeout-minutes: 4
         run: |
@@ -43,7 +44,7 @@ jobs:
           function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
           if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add; $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
-          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';rumble='rumble';legion='desk legion';other='desk other';stay='stay';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $end=(Get-Date).AddMinutes(38)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
