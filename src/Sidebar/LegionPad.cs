@@ -126,6 +126,10 @@ internal static class LegionPad
     private static readonly int[] Samples = new int[4];
     private static readonly int[] StickAt = new int[4];
     private static readonly long[] StickSince = new long[4];
+    private static readonly int[] OwnAt = new int[4];
+    private static long _ownSince;
+    private static readonly int[] Doubts = new int[4]; // pushes in a row that did not fit what is known
+    private static readonly long[] DoubtOf = new long[4];
     private static byte[]? _sticksOf;
 
     private static bool Known(int axis) => BitOperations.PopCount((uint)Possible[axis]) == 1 && Samples[axis] >= Enough;
@@ -139,20 +143,37 @@ internal static class LegionPad
     {
         if (ReferenceEquals(report, _sticksOf)) return; // once for every report
         _sticksOf = report;
+        // One of the two is always a little ahead: only what both have told of for a moment is compared.
+        for (var i = 0; i < 4; i++)
+        {
+            int its = (sbyte)report[FirstStick + i];
+            if (Math.Abs(its - OwnAt[i]) > 12) { OwnAt[i] = its; _ownSince = now; }
+        }
         ReadOnlySpan<short> axes = [pad.sThumbLX, pad.sThumbLY, pad.sThumbRX, pad.sThumbRY];
         for (var axis = 0; axis < 4; axis++)
         {
             int value = axes[axis];
             if (Math.Abs(value - StickAt[axis]) > 3000) { StickAt[axis] = value; StickSince[axis] = now; }
-            if (now - StickSince[axis] < SteadyMs || Math.Abs(value) is > 6000 and < 24000) continue;
+            if (now - StickSince[axis] < SteadyMs || now - _ownSince < SteadyMs || Math.Abs(value) is > 6000 and < 24000) continue;
             var before = Known(axis);
+            var left = Possible[axis];
             for (var p = 0; p < 8; p++)
             {
                 var its = Value(report, p);
-                if (Math.Abs(value) <= 6000 ? Math.Abs(its) > 50 : value > 0 ? its < 60 : its > -60) Possible[axis] &= ~(1 << p);
+                if (Math.Abs(value) <= 6000 ? Math.Abs(its) > 50 : value > 0 ? its < 60 : its > -60) left &= ~(1 << p);
             }
-            if (Possible[axis] == 0) { Possible[axis] = All; Samples[axis] = 0; }
-            else if (Math.Abs(value) >= 24000 && Samples[axis] < Enough) Samples[axis]++;
+            if (left == 0)
+            {
+                // What is known is only given up after three separate pushes that do not fit.
+                var push = Math.Max(StickSince[axis], _ownSince);
+                if (before && (push == DoubtOf[axis] || ++Doubts[axis] < 3)) { DoubtOf[axis] = push; continue; }
+                Possible[axis] = All; Samples[axis] = 0; Doubts[axis] = 0;
+            }
+            else
+            {
+                Possible[axis] = left;
+                if (Math.Abs(value) >= 24000) { Doubts[axis] = 0; if (Samples[axis] < Enough) Samples[axis]++; }
+            }
             if (Known(axis) != before) Keep();
         }
     }
