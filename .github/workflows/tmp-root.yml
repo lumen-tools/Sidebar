@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: tmp-root, cancel-in-progress: true }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [parts, partsback, arrive] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [which] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -43,7 +43,7 @@ jobs:
           function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
           if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add; $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
-          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList ('all '+@{arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]]) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList ('all '+@{which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]]) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $end=(Get-Date).AddMinutes(38)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
