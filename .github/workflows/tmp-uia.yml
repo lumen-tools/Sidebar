@@ -1,10 +1,10 @@
-name: tmp uia
+name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:
     strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [xbox, desktop], how: [uia] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 32
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
@@ -35,7 +35,7 @@ jobs:
           "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
           $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
           try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'tabuse ${{ matrix.mode }} uia' -PassThru } catch { "T EXC start $_" }
-          if ($p -and !$p.WaitForExit(1260000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
+          if ($p -and !$p.WaitForExit(1560000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
           Get-Content "$env:TEMP\uia.txt"
           foreach($l in 'Application','System','Microsoft-Windows-TWinUI/Operational','Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-AppXDeploymentServer/Operational','Microsoft-Windows-AppReadiness/Admin'){ Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue | ? { $_.Message -match 'GameBar|XboxGaming|gameinput|GamingOverlay' } | Select-Object -First 25 | % { "T EV $l $($_.Id) $($_.TimeCreated.ToString('HH:mm:ss')) $(($_.Message -replace '\s+',' '))" } }
           Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System | Select-Object EnableLUA,FilterAdministratorToken | Out-String -Stream | % { "T UAC $_" }; "T USER $(whoami) $((whoami /groups | Select-String 'Mandatory Label'))"

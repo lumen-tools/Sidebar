@@ -109,6 +109,35 @@ internal sealed class LsController : IDisposable
     }
     private bool _barOpen;
 
+    /// <summary>
+    /// The Xbox button is pressed while Lossless Scaling starts: the Game Bar or, held, the task view is about to open, and
+    /// closes again when Lossless Scaling takes the front in that very moment. Once they are to be seen it is too late to
+    /// close it. So it is closed with the press already, and starts again afterwards as usual.
+    /// </summary>
+    private void WatchXboxButton(int generation)
+    {
+        var until = Environment.TickCount64 + 15_000;
+        var button = new XboxButton();
+        while (!button.Held)
+        {
+            // Once it scales it no longer takes the front.
+            if (generation != _generation || _stopping || ScalingSince is not null || Environment.TickCount64 > until) return;
+            Thread.Sleep(15);
+        }
+        until = Environment.TickCount64 + 10_000;
+        do
+        {
+            Interlocked.Exchange(ref _leavingUntil, Environment.TickCount64 + LeavingMs);
+            _wake.Set();
+            Thread.Sleep(20);
+        } while (button.Held && Environment.TickCount64 < until && !_stopping);
+        Thread.Sleep(LeavingMs + 50);
+        if (!_stopping) _wake.Set();
+    }
+    private const int LeavingMs = 1500; // after the button is up; by then what it opens is to be seen
+    private long _leavingUntil;
+    private bool Leaving => Environment.TickCount64 < Interlocked.Read(ref _leavingUntil);
+
     /// <summary>As PanelChanged(true), and done once Lossless Scaling is gone.</summary>
     public async Task CloseForPanel()
     {
@@ -140,7 +169,7 @@ internal sealed class LsController : IDisposable
             _wake.WaitOne(_waiting ? 200 : 2000);
             if (_stopping) break;
             string? exe; Dictionary<string, string>? profile; IntPtr window; uint pid; bool panel, manual, pressed;
-            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen || _barOpen;
+            lock (_gate) { exe = _lsExe; profile = _profile; window = _gameWindow; pid = _gamePid; panel = _panelOpen || _barOpen || Leaving;
                 manual = _manual; pressed = _pressed; }
             try { if (manual) SyncManual(exe, pressed ? profile : null, panel); else Sync(exe, profile, window, pid, panel); }
             catch (Exception ex) { Log.Error("[lossless] failed", ex); }
@@ -177,6 +206,7 @@ internal sealed class LsController : IDisposable
             SetFailed("");
             Log.Info("[lossless] started (scaling mode Manual): " + string.Join(";", profile.Select(kv => kv.Key + "=" + kv.Value)));
             var generation = ++_generation;
+            new Thread(() => WatchXboxButton(generation)) { IsBackground = true, Name = "Lossless Scaling Xbox button" }.Start();
             new Thread(() => ScaleOnce(generation)) { IsBackground = true, Name = "Lossless Scaling manual" }.Start();
         }
         catch (Exception ex)
@@ -338,6 +368,7 @@ internal sealed class LsController : IDisposable
             SetStatus("");
             Log.Info($"[lossless] started with the profile \"{ProfileTitle}\": {text}");
             var generation = ++_generation;
+            new Thread(() => WatchXboxButton(generation)) { IsBackground = true, Name = "Lossless Scaling Xbox button" }.Start();
             new Thread(() => Supervise(window, gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling scale" }.Start();
             new Thread(() => WatchCountdown(window, gamePid, generation)) { IsBackground = true, Name = "Lossless Scaling countdown" }.Start();
             KeepGameUp(window, gamePid, generation, seconds: 4, times: 2);
@@ -440,7 +471,7 @@ internal sealed class LsController : IDisposable
                 // ended at once, before it gets that far. With its window there it is asked, but not waited for so long; and
                 // not asked at all under the task view or the Game Bar, which close when it takes the front meanwhile.
                 var starting = _ours && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(4);
-                bool bar; lock (_gate) bar = _barOpen;
+                bool bar; lock (_gate) bar = _barOpen || Leaving;
                 if (starting && (bar || !WindowsOf((uint)p.Id).Any(IsWindowVisible))) { p.Kill(); p.WaitForExit(2000); Log.Info("[lossless] was only just starting; ended at once"); continue; }
                 foreach (var hwnd in WindowsOf((uint)p.Id)) PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
                 for (var i = 0; starting && i < 5 && !p.WaitForExit(200); i++)
@@ -635,9 +666,9 @@ internal sealed class LsController : IDisposable
         static INPUT Key(ushort vk, bool up) => new() { type = 1 /* KEYBOARD */, ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u /* KEYUP */ : 0 } };
     }
 
-    /// <summary>The panel, the Game Bar or the task view is open: the focus stays where it is.</summary>
-    private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen; } }
-    private string ClosedFor { get { lock (_gate) return _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar or the task view is open"; } }
+    /// <summary>The panel, the Game Bar or the task view is open, or about to be: the focus stays where it is.</summary>
+    private bool PanelIsOpen { get { lock (_gate) return _panelOpen || _barOpen || Leaving; } }
+    private string ClosedFor { get { lock (_gate) return !_panelOpen && !_barOpen && Leaving ? "[lossless] closed: the Xbox button was pressed while it was starting" : _panelOpen || !_barOpen ? "[lossless] closed while Sidebar's panel is out" : "[lossless] closed while the Game Bar or the task view is open"; } }
 
     /// <summary>
     /// For a few seconds after Lossless Scaling has started or taken over the picture: if it takes the focus, the game
