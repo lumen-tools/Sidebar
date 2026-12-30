@@ -3,7 +3,7 @@ on: { push: { branches: [tmp-focus-test] } }
 permissions: { contents: read, statuses: write }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3], what: [xbox, xboxkill] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], what: [xbox] } }
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
