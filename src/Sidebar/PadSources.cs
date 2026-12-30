@@ -75,7 +75,7 @@ internal static class PadSources
         return (buttons, buttons || Far(pad.sThumbLX) || Far(pad.sThumbLY) || Far(pad.sThumbRX) || Far(pad.sThumbRY));
     }
 
-    private static void Add(ref Native.XINPUT_GAMEPAD all, Native.XINPUT_GAMEPAD pad)
+    internal static void Add(ref Native.XINPUT_GAMEPAD all, Native.XINPUT_GAMEPAD pad)
     {
         static short Further(short a, short b) => Math.Abs((int)b) > Math.Abs((int)a) ? b : a;
         all.wButtons |= pad.wButtons;

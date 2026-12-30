@@ -75,6 +75,9 @@ internal sealed class ControllerBridge : IDisposable
     private readonly long[] _arrived = new long[4];
     private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
     private readonly bool[] _xboxDown = new bool[4];
+    private readonly string?[] _port = new string?[4]; // the USB port of the one that has been parted from Windows
+    private readonly bool[] _itself = new bool[4]; // read from the device itself at the moment
+    private readonly Native.XINPUT_GAMEPAD[] _passed = new Native.XINPUT_GAMEPAD[4];
     private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
 
     private volatile bool _leftAlone; // a program had the real controller first: nothing hidden, no virtual one
@@ -199,9 +202,10 @@ internal sealed class ControllerBridge : IDisposable
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
+            LegionPad.Start();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            _arrivals = new PadArrivals((came, id) => { if (came) Came(id); else Went(id); });
+            _arrivals = new PadArrivals((came, id) => { if (came) { PartCame(id); Came(id); } else Went(id); });
             ShowAbsent();
         }
         catch (Exception ex)
@@ -403,6 +407,10 @@ internal sealed class ControllerBridge : IDisposable
     {
         _twice[place] = true;
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
+        // Windows gives a controller's input to the Game Bar alone while it is open. Without the real one it would have only what
+        // Sidebar passes on, and Sidebar gets nothing then: so Windows keeps every one that has no channel of its own (LegionPad).
+        if (!LegionPad.Is(port)) { _twice[place] = PadLink.WindowsHas(port) != false; return true; }
+        HideParts(port); // also if there is nothing to part now: it can connect anew by itself later
         for (var i = 0; i < 2; i++)
         {
             if (PadLink.WindowsHas(port) == false) { if (i == 0) Log.Info($"[controller] {port}: Windows does not have it open, nothing to part"); _twice[place] = false; return true; }
@@ -412,11 +420,13 @@ internal sealed class ControllerBridge : IDisposable
             {
                 if (!PadLink.Refused(port)) return true; // nothing was done
                 // It did not come back hidden. Shown to everybody, and Windows looks for it again.
+                _parted.TryRemove(port, out _); // not hidden again the moment it comes
                 ShowXbox();
                 PadLink.LookForDevices();
                 return false;
             }
-            HideRealControllers(); // should it have come back under another name
+            PadLink.WaitForParts(port);
+            HideRealControllers(); // should it have come back under a name Windows has never given it before
             DriverPad.LookAgain();
             for (var ms = 0; ms < 3000 && DriverPad.Read((uint)place, out _) != 0; ms += 50) { DriverPad.LookNow(); Thread.Sleep(50); }
             if (!string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase)) return false; // another place: passed on from there
@@ -425,6 +435,45 @@ internal sealed class ControllerBridge : IDisposable
         _twice[place] = PadLink.WindowsHas(port) != false;
         if (_twice[place]) Log.Info($"[controller] Windows does not let go of {port}: its second key is stopped");
         return true;
+    }
+
+    private readonly ConcurrentDictionary<string, bool> _parted = new(StringComparer.OrdinalIgnoreCase); // ports that are connected anew by Sidebar
+
+    /// <summary>
+    /// Windows numbers the parts of a controller (IG_00 to IG_03) by the place that is free when it connects: connected anew it
+    /// can come back under another name than the one that was hidden. So every name Windows knows for it is hidden before.
+    /// </summary>
+    private void HideParts(string port)
+    {
+        _parted[port] = true;
+        var parts = PadLink.Parts(port); // asking Windows takes a moment: not within the lock
+        lock (_list)
+        {
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = parts.Where(id => !blocked.Contains(id)).ToList();
+            if (missing.Count == 0) return;
+            _hidden.AddRange(missing.Where(id => !_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)));
+            SaveState(); // before they are hidden: should Sidebar crash in between, they are shown again
+            foreach (var id in missing) _hidHide.AddBlockedInstanceId(id);
+        }
+    }
+
+    /// <summary>A part of a controller Sidebar has connected anew: hidden the moment it comes, whatever its name.</summary>
+    private void PartCame(string id)
+    {
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || _parted.IsEmpty) return;
+        if (PadLink.Port(id) is not { } port || !_parted.ContainsKey(port)) return;
+        lock (_list)
+        {
+            if (!_running || _xbox || _leftAlone) return;
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = new[] { id, DriverPad.ParentOf(id) }.OfType<string>().Where(e => !blocked.Contains(e)).ToList();
+            if (missing.Count == 0) return;
+            _hidden.AddRange(missing.Where(e => !_hidden.Contains(e, StringComparer.OrdinalIgnoreCase)));
+            SaveState();
+            foreach (var entry in missing) _hidHide.AddBlockedInstanceId(entry);
+        }
+        Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
 
     private void TellKeys() => PadKeys.Beside = Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && _twice[p]);
@@ -436,7 +485,7 @@ internal sealed class ControllerBridge : IDisposable
         _askedParting = Environment.TickCount64;
         for (var place = 0; place < 4; place++)
             if (_virtual[place] is { } pad && _twice[place] && DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id)
-                && PadLink.Port(id) is { } port && !PadLink.Refused(port) && !_givenUp.Contains(port) && !GameRuns())
+                && PadLink.Port(id) is { } port && LegionPad.Is(port) && !PadLink.Refused(port) && !_givenUp.Contains(port) && !GameRuns())
             {
                 Neutral(pad);
                 pad.SubmitReport();
@@ -668,7 +717,7 @@ internal sealed class ControllerBridge : IDisposable
                     try { if (!_users.Any(u => PadUsers.Runs(u.Pid, u.Started))) HideUnlessUsed(); }
                     catch (Exception ex) { Log.Once("hide", "[controller] could not be hidden: " + ex.Message); }
                 }
-                var open = PanelOpen && !GameBarWatch.Open || CursorOn && !GameBarWatch.TakesController || !_leftAlone && GameHasReal();
+                var open = PanelOpen && !GameBarWatch.Open || CursorOn && !GameBarWatch.TakesController && !LegionPad.KeptBack || !_leftAlone && GameHasReal();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
@@ -680,6 +729,7 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
+                LegionPad.Wanted = Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && !_twice[p] && _port[p] is { } port && LegionPad.Is(port));
                 if (Environment.TickCount64 - _keptPlaces >= 250) { KeepPlaces(); if (!_leftAlone) PartLater(); }
                 Thread.Sleep(any ? 1 : 50);
             }
@@ -715,6 +765,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         _missingSince[place] = 0;
+        var itself = ReadItself(place, ref state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
         if (_virtual[place] is not { } pad)
@@ -747,10 +798,29 @@ internal sealed class ControllerBridge : IDisposable
             if (!wasOpen || changed) { Neutral(pad); pad.SetButtonState(Xbox360Button.Guide, xbox); pad.SubmitReport(); }
             return;
         }
-        if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
+        if (itself || _itself[place])
+        {
+            // The driver's number tells nothing of what the device itself reports. The first time after it, all is passed on once.
+            if (itself && _itself[place] && PadSources.Same(state.Gamepad, _passed[place]) && !wasOpen) return;
+            _itself[place] = itself;
+        }
+        else if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
         _packet[place] = state.dwPacketNumber;
+        _passed[place] = state.Gamepad;
         Copy(state.Gamepad, pad);
         pad.SubmitReport();
+    }
+
+    /// <summary>
+    /// While the Game Bar is open, Windows gives a controller's input to it alone, and the driver tells Sidebar nothing. The Game
+    /// Bar has only the virtual controller, once Windows itself has let go of the real one (Part): what goes to it then comes
+    /// from the controller's own channel (LegionPad).
+    /// </summary>
+    private bool ReadItself(int place, ref Native.XINPUT_GAMEPAD pad)
+    {
+        if (_virtual[place] is null || _twice[place] || _port[place] is not { } port || !LegionPad.Is(port) || !LegionPad.Read(pad, out var its)) return false;
+        PadSources.Add(ref pad, its);
+        return true;
     }
 
     private void Add(int place)
@@ -769,6 +839,7 @@ internal sealed class ControllerBridge : IDisposable
                 return;
             }
             if (!Part(place)) return; // comes back in a moment
+            _port[place] = DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id) ? PadLink.Port(id) : null;
             lock (_taking) TakeFromSurfaces();
             EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
@@ -941,6 +1012,7 @@ internal sealed class ControllerBridge : IDisposable
         _running = false;
         _arrivals?.Dispose();
         _thread?.Join(500);
+        LegionPad.Wanted = false;
         SystemEvents.PowerModeChanged -= OnPower;
         for (var place = 0; place < 4; place++) Remove(place);
         for (var place = 0; place < 4; place++) { _plugged[place]?.Dispose(); _plugged[place] = null; }
