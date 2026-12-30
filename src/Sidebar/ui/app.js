@@ -41,7 +41,7 @@ let state = {
   settings: { lsEnabled: false, fgFraction: "2.5", fgQueue: "0", cursorClip: true, cursorSpeed: false, cursorHide: false, cursorScale: false,
     cropLeft: "0", cropTop: "0", cropRight: "0", cropBottom: "0", scaleMode: "auto", scaleStart: "auto", scaleFactor: "1.5", scaleResize: false,
     fgHdr: false, fgGsync: true, fgDrawFps: true, fgGpu: "", fgDisplay: "", fgMultiDisplay: false, overlay: "0", overlaySize: "linux", overlayMode: "games", overlayOnePct: false, overlayLiveMeter: false, overlayLiveMeterSize: "2", overlayGeneratedFrames: true, overlayEngine: "rtss", fpsLimitOn: false, fpsLimit: "0", tdpOn: false, tdpWatts: "0", frameGen: "off", fgTarget: "0", flowScale: "100", fgPerformance: false,
-    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "global", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
+    fgCapture: "wgc", fgSync: "default", fgLatency: "3", scaling: "none", scaleSharpness: "5", scaleFit: "fit", ls1Performance: false, swapSideRear: false, surroundMap: "", surroundMap51: "", surroundMapStereo: "", surround: false, surroundMode: "headphones", surroundDevice: "", surroundAsio: "", surroundLayout: "7.1", shader: false, shaderScope: "game", shaderPreset: "crt/newpixie-crt", shaderSource: "manual", shaderPixelSize: "3", shaderBilinear: true, shaderFlipMode: false, shaderTearing: false, shaderMaxCaptureRate: false, shaderHdr: false, shaderFps: "1", shaderParams: {}, shaderDisplay: "", shaderCrop: "0 0 0 0", shaderCursor: false, shaderDpi: false, shaderMode: "", shaderFlipH: false, shaderFlipV: false, shaderVertical: false, shaderScale: "", shaderAspect: "1", shaderKeepAwake: false, shaderKeyActive: 0, speakerOrder: "standard", surroundRoom: "Studio Small - WDR Control Room 1", surroundGain: "0" },
   hotkey: "Insert",
   hotkeyNote: "",
   padShortcut: "View + Y",
@@ -915,12 +915,12 @@ function shaderCropRows(s) { return sideRows(s, "shaderCrop", [["Top", 1], ["Rig
 
 // WinGlass's Input menu.
 function shaderInputRows(s) {
-  const scope = s.shaderScope || "global";
+  const scope = s.shaderScope || "game";
   const displays = state.displays || [];
   const rows = [
     { heading: "Input" },
     { kind: "seg", id: "shaderScope", label: "Input", value: scope, sub: scope === "global" ? "The whole screen, Windows too \u00b7 never Sidebar" : "Only the game window",
-      options: [["global", "Desktop"], ["game", "Game"]] },
+      options: [["game", "Game"], ["global", "Desktop"]] },
   ];
   if (scope === "global" && displays.length > 1)
     rows.push({ kind: "cycle", stack: true, id: "shaderDisplay", label: "Desktop", value: s.shaderDisplay || "", options: [["", "Primary screen"], ...displays.map((d) => [d.id, d.name])] });
@@ -942,7 +942,7 @@ let customAspect = false;
 
 // WinGlass's Output menu.
 function shaderOutputRows(s) {
-  const desktop = (s.shaderScope || "global") === "global";
+  const desktop = (s.shaderScope || "game") === "global";
   const mode = s.shaderMode || (desktop ? "glass" : "clone");
   const aspect = s.shaderAspect || "1";
   const custom = customAspect || !ASPECTS.some(([v]) => v === aspect);
@@ -1013,7 +1013,7 @@ function parametersRow(s) {
 /// The Shader plugin's first page: the switch, then WinGlass's menu bar as submenus, in its order.
 function shaderRows() {
   const s = state.settings;
-  const scope = s.shaderScope || "global";
+  const scope = s.shaderScope || "game";
   const aspect = (ASPECTS.find(([v]) => v === (s.shaderAspect || "1")) || [0, "x" + s.shaderAspect])[1];
   const output = [s.shaderFlipH && "Flip horizontal", s.shaderFlipV && "Flip vertical", s.shaderVertical && "Vertical",
     s.shaderScale && s.shaderScale !== "Free" && "Scale " + s.shaderScale + "%", aspect !== "None" && "Aspect ratio " + aspect].filter(Boolean).join(" \u00b7 ");

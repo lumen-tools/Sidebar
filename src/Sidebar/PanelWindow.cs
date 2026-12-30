@@ -400,11 +400,16 @@ public sealed class PanelWindow : Window
     });
 
     /// <summary>Asks where to save a file, with a name to begin with; null if cancelled.</summary>
-    public string? PickSave(string title, string filter, string extension, string name) => WithDialog(new(true, title, filter, extension, name, 0, 0, 0), () =>
+    public string? PickSave(string title, string filter, string extension, string name)
     {
-        var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = filter, DefaultExt = extension, AddExtension = true, OverwritePrompt = true, FileName = name };
-        return dialog.ShowDialog(this) == true ? [dialog.FileName] : null;
-    })?.FirstOrDefault();
+        // With its extension: Windows would take the end of "...-2.5x" for one and add none.
+        name += "." + extension;
+        return WithDialog(new(true, title, filter, extension, name, 0, 0, 0), () =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = filter, DefaultExt = extension, AddExtension = true, OverwritePrompt = true, FileName = name };
+            return dialog.ShowDialog(this) == true ? [dialog.FileName] : null;
+        })?.FirstOrDefault();
+    }
 
     /// <summary>
     /// A dialog of Windows is shown: the panel is still open (the game and Lossless Scaling wait), but out of sight, and the

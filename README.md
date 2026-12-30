@@ -219,7 +219,7 @@ The installer asks nothing about them. After installing, Sidebar opens on its se
 
 The Shader page is divided into submenus like WinGlass's menu, with the same names. All of them are saved in the global or the per-game profile, like everything else in Sidebar:
 
-- **Input:** Desktop (any screen) or the game; Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
+- **Input:** the game (default) or the desktop (any screen); Pixel Size, Adjust for DPI Scale, Crop, Capture Cursor.
 - **Processing:** Bilinear Filter, FPS, Keep PC Awake, the global hotkey *Shader Active*; under *Advanced* Use Flip Mode, Allow Tearing, Max Capture Rate and Use HDR.
 - **Output:** Mode (Glass, Clone), Flip, Scale, Aspect Ratio Correction, Orientation, Take Snapshot.
 - **Shader:** the library with search, Personal and Community Favorites, Next, Random, Import custom, Recent imports, all parameters.

@@ -729,7 +729,7 @@ public sealed class App : Application
                 PushShaderProfiles();
                 break;
             case "shaderProfileSaveAs":
-                if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp", FileName(_games?.Current?.Name, ShaderName(_profiles.Effective(exe).ShaderPreset))) is { } saveAs) SaveShaderProfile(exe, saveAs);
+                if (_panel?.PickSave("Save profile as", "WinGlass Profiles (*.sgp)|*.sgp", "sgp", ShaderProfile.FileName(_profiles.Effective(exe))) is { } saveAs) SaveShaderProfile(exe, saveAs);
                 break;
             case "shaderProfileLoad":
             {
@@ -1185,8 +1185,6 @@ public sealed class App : Application
         name = new string(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c).ToArray()).Trim(' ', '.');
         return name.Length > 80 ? name[..80].Trim() : name;
     }
-
-    private static string ShaderName(string? preset) => System.IO.Path.GetFileNameWithoutExtension((preset ?? "").Replace('/', '\\'));
 
     private void SaveShaderProfile(string? exe, string file)
     {
