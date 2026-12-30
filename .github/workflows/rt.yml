@@ -2,7 +2,7 @@ name: tmp rtss test
 on: { push: { branches: [tmp-rtss-test] } }
 jobs:
   why:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], how: [asis, silent, none] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], how: [silent, none] } }
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -27,7 +27,9 @@ jobs:
                 Get-CimInstance Win32_Process -Filter "ProcessId=$($u.Id)" | % { $o=Invoke-CimMethod $_ -MethodName GetOwner; "T OWNER $($o.Domain)\$($o.User) session $($_.SessionId)" } } }
             "T RESULT ${{ matrix.how }} $name $(if($q.HasExited){'ok   exit '+$q.ExitCode}else{'HANGS'}) after $([int]((Get-Date)-$t).TotalSeconds) s, dialog $told" }
           $q=Start-Process .\v.exe -ArgumentList '/qn /norestart' -Wait -PassThru; "T vigem $($q.ExitCode)"
-          $q=Start-Process .\h.exe -ArgumentList "/extract:$PWD\ex" -PassThru; $null=$q.WaitForExit(60000); $msi=(Get-ChildItem ex -Recurse -Filter *.msi | Select-Object -First 1).FullName; "T extracted $msi"
+          foreach($a in "/extract:$PWD\ex1","/extract $PWD\ex2","/extract:`"$PWD\ex3`" /exenoui"){ $q=Start-Process .\h.exe -ArgumentList $a -PassThru; $null=$q.WaitForExit(30000); Start-Sleep 1; $m=Get-ChildItem ex1,ex2,ex3 -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; "T extract '$a' ended $($q.HasExited) found $($m.FullName)"; if(!$q.HasExited){ [W]::Of($q.Id) | ? { $_ -match 'visible True' } | % { "T EXWIN $_" }; $q.Kill() }; if($m){ break } }
+          $msi=$m.FullName
+          if(!$msi){ $q=Start-Process msiexec -ArgumentList '/?' -PassThru; Stop-Process $q.Id -ErrorAction SilentlyContinue; $q=Start-Process .\h.exe -ArgumentList '/qn /norestart' -PassThru; for($i=0;$i -lt 60 -and !$msi;$i++){ Start-Sleep -Milliseconds 200; $m=Get-ChildItem 'C:\ProgramData\Nefarius Software Solutions' -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1; if($m){ Start-Sleep 1; Copy-Item $m.FullName o.msi; $msi="$PWD\o.msi" } }; if(!$q.WaitForExit(20000)){ Get-Process nefarius_HidHide_Updater* | Stop-Process -Force; $null=$q.WaitForExit(30000) }; $k=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | ? { $_.DisplayName -like 'HidHide*' -and $_.PSChildName -like '{*' } | Select-Object -First 1; if($k){ Start-Process msiexec -ArgumentList "/x $($k.PSChildName) /qn /norestart" -Wait }; "T msi from the cache $msi"; State 'before' }
           if(${{ matrix.n }} -eq 1){ [W]::Query($msi,'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`',4) | ? { $_ -match 'pdater|open|view' } | % { "T TABLE $_" }; [W]::Query($msi,'SELECT `Action`,`Condition`,`Sequence` FROM `InstallExecuteSequence`',3) | % { "T SEQ $_" } }
           $arg='/qn /norestart'
           $sql=@{ silent='UPDATE `CustomAction` SET `Type`=1106, `Target`=''--install --silent --override-success-code 0'' WHERE `Action`=''RegisterUpdater'''; none='UPDATE `InstallExecuteSequence` SET `Condition`=''0'' WHERE `Action`=''RegisterUpdater''' }['${{ matrix.how }}']
