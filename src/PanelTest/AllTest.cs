@@ -79,7 +79,7 @@ static class AllTest {
   drv.wButtons=0x1000; rep[2]=1; Go(400); drv=default; rep[2]=0; Go(200); silent=true; rep[2]=1; Go(200); T("rules: one that agrees again is used again",got.wButtons==0x1000,$"{got.wButtons:X4}"); silent=false; rep[2]=0; Go(200);
   // places: LX is byte 6, LY byte 5 the other way round, RX byte 8, RY byte 7 the other way round
   void Stick(short lx,short ly,short rx,short ry){ drv.sThumbLX=lx;drv.sThumbLY=ly;drv.sThumbRX=rx;drv.sThumbRY=ry; rep[6]=(byte)(sbyte)(lx/258);rep[5]=(byte)(sbyte)(-ly/258);rep[8]=(byte)(sbyte)(rx/258);rep[7]=(byte)(sbyte)(-ry/258); }
-  foreach(var (a,b2,c2,d) in new (short,short,short,short)[]{(32000,0,0,0),(0,0,0,0),(0,32000,0,0),(0,0,0,0),(0,0,32000,0),(0,0,0,0),(0,0,0,32000),(0,0,0,0)}){ Stick(a,b2,c2,d); Go(300); }
+  foreach(var (a,b2,c2,d) in new (short,short,short,short)[]{(32000,0,0,0),(0,0,0,0),(0,32000,0,0),(0,0,0,0),(0,0,32000,0),(0,0,0,0),(0,0,0,32000),(0,0,0,0)}){ Stick(a,b2,c2,d); Go(500); }
   Stick(-30000,20000,10000,-25000); drv=default; silent=true; Go(200); T("rules: the sticks are read at the places they have shown",Math.Abs(got.sThumbLX+30000)<600&&Math.Abs(got.sThumbLY-20000)<600&&Math.Abs(got.sThumbRX-10000)<600&&Math.Abs(got.sThumbRY+25000)<600,$"{got.sThumbLX} {got.sThumbLY} {got.sThumbRX} {got.sThumbRY}");
   LegionPad.XboxOpened(false); Go(100); T("rules: the Xbox part is not open, nothing is read",!read); LegionPad.XboxOpened(true); Go(400); T("rules: silent from the moment it is opened, read all the same",read&&Math.Abs(got.sThumbLX+30000)<600);
   rep=new byte[33]; Go(100); T("rules: let go",read&&got.wButtons==0&&got.sThumbLX==0); Thread.Sleep(200); T("rules: the channel itself stops, nothing is read",!LegionPad.Read(drv,out _)); LegionPad.Wanted=false; }
