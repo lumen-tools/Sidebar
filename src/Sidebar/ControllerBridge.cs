@@ -75,6 +75,9 @@ internal sealed class ControllerBridge : IDisposable
     private readonly long[] _arrived = new long[4];
     private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
     private readonly bool[] _xboxDown = new bool[4];
+    private readonly string?[] _port = new string?[4]; // the USB port of the one that has been parted from Windows
+    private readonly bool[] _itself = new bool[4]; // read from the device itself at the moment
+    private readonly Native.XINPUT_GAMEPAD[] _passed = new Native.XINPUT_GAMEPAD[4];
     private readonly PadShortcut[] _shortcut = [new(), new(), new(), new()];
 
     private volatile bool _leftAlone; // a program had the real controller first: nothing hidden, no virtual one
@@ -199,6 +202,7 @@ internal sealed class ControllerBridge : IDisposable
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
+            HidPad.Start();
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
             _arrivals = new PadArrivals((came, id) => { if (came) { PartCame(id); Came(id); } else Went(id); });
@@ -723,6 +727,7 @@ internal sealed class ControllerBridge : IDisposable
                     }
                     catch (Exception ex) { Log.Once("pass", "[controller] passing on failed: " + ex); }
                 wasOpen = open;
+                HidPad.ForGameBar = GameBarWatch.Open && Enumerable.Range(0, 4).Any(p => _virtual[p] is not null && !_twice[p] && _port[p] is not null);
                 if (Environment.TickCount64 - _keptPlaces >= 250) { KeepPlaces(); if (!_leftAlone) PartLater(); }
                 Thread.Sleep(any ? 1 : 50);
             }
@@ -739,7 +744,6 @@ internal sealed class ControllerBridge : IDisposable
     private void KeepPlaces()
     {
         _keptPlaces = Environment.TickCount64;
-        if (Off.Contains("keep")) return;
         if (_endBar) EndOldGameBar();
         if (_xbox && DriverPad.JustCame) DriverPad.FirstPlaces(VirtualSlots);
         for (var place = 0; place < 4; place++)
@@ -759,6 +763,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         _missingSince[place] = 0;
+        var itself = ReadItself(place, ref state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
         if (_virtual[place] is not { } pad)
@@ -791,10 +796,29 @@ internal sealed class ControllerBridge : IDisposable
             if (!wasOpen || changed) { Neutral(pad); pad.SetButtonState(Xbox360Button.Guide, xbox); pad.SubmitReport(); }
             return;
         }
-        if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
+        if (itself || _itself[place])
+        {
+            // The driver's number tells nothing of what the device itself reports. The first time after it, all is passed on once.
+            if (itself && _itself[place] && PadSources.Same(state.Gamepad, _passed[place]) && !wasOpen) return;
+            _itself[place] = itself;
+        }
+        else if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
         _packet[place] = state.dwPacketNumber;
+        _passed[place] = state.Gamepad;
         Copy(state.Gamepad, pad);
         pad.SubmitReport();
+    }
+
+    /// <summary>
+    /// While the Game Bar is open, Windows gives a controller's input to it alone: the driver tells Sidebar of the Xbox button
+    /// and of nothing else. The Game Bar has only the virtual controller, once Windows itself has let go of the real one
+    /// (Part), and would get nothing at all. The real one is then read from the device itself.
+    /// </summary>
+    private bool ReadItself(int place, ref Native.XINPUT_GAMEPAD pad)
+    {
+        if (Off.Contains("itself") || !GameBarWatch.Open || _virtual[place] is null || _twice[place] || _port[place] is not { } port || !HidPad.Read(port, out var its)) return false;
+        PadSources.Add(ref pad, its);
+        return true;
     }
 
     private void Add(int place)
@@ -813,6 +837,7 @@ internal sealed class ControllerBridge : IDisposable
                 return;
             }
             if (!Part(place)) return; // comes back in a moment
+            _port[place] = DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place) && !IsOwn(id) ? PadLink.Port(id) : null;
             if (!Off.Contains("surf")) lock (_taking) TakeFromSurfaces();
             if (!Off.Contains("end") && !Off.Contains("after")) EndOldGameBar();
             var plugged = VirtualPad.PlugIn(pad =>
@@ -832,9 +857,8 @@ internal sealed class ControllerBridge : IDisposable
             _packet[place] = 0;
             Neutral(plugged.Pad);
             var path = plugged.Path;
-            var first = path is not null && !Off.Contains("slot") && DriverPad.GiveSlot(path, _slot[place], place);
+            var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
             Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
-            if (Off.Contains("after")) { Thread.Sleep(1500); EndOldGameBar(); }
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
@@ -986,6 +1010,7 @@ internal sealed class ControllerBridge : IDisposable
         _running = false;
         _arrivals?.Dispose();
         _thread?.Join(500);
+        HidPad.ForGameBar = false;
         SystemEvents.PowerModeChanged -= OnPower;
         for (var place = 0; place < 4; place++) Remove(place);
         for (var place = 0; place < 4; place++) { _plugged[place]?.Dispose(); _plugged[place] = null; }
