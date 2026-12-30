@@ -10,19 +10,10 @@ namespace Sidebar;
 /// </summary>
 internal static unsafe class GameInputPad
 {
-    private const uint Gamepad = 0x40000, BackgroundInput = 0x40, BackgroundXboxButton = 0x80, XboxButton = 1;
-    /// <summary>For tests.</summary>
-    internal static uint FocusPolicy { get; set; } = BackgroundInput | BackgroundXboxButton;
+    private const uint Gamepad = 0x40000, BackgroundInput = 0x40;
     private static readonly object Gate = new();
     private static IntPtr _input;
     private static bool _started;
-
-    /// <summary>The Xbox button is held on any controller. GameInput tells of it by itself, and it is told to a program in the background, too.</summary>
-    public static bool XboxHeld => _xboxHeld;
-    private static volatile bool _xboxHeld;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
-    private static void XboxChanged(ulong token, IntPtr context, IntPtr device, ulong time, uint now, uint before) => _xboxHeld = (now & XboxButton) != 0;
 
     /// <summary>The state of the controller used last. False: none, or not ready yet (the first call only starts it).</summary>
     public static bool Read(out Native.XINPUT_GAMEPAD pad)
@@ -57,15 +48,7 @@ internal static unsafe class GameInputPad
         {
             var result = GameInputCreate(out var input);
             if (result < 0 || input == IntPtr.Zero) { Log.Info($"[controller] GameInput not available (0x{result:X8})"); return; }
-            ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>)Method(input, 21 /* SetFocusPolicy */))(input, FocusPolicy);
-            // Windows 11 before 24H2 has another method in this place; Xbox mode came later.
-            if (Environment.OSVersion.Version.Build >= 26100)
-            {
-                ulong token;
-                var told = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, delegate* unmanaged[Stdcall]<ulong, IntPtr, IntPtr, ulong, uint, uint, void>, ulong*, int>)Method(input, 10 /* RegisterSystemButtonCallback */))
-                    (input, IntPtr.Zero, XboxButton, IntPtr.Zero, &XboxChanged, &token);
-                if (told < 0) Log.Info($"[controller] GameInput does not tell of the Xbox button (0x{told:X8})");
-            }
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, void>)Method(input, 21 /* SetFocusPolicy */))(input, BackgroundInput);
             lock (Gate) _input = input;
         }
         catch (Exception ex) { Log.Info("[controller] GameInput not available: " + ex.Message); } // an older Windows has none

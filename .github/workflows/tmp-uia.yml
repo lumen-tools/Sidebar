@@ -2,8 +2,8 @@ name: tmp focus test
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   tab:
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], mode: [xbox], how: [uia], pol: ["C0", "40", "0"] } }
-    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { include: [ {mode: xbox, how: hold, n: 1}, {mode: xbox, how: hold, n: 2}, {mode: xbox, how: long, n: 1}, {mode: xbox, how: bar, n: 1}, {mode: desktop, how: keys, n: 1}, {mode: desktop, how: bar, n: 1} ] } }
+    runs-on: windows-11-arm
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=test" -CertStoreLocation Cert:\CurrentUser\My; Export-Certificate -Cert $cert -FilePath t.cer | Out-Null
           Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Import-Certificate -FilePath t.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
           "T     signed $((Set-AuthenticodeSignature -FilePath "$d\PanelTest.exe" -Certificate $cert -HashAlgorithm SHA256).Status)"
-          Set-Content "$env:TEMP\pol.txt" '${{ matrix.pol }}'
+          Set-Content "$env:TEMP\how.txt" '${{ matrix.how }}'
           $s = Start-Process "$d\GameA.exe" -ArgumentList 'tabserver' -PassThru; Remove-Item "$env:TEMP\uia.txt" -ErrorAction SilentlyContinue
           try { $p = Start-Process "$d\PanelTest.exe" -ArgumentList 'tabuse ${{ matrix.mode }} uia' -PassThru } catch { "T EXC start $_" }
           if ($p -and !$p.WaitForExit(1560000)) { "T TIMEOUT"; $p.Kill() }; Stop-Process $s -Force -ErrorAction SilentlyContinue
