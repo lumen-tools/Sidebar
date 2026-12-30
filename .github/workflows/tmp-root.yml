@@ -2,7 +2,7 @@ name: tmp root
 on: { push: { branches: [tmp-focus-test] } }
 jobs:
   t:
-    strategy: { fail-fast: false, matrix: { os: [windows-2025, windows-2022] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest], n: [1, 2, 3] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -10,8 +10,9 @@ jobs:
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
-          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/qn /norestart' -Wait -PassThru; "T     ViGEmBus $($q.ExitCode)"
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus $($q.ExitCode)"
           Invoke-WebRequest https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe -OutFile h.exe; $q=Start-Process .\h.exe -ArgumentList "/qn /norestart TRANSFORMS=`"$PWD\hidhide-silent.mst`" TRANSFORMSSECURE=1" -PassThru; $null=$q.WaitForExit(90000); "T     HidHide $($q.ExitCode) $((Get-Service HidHide).Status)"
+          Get-ComputerInfo OsName,OsVersion | % { "T     $($_.OsName) $($_.OsVersion)" }; Start-Sleep 5
           Get-Process WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           $p=Start-Process out\PanelTest.exe -ArgumentList 'root' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt; if(!$p.WaitForExit(700000)){ 'T TIMEOUT'; $p.Kill() }
-          Get-Content o.txt; Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; exit 0
+          Get-Content o.txt; Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-PnpDevice | ? { $_.FriendlyName -match 'Xbox|Vi[Gg]' -or $_.InstanceId -match 'VID_045E' } | % { "T PNP $($_.Status) $($_.FriendlyName) $($_.InstanceId) $($_.Problem)" }; exit 0
