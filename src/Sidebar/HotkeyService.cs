@@ -12,7 +12,9 @@ public sealed class HotkeyService : IDisposable
 
     public HotkeyService()
     {
-        _source = new HwndSource(new HwndSourceParameters("Sidebar.Hotkey") { ParentWindow = new IntPtr(-3) }); // HWND_MESSAGE
+        // HWND_MESSAGE. Without a style of its own WPF makes it a visible window: Windows then gave it the focus when Sidebar
+        // started, and the keyboard and the controller went nowhere until another window was chosen.
+        _source = new HwndSource(new HwndSourceParameters("Sidebar.Hotkey") { ParentWindow = new IntPtr(-3), WindowStyle = 0, ExtendedWindowStyle = (int)Native.WS_EX_NOACTIVATE });
         _source.AddHook(WndProc);
     }
 
