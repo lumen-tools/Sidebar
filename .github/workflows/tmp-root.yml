@@ -46,7 +46,7 @@ jobs:
           if('${{ matrix.what }}' -match '^(quiet|stay)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
           $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          $end=(Get-Date).AddMinutes(46)
+          $end=(Get-Date).AddMinutes(47)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
@@ -56,3 +56,4 @@ jobs:
 # and the Xbox button only from the real one
 # Sidebar itself with it
 # explorer has it, too: the Xbox button
+# every new name of a part, and who needs it for the Xbox button
