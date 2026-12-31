@@ -31,7 +31,7 @@ internal sealed class CrashNote : Window
         var kept = Task.Run(() => Keep(controllerGivenBack ? GivenBack : StillHidden)); // the note does not wait for Windows
         var heard = Task.Run(Sound);
         new CrashNote(controllerGivenBack).ShowDialog();
-        Task.WaitAll([kept, heard], 12000); // the sound comes late when Windows had to switch
+        Task.WaitAll([kept, heard], 16000); // the sound comes late when Windows had to switch
     }
 
     /// <summary>
@@ -42,13 +42,40 @@ internal sealed class CrashNote : Window
     {
         try
         {
-            if (Uninstaller.RestoreDefaultDevice(afterCrash: true)) Thread.Sleep(6000); // headphones are silent for a while after the switch
+            var switched = Uninstaller.RestoreDefaultDevice(afterCrash: true);
             var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Notify System Generic.wav");
-            if (File.Exists(file)) { using var player = new System.Media.SoundPlayer(file); player.PlaySync(); }
+            if (File.Exists(file)) { using var player = new System.Media.SoundPlayer(new MemoryStream(Woken(File.ReadAllBytes(file), switched ? 7 : 2))); player.PlaySync(); }
             else System.Media.SystemSounds.Exclamation.Play();
             Log.Info("[crash] sound played");
         }
         catch (Exception ex) { Log.Error("[crash] no sound", ex); }
+    }
+
+    /// <summary>
+    /// The sound behind some seconds that nobody hears, and as loud as music: Windows' own is quiet and was lost in
+    /// what played. USB headphones can also mute themselves while nothing plays and need a moment once something does. Not quite
+    /// silence, as some of them stay asleep for that.
+    /// </summary>
+    internal static byte[] Woken(byte[] wav, int seconds)
+    {
+        if (wav.Length < 44 || BitConverter.ToInt16(wav, 20) != 1 || BitConverter.ToInt16(wav, 34) != 16) return wav; // not plain 16 bit
+        var at = 12;
+        while (at + 8 <= wav.Length && System.Text.Encoding.ASCII.GetString(wav, at, 4) != "data") at += 8 + BitConverter.ToInt32(wav, at + 4);
+        if (at + 8 > wav.Length) return wav;
+        var sound = wav.AsSpan(at + 8, Math.Min(BitConverter.ToInt32(wav, at + 4), wav.Length - at - 8)).ToArray();
+        var peak = 1;
+        for (var i = 0; i + 1 < sound.Length; i += 2) peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(sound, i)));
+        for (var i = 0; i + 1 < sound.Length; i += 2) BitConverter.TryWriteBytes(sound.AsSpan(i), (short)(BitConverter.ToInt16(sound, i) * 29000 / peak));
+        var before = new byte[BitConverter.ToInt32(wav, 28) * seconds]; // bytes per second
+        for (var i = 0; i + 1 < before.Length; i += 2) BitConverter.TryWriteBytes(before.AsSpan(i), (short)(i / 64 % 2 == 0 ? 1 : -1));
+        using var made = new MemoryStream();
+        made.Write(wav, 0, at + 4);
+        made.Write(BitConverter.GetBytes(before.Length + sound.Length));
+        made.Write(before);
+        made.Write(sound);
+        var all = made.ToArray();
+        BitConverter.TryWriteBytes(all.AsSpan(4), all.Length - 8);
+        return all;
     }
 
     public const string WindowsName = "lumen-tools.Sidebar"; // under it, Windows keeps Sidebar's notifications

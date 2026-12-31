@@ -216,6 +216,7 @@ public sealed class PanelWindow : Window
         {
             Log.Info($"[panel] the game stays minimized: {ForegroundName()} is in front");
             _restoring = false;
+            LetGo();
             return;
         }
         for (var attempt = 1; attempt <= 2 && !_open && Native.IsWindow(game) && Native.IsIconic(game); attempt++)
@@ -234,6 +235,7 @@ public sealed class PanelWindow : Window
         Log.Info($"[panel] the game is {(Native.IsWindow(game) && Native.IsIconic(game) ? "still minimized" : "back")}, in front: {ForegroundName()}");
         await Task.Delay(300);
         _restoring = false;
+        LetGo();
         _settledAt = Environment.TickCount64;
     }
 
