@@ -380,10 +380,10 @@ internal sealed class LsController : IDisposable
             Log.Info($"[lossless] {file} not found: Lossless Scaling has not been set up yet");
             return false;
         }
-        var original = File.ReadAllBytes(file);
+        var original = Sound(file);
         try
         {
-            if (!File.Exists(BackupFile)) File.WriteAllBytes(BackupFile, original);
+            if (!File.Exists(BackupFile) && IsXml(original)) File.WriteAllBytes(BackupFile, original);
             var doc = XDocument.Load(file, LoadOptions.PreserveWhitespace);
             var profiles = doc.Root?.Element("GameProfiles") ?? throw new InvalidDataException("no GameProfiles");
             // Sidebar's profile is built from Lossless Scaling's own defaults, never copied from one of the user's
@@ -412,17 +412,53 @@ internal sealed class LsController : IDisposable
             {
                 using (var writer = XmlWriter.Create(stream, settings)) doc.Save(writer);
                 XDocument.Load(new MemoryStream(stream.ToArray())); // reads back
-                File.WriteAllBytes(file, stream.ToArray());
+                Put(file, stream.ToArray());
+                Put(GoodFile, stream.ToArray());
             }
             return true;
         }
         catch (Exception ex)
         {
-            try { File.WriteAllBytes(file, original); } catch { }
+            try { if (IsXml(original)) Put(file, original); } catch { }
             SetStatus("Lossless Scaling's settings could not be written");
             Log.Error("[lossless] Settings.xml could not be written (left as it was)", ex);
             return false;
         }
+    }
+
+    // Lossless Scaling writes its settings itself, too: ended in the middle of that, it left an empty file, and neither it nor
+    // Sidebar could use it any more. So the last whole one is kept, and put back if the file is found broken.
+    private static string GoodFile => Path.Combine(AppPaths.DataDir, "LosslessScaling-Settings.last-good.xml");
+
+    private static bool IsXml(byte[] bytes)
+    {
+        try { return XDocument.Load(new MemoryStream(bytes)).Root is not null; }
+        catch (XmlException) { return false; }
+    }
+
+    /// <summary>In one piece: the file is the old one or the new one, never half of it.</summary>
+    private static void Put(string file, byte[] bytes)
+    {
+        var part = file + ".sidebar";
+        File.WriteAllBytes(part, bytes);
+        File.Move(part, file, true);
+    }
+
+    /// <summary>What is in the settings, put back first if they are broken. Only with Lossless Scaling closed.</summary>
+    private static byte[] Sound(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        if (IsXml(bytes)) return bytes;
+        foreach (var copy in new[] { GoodFile, BackupFile })
+        {
+            if (!File.Exists(copy)) continue;
+            var kept = File.ReadAllBytes(copy);
+            if (!IsXml(kept)) continue;
+            Put(file, kept);
+            Log.Info($"[lossless] Settings.xml was broken ({bytes.Length} bytes): put back from {Path.GetFileName(copy)}");
+            return kept;
+        }
+        return bytes;
     }
 
     /// <summary>Asks every Lossless Scaling to close (like a click on X: it stops scaling and gives the game window
@@ -768,7 +804,7 @@ internal sealed class LsController : IDisposable
         var file = SettingsFile;
         if (!File.Exists(file)) return;
         byte[] original;
-        try { original = File.ReadAllBytes(file); } catch { return; }
+        try { original = Sound(file); } catch { return; }
         try
         {
             var doc = XDocument.Load(file, LoadOptions.PreserveWhitespace);
@@ -779,12 +815,12 @@ internal sealed class LsController : IDisposable
             using var stream = new MemoryStream();
             using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(true), Indent = false })) doc.Save(writer);
             XDocument.Load(new MemoryStream(stream.ToArray()));
-            File.WriteAllBytes(file, stream.ToArray());
+            Put(file, stream.ToArray());
             Log.Info($"[lossless] profile \"{ProfileTitle}\" removed from Lossless Scaling");
         }
         catch (Exception ex)
         {
-            try { File.WriteAllBytes(file, original); } catch { }
+            try { if (IsXml(original)) Put(file, original); } catch { }
             Log.Error("[lossless] profile could not be removed (file left as it was)", ex);
         }
     }

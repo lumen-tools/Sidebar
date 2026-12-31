@@ -22,7 +22,7 @@ internal sealed class GameBarWatch : IDisposable
     /// <summary>Looked at this very moment, for what must not happen even a few milliseconds after it has opened.</summary>
     public static bool IsOpenNow => Open || _windows.Any(IsShown);
     /// <summary>The Game Bar or the task view is open: they are used with the controller.</summary>
-    public static bool TakesController => Open || Native.ClassOf(Native.GetForegroundWindow()) == "XamlExplorerHostIslandWindow";
+    public static bool TakesController => Open || Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode);
 
     // Measured: pressed twice with 60 to 400 ms between, it is to be seen for 110 to 500 ms.
     private const int LongestMs = 700;
