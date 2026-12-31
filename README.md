@@ -127,12 +127,16 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 - **Controllers:** Xbox controllers and all that present themselves as one, and PlayStation 4 and 5 controllers by cable or Bluetooth.
   Games see an Xbox controller: Xbox button names, no adaptive triggers, touchpad, gyro or vibration in the triggers.
 - **Whatever started first:** a launcher that already has the real controller (Steam, for example) is parted from it when Sidebar hides it,
-  and uses the virtual one like all others, so nothing counts twice. PlayStation controllers are remembered and hidden before they connect.
+  and uses the virtual one like all others, so nothing counts twice. Controllers are remembered and hidden before they connect.
 - **Let Sidebar start with Windows:** a game that was started before Sidebar keeps the real controller, and may react to it while the panel is out. Start the game again then.
+- **Choose the mode first, then start the game:** a change between the desktop and Xbox mode during a game changes the controller the game has, too.
+- **A controller that is switched on during a game** works after about three seconds, if the game takes one that late (some do not on any Windows PC: start
+  the game again then). If it has never been connected to this PC before, the game may react to it while the panel is out: switch it off and on once.
 - **Windows itself** (task view, Start, its apps, the Game Bar) keeps the real controller and never gets the virtual one, so every press counts once there.
 - **A game is never touched** (anti-cheat). One that was started in Xbox mode and goes on when you change to the desktop keeps the real
   controller: there the panel takes the focus, and exclusive fullscreen is minimised while it is out. Started anew, it behaves like the others.
-- **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. The virtual controller is
+- **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. After a crash a note says so and
+  starts Sidebar again if you want. The virtual controller is
   unplugged before the PC sleeps (ViGEmBus can crash Windows when it sleeps with one plugged in).
 - If Handheld Companion runs, Sidebar leaves the controller to it.
 - Without the two drivers, Sidebar works as before: the game also receives the controller input while the panel is out.
@@ -405,6 +409,7 @@ Windows Settings › Apps › Sidebar. The uninstaller asks whether to delete yo
   meanwhile, it stays minimised.
 - **A game that was started before Sidebar, or in Xbox mode before a change to the desktop** (see *Controller*): the panel takes the focus
   there. A borderless game stays in view, one in exclusive fullscreen is minimised while the panel is out and comes back after it.
+  Some games are silent or pause as long as they do not have the focus.
 - **Touch in exclusive fullscreen:** there the panel is used with mouse, keyboard or controller; touches go to the game.
 - **Other controllers** (Nintendo Switch, old ones without Xbox mode) are not hidden and do not move the panel; games still see them.
 - **Lossless Scaling in exclusive fullscreen:** it is made for windowed and borderless games. The one try there can minimise the game for a
