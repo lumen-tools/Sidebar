@@ -65,7 +65,7 @@ internal static class StuckTile
         var choice = new Choice { View = view, Click = true, At = at };
         _now = choice;
         // Looked at now: a click that closes a tile puts the next one in its place.
-        Task.Run(() => { try { if (TileAt(at) is { } tile && !choice.Let) choice.Tile = tile.GetRuntimeId(); } catch { } });
+        Task.Run(() => { try { if (TileAt(view, at) is { } tile && !choice.Let) choice.Tile = tile.GetRuntimeId(); } catch { } });
     }
 
     private static IntPtr InView()
@@ -82,7 +82,7 @@ internal static class StuckTile
             // Not while A is down: the program that opens would get it.
             for (var i = 0; i < 60 && _down; i++) { Thread.Sleep(30); if (!_down) Thread.Sleep(60); }
             if (_down || !Still(choice)) { Ended = "not any more"; return; }
-            var tile = choice.Click ? TileAt(choice.At) : TileOf(AutomationElement.FocusedElement);
+            var tile = choice.Click ? TileAt(choice.View, choice.At) : TileOf(AutomationElement.FocusedElement);
             if (tile is null) { Ended = "no tile"; return; }
             if (choice.Click && choice.Tile is null) { Ended = "looked too late"; return; }
             if (choice.Click && !choice.Tile!.SequenceEqual(tile.GetRuntimeId())) { Ended = "another tile"; return; }
@@ -100,14 +100,13 @@ internal static class StuckTile
 
     private static bool Still(Choice choice) => _now == choice && InView() == choice.View && RealPad.InXboxMode && !GameBarWatch.IsOpenNow;
 
-    private static AutomationElement? TileAt(POINT at)
+    /// <summary>By the places of the tiles: asked what is at a point, Windows does not name the tile.</summary>
+    private static AutomationElement? TileAt(IntPtr view, POINT at)
     {
-        var element = AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y));
-        for (var i = 0; i < 5 && element is not null; i++)
+        foreach (AutomationElement tile in AutomationElement.FromHandle(view).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "ItemSelectorItemContainer")))
         {
-            if (element.Current.ControlType == ControlType.Button) return null; // the one that closes the program
-            if (TileOf(element) is { } tile) return tile;
-            element = TreeWalker.RawViewWalker.GetParent(element);
+            if (!tile.Current.BoundingRectangle.Contains(at.X, at.Y) || CloseOf(tile) is not { } close) continue;
+            return close.Current.BoundingRectangle.Contains(at.X, at.Y) ? null : tile; // that button closes the program
         }
         return null;
     }
@@ -115,7 +114,9 @@ internal static class StuckTile
     /// <summary>A program's tile, by the button in it that closes the program. The same window shows other lists as well.</summary>
     private static AutomationElement? TileOf(AutomationElement? element) =>
         element is not null && element.Current.ControlType == ControlType.ListItem && element.Current.ClassName == "ItemSelectorItemContainer"
-        && element.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton")) is not null ? element : null;
+        && CloseOf(element) is not null ? element : null;
+
+    private static AutomationElement? CloseOf(AutomationElement tile) => tile.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton"));
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
