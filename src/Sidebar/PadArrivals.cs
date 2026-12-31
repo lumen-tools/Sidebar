@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Sidebar;
 
-/// <summary>Told by Windows at once when an Xbox controller's own device (HID, "IG_") comes or goes. The names are instance ids.</summary>
+/// <summary>Told by Windows at once when an Xbox controller's own device (HID, "IG_") or a PlayStation controller comes or goes. The names are instance ids.</summary>
 internal sealed class PadArrivals : IDisposable
 {
     /// <summary>For tests: other controllers, too.</summary>
@@ -34,7 +34,7 @@ internal sealed class PadArrivals : IDisposable
         try
         {
             // CM_NOTIFY_EVENT_DATA: type, reserved, class (16 bytes), then the name of the interface.
-            if (action is 0 or 1 && Marshal.PtrToStringUni(data + 24) is { } name && (All || name.Contains("IG_", StringComparison.OrdinalIgnoreCase)) && InstanceId(name) is { } id)
+            if (action is 0 or 1 && Marshal.PtrToStringUni(data + 24) is { } name && InstanceId(name) is { } id && (All || id.Contains("IG_", StringComparison.Ordinal) || SonyPad.Kind(id) > 0))
                 _news.TryAdd((action == 0, id));
         }
         catch { } // ended
