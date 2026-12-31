@@ -101,13 +101,15 @@ internal sealed class VirtualPad : IDisposable
         public void Stay(object sender, Xbox360FeedbackReceivedEventArgs e) { if (Now) Thread.Sleep(Timeout.Infinite); }
     }
 
+    /// <summary>What such a thread still holds is never freed: one small object for each that was unplugged.</summary>
+    private static readonly List<IXbox360Controller> Kept = [];
+
     private static void Close(ViGEmClient client, IXbox360Controller? pad, End end)
     {
+        if (pad is not null) lock (Kept) Kept.Add(pad);
         end.Now = true;
         Thread.Sleep(50); // one that was on its way back is waiting again
         try { client.Dispose(); } catch { } // unplugs it
-        Thread.Sleep(50);
-        GC.KeepAlive(pad);
     }
 
     private static void PlugOut(ViGEmClient client, IXbox360Controller pad, End end, HashSet<string> before)
