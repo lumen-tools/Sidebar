@@ -38,7 +38,7 @@ public sealed class App : Application
         + (typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
             .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "Build")?.Value is { Length: > 0 } build ? $" (Build {build})" : "");
 
-    private const string MutexName = @"Local\Sidebar.SingleInstance";
+    internal const string MutexName = @"Local\Sidebar.SingleInstance";
     private const string OpenEventName = Launcher.OpenEventName;
     private const string QuitEventName = Launcher.QuitEventName;
     private EventWaitHandle? _quitSignal;
@@ -109,6 +109,7 @@ public sealed class App : Application
         // First of all, before the panel and the engines load (12 s on a handheld that is just starting): a program that
         // opens the controller before it is hidden (Steam) keeps it, and then follows it behind the panel.
         _bridge = new ControllerBridge { Game = () => _games?.Current is { } g ? Native.PidOf(g.Window) : 0 };
+        ControllerBridge.StartWatcher(); // also without the controller drivers: it tells the user if Sidebar crashes
         _steamInput = new SteamInput { SeesController = _bridge.VisibleToProgramFrom };
         _cursor = new GamepadCursor();
         // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.

@@ -118,23 +118,27 @@ internal sealed class ControllerBridge : IDisposable
 
     /// <summary>
     /// A small process beside Sidebar (SidebarStart.exe --watch): waits until Sidebar has ended, however it ended, and shows
-    /// the controllers again if Sidebar could not do it itself. So a crash never leaves anyone without a controller.
+    /// the controllers again if Sidebar could not do it itself. So a crash never leaves anyone without a controller. Then it
+    /// tells the user, unless Sidebar was closed or is being updated.
     /// </summary>
     public static int Watch(string[] args)
     {
         if (args.Length < 2 || !int.TryParse(args[1], out var pid)) return 1;
         try { using var sidebar = Process.GetProcessById(pid); sidebar.WaitForExit(); } catch { }
-        if (!File.Exists(StateFile) || Fresh(KeptMarker, 10)) return 0;
+        if (Fresh(KeptMarker, 10)) return 0;
         ShowAgainAfterCrash();
+        if (CrashLog.Left() && !Fresh(UpdateMarker, 10)) CrashNote.Tell();
         return 0;
     }
 
     /// <summary>Windows itself: its window manager steers its surfaces with the controller, its shell opens the Game Bar with the Xbox button.</summary>
     private static readonly string[] Windows = [Path.Combine(Environment.SystemDirectory, "dwm.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")];
 
-    private static void StartWatcher()
+    private static bool _watched;
+    public static void StartWatcher()
     {
-        try { using var p = Process.Start(new ProcessStartInfo(UiAccess.StarterExe, $"--watch {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory }); }
+        if (_watched) return;
+        try { using var p = Process.Start(new ProcessStartInfo(UiAccess.StarterExe, $"--watch {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory }); _watched = true; }
         catch (Exception ex) { Log.Error("[controller] no watcher", ex); }
     }
 
