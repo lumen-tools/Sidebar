@@ -44,8 +44,11 @@ internal sealed class VirtualPad : IDisposable
         }
     }
 
-    public static VirtualPad PlugIn(Action<IXbox360Controller> prepare)
+    /// <summary>keepFromWindows: Windows itself does not get this one, it has the real one (PadRights).</summary>
+    public static VirtualPad PlugIn(Action<IXbox360Controller> prepare, bool keepFromWindows = false)
     {
+        PadRights.Prepare(keepFromWindows);
+        var told = false;
         for (var i = 0; ; i++)
         {
             var before = DriverPad.AllPaths();
@@ -59,6 +62,15 @@ internal sealed class VirtualPad : IDisposable
                 catch (Win32Exception w) when (w.NativeErrorCode == 0) { proper = false; }
                 if (Half?.Invoke(i) == true) proper = false;
                 var path = Appeared(before, proper ? 4000 : AppearMs);
+                // The first time ever that Windows sees a virtual controller of this name: its rights count from the next time.
+                if (!told && path is not null && PadRights.Set(Nefarius.Utilities.DeviceManagement.PnP.PnPDevice.GetDeviceByInterfaceId(path).InstanceId, keepFromWindows))
+                {
+                    told = true;
+                    i--;
+                    Log.Info("[controller] a virtual controller Windows has not seen before: plugged in anew with its rights");
+                    PlugOut(client, before);
+                    continue;
+                }
                 // Never seen: closing it now would leave a ghost, so it is kept, too.
                 if (proper || path is null || i >= Tries - 1)
                 {
@@ -68,10 +80,15 @@ internal sealed class VirtualPad : IDisposable
             }
             catch { Appeared(before, 1000); client.Dispose(); throw; }
             Log.Info("[controller] the virtual controller was only half set up by Windows: plugged in anew");
-            client.Dispose(); // unplugs it
-            for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
-            Thread.Sleep(PauseMs);
+            PlugOut(client, before);
         }
+    }
+
+    private static void PlugOut(ViGEmClient client, HashSet<string> before)
+    {
+        client.Dispose(); // unplugs it
+        for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
+        Thread.Sleep(PauseMs);
     }
 
     public void Dispose()
