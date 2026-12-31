@@ -316,10 +316,12 @@ public sealed class PanelWindow : Window
     private void LetGo()
     {
         if (_open || _dialogOpen || _minimizing || _restoring || Native.GetForegroundWindow() != _hwnd) return;
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | 0x0080 /* SWP_HIDEWINDOW */);
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+        ShowWindow(_hwnd, 0 /* SW_HIDE: "hides the window and activates another window" */);
+        ShowWindow(_hwnd, 8 /* SW_SHOWNA */);
         Log.Info($"[panel] closed, but it had the focus{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int how);
 
     /// <summary>It got the focus although it is closed. A moment later: whoever gives it back to a game goes first.</summary>
     private async void LetGoSoon()
