@@ -196,8 +196,9 @@ internal sealed class ControllerBridge : IDisposable
             foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Concat(Windows).Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
                 {
-                    _hidHide.AddApplicationPath(exe);
                     _allowed.Add(exe);
+                    SaveState(); // first: should Sidebar crash in between, it is taken out again
+                    _hidHide.AddApplicationPath(exe);
                 }
             SaveState();
             StartWatcher(); // before anything is hidden
@@ -446,6 +447,18 @@ internal sealed class ControllerBridge : IDisposable
         return string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase); // another place: passed on from there
     }
 
+    /// <summary>For the log: without the real one Windows' own surfaces would have none.</summary>
+    private static void TellWindowsHas(int place) => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try
+        {
+            Thread.Sleep(1500); // it opens it a moment after it came
+            if (DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place))
+                Log.Info($"[controller] place {place + 1}: Windows {PadLink.WindowsHas(id) switch { true => "has the real controller", false => "DOES NOT HAVE the real controller", _ => "may have the real controller, it cannot be told" }}");
+        }
+        catch (Exception ex) { Log.Error("[controller] does Windows have it", ex); }
+    });
+
     private void GiveToWindowsLater()
     {
         if (PanelOpen || Environment.TickCount64 - _askedWindows < 5000) return;
@@ -472,6 +485,7 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             // Nothing is ever done to a game, nor asked of it: it could take that for cheating.
+            TakeFromGameInput();
             var (game, games) = (Game(), DetectedGames.Read());
             var users = PadUsers.Find();
             var launchers = users.Where(u => u.Name.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) || u.Pid != game && games?.Contains(u.Pid) == false).ToList();
@@ -493,6 +507,23 @@ internal sealed class ControllerBridge : IDisposable
         }
         catch (Exception ex) { Log.Error("[controller] the real controller could not be taken from launchers", ex); }
         return false;
+    }
+
+    /// <summary>For tests: GameInput keeps what it has.</summary>
+    internal static bool LeaveGameInput { get; set; }
+
+    /// <summary>
+    /// Windows' GameInput service reads controllers for every program that asks it. One it opened while it was not hidden (in
+    /// Xbox mode) it can keep, and programs that start later could get both from it. It finds the virtual one by itself.
+    /// </summary>
+    private static void TakeFromGameInput()
+    {
+        if (LeaveGameInput) return;
+        var pids = new List<uint>();
+        foreach (var name in new[] { "GameInputRedistService", "GameInputSvc" })
+            foreach (var p in Process.GetProcessesByName(name)) using (p) pids.Add((uint)p.Id);
+        if (pids.Count > 0 && Handles.At(DriverPad.RealPaths(), pids, close: true) is { Count: > 0 } had)
+            Log.Info($"[controller] the real controller is taken from Windows' GameInput: {string.Join(", ", had)}");
     }
 
     private volatile List<(uint Pid, DateTime Started, string Name)> _keepers = new();
@@ -679,6 +710,7 @@ internal sealed class ControllerBridge : IDisposable
             else if (now - _missingSince[place] > 5000) Remove(place);
             return;
         }
+        if (_missingSince[place] != 0 && _virtual[place] is not null) TellWindowsHas(place);
         _missingSince[place] = 0;
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
@@ -758,6 +790,7 @@ internal sealed class ControllerBridge : IDisposable
             var path = plugged.Path;
             var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
             Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
+            TellWindowsHas(place);
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
