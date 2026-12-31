@@ -205,7 +205,7 @@ internal sealed class ControllerBridge : IDisposable
             StartWatcher(); // before anything is hidden
             ListenFirst();
             HideKnown();
-            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; if (_cloaked) _seenUntil.Clear(); Log.Info(HiddenText); } // nobody has had them
+            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; if (_cloaked) _seenUntil.Clear(); HideKnown(xbox: true); Log.Info(HiddenText); } // nobody has had them
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
@@ -261,6 +261,7 @@ internal sealed class ControllerBridge : IDisposable
             return;
         }
         Interlocked.Exchange(ref _hiddenSince, DateTime.UtcNow.Ticks);
+        HideKnown(xbox: true);
         Log.Info(HiddenText);
     }
     private string _usersText = "";
@@ -368,6 +369,7 @@ internal sealed class ControllerBridge : IDisposable
             SaveState();
             foreach (var part in missing) _hidHide.AddBlockedInstanceId(part);
         }
+        Remember(chain.ToArray());
         Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
     private void Came(string id)
@@ -392,6 +394,7 @@ internal sealed class ControllerBridge : IDisposable
             SaveState();
         }
         if (parent is not null) _parents[id] = parent;
+        Remember(id, parent);
         Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(known ? "Windows listens to it" : "Windows does not listen to it: its shortcut may not work in Xbox mode")}");
         // Whoever was quick enough to open it meanwhile (Steam) is parted from it.
         Thread.Sleep(300);
@@ -583,36 +586,77 @@ internal sealed class ControllerBridge : IDisposable
         }
     }
 
-    // PlayStation controllers that were here once: hidden from the start, before they connect, so that no launcher gets them first.
-    private static string KnownFile => Path.Combine(AppPaths.DataDir, "playstation-controllers.txt");
-    private void HideKnown()
+    // Controllers that were here once are hidden before they connect: afterwards a game that runs is quicker, and keeps the real one.
+    // Not in Xbox mode, and Xbox One and later ones only while a game runs (see above: Windows has to hear them when they connect).
+    private static string KnownFile => Path.Combine(AppPaths.DataDir, "known-controllers.txt");
+    private static readonly object _knownLock = new();
+    private void HideKnown(bool xbox = false, bool game = false)
     {
         try
         {
-            if (!File.Exists(KnownFile)) return;
-            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var there = RealIds().ToHashSet(StringComparer.OrdinalIgnoreCase); // connected already: Add sees to it that nobody keeps them
-            foreach (var id in File.ReadAllLines(KnownFile).Where(l => SonyPad.Kind(l) > 0 && !blocked.Contains(l) && !there.Contains(l)))
+            string[] known;
+            lock (_knownLock)
             {
-                _hidHide.AddBlockedInstanceId(id);
-                _hidden.Add(id);
+                var before = Path.Combine(AppPaths.DataDir, "playstation-controllers.txt"); // its name up to 2.5.1
+                if (File.Exists(before) && !File.Exists(KnownFile)) File.Move(before, KnownFile);
+                known = File.Exists(KnownFile) ? File.ReadAllLines(KnownFile) : [];
             }
-            _hidHide.IsActive = true;
-            SaveState();
+            if (known.Length == 0) return;
+            var own = known.Where(IsOwn).ToList();
+            var later = game ? new() : own.Concat(own.Select(DriverPad.ParentOf).OfType<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var there = RealIds().ToHashSet(StringComparer.OrdinalIgnoreCase); // connected already: Add sees to it that nobody keeps them
+            lock (_list)
+            {
+                if (xbox && (!_running || _xbox || _leftAlone || RealPad.InXboxMode)) return;
+                var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var id in known.Where(l => (SonyPad.Kind(l) > 0 || xbox && !later.Contains(l)) && !blocked.Contains(l) && !there.Contains(l)))
+                {
+                    _hidHide.AddBlockedInstanceId(id);
+                    _hidden.Add(id);
+                }
+                _hidHide.IsActive = true;
+                SaveState();
+            }
         }
         catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
     }
 
-    private static void Remember(string id)
+    private static void Remember(params string?[] ids)
     {
         try
         {
-            var known = File.Exists(KnownFile) ? File.ReadAllLines(KnownFile).ToList() : new();
-            if (known.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
-            known.Add(id);
-            File.WriteAllLines(KnownFile, known.TakeLast(20));
+            lock (_knownLock)
+            {
+                var known = File.Exists(KnownFile) ? File.ReadAllLines(KnownFile).ToList() : new();
+                var more = ids.OfType<string>().Except(known, StringComparer.OrdinalIgnoreCase).ToList();
+                if (more.Count > 0) File.WriteAllLines(KnownFile, known.Concat(more).TakeLast(60));
+            }
         }
         catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
+    }
+
+    private bool _gameKnown;
+    private long _askedKnown;
+    private int _hidingKnown;
+    /// <summary>A game started or ended: known controllers that are away are hidden for as long as it runs. Not on the thread that passes on.</summary>
+    private void KnownForGame()
+    {
+        if (Environment.TickCount64 - _askedKnown < 1000) return;
+        _askedKnown = Environment.TickCount64;
+        var game = !_leftAlone && !_xbox && !_first && Game() != 0;
+        if (game == _gameKnown || Interlocked.Exchange(ref _hidingKnown, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                if (game) HideKnown(xbox: true, game: true);
+                else if (!_xbox && !_leftAlone && GameRuns()) { _askedKnown = Environment.TickCount64 + 4000; return; } // not quite ended
+                else ShowAbsent();
+                _gameKnown = game;
+            }
+            catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
+            finally { Interlocked.Exchange(ref _hidingKnown, 0); }
+        });
     }
 
     /// <summary>Hides every real controller that is there; true if there was one that had not been hidden.</summary>
@@ -630,7 +674,7 @@ internal sealed class ControllerBridge : IDisposable
                 _hidHide.AddBlockedInstanceId(id);
                 WasSeen(id);
                 _hidden.Add(id);
-                if (SonyPad.Kind(id) > 0) Remember(id);
+                Remember(id);
                 added = true;
             }
             if (added) SaveState();
@@ -668,6 +712,7 @@ internal sealed class ControllerBridge : IDisposable
                 var mine = PanelOpen && !GameBarWatch.Open || CursorOn && !GameBarWatch.TakesController;
                 PadKeys.Quiet = mine && !_leftAlone;
                 AskWhatGameHas();
+                KnownForGame();
                 var any = !_leftAlone;
                 for (var place = 0; place < 4; place++)
                     try
