@@ -546,14 +546,17 @@ internal sealed class ControllerBridge : IDisposable
             if (started is { } since)
             {
                 if (DriverPad.IdOf(place) is not { } id) continue; // away for a moment: told when it is back
-                has = _seenUntil.TryGetValue(id, out var seen) && since < seen.Until
-                    && !(seen.Connected is { } then && DriverPad.ConnectedAt(id) is { } last && last != then);
+                has = StillHas(id, since);
             }
             if (has == _gameHasReal[place]) continue;
             _gameHasReal[place] = has;
             Log.Info($"[controller] place {place + 1}: {(has ? "the game in front can have the real controller: the virtual one is silent" : "the virtual controller works again")}");
         }
     }
+
+    /// <summary>A game started then can still have this real controller.</summary>
+    private bool StillHas(string id, DateTime startedUtc) => _seenUntil.TryGetValue(id, out var seen) && startedUtc < seen.Until
+        && !(seen.Connected is { } then && DriverPad.ConnectedAt(id) is { } last && last != then);
 
     /// <summary>A program that was running before the controller was hidden keeps the one it had open.</summary>
     public bool VisibleToProgramFrom(DateTime startedUtc) =>
@@ -570,10 +573,15 @@ internal sealed class ControllerBridge : IDisposable
     /// <summary>A real controller is there, and this program gets its input while the panel is out (in Xbox mode PadFocus keeps it away).</summary>
     public bool Reaches(uint pid)
     {
-        if (RealPad.InXboxMode) return false;
-        var connected = false;
-        for (uint place = 0; place < 4 && !connected; place++) connected = RealPad.Read(place, out _) == 0;
-        return connected && HoldsReal(pid);
+        if (RealPad.InXboxMode || !HoldsReal(pid)) return false;
+        var all = _leftAlone || _hidHide is null || !_running || _alone.Any(a => a);
+        DateTime started;
+        try { using var p = Process.GetProcessById((int)pid); started = p.StartTime.ToUniversalTime(); }
+        catch { return false; } // ended just now
+        // Connected anew since it was hidden (sleep, off and on): the game has only the virtual one, and can keep the focus.
+        for (var place = 0; place < 4; place++)
+            if (RealPad.Read((uint)place, out _) == 0 && (all || DriverPad.IdOf(place) is not { } id || StillHas(id, started))) return true;
+        return false;
     }
 
     /// <summary>The device entries of all real controllers: as Handheld Companion does it, the device and its parent (the USB or Bluetooth node).</summary>
