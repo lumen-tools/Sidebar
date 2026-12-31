@@ -819,8 +819,7 @@ public sealed class PanelWindow : Window
             using var p = System.Diagnostics.Process.GetProcessById((int)pid);
             if (p.Id == Environment.ProcessId) return null;
             if (Helpers.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase)) return p.ProcessName;
-            string? path = null;
-            try { path = p.MainModule?.FileName; } catch { }
+            var path = Native.GetProcessPath(pid); // not MainModule: that reads the memory of the process, and it can be a game
             if (path is not null && (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) ||
                                      path.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase)))
                 return p.ProcessName;
