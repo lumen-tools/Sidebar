@@ -423,19 +423,29 @@ internal sealed class ControllerBridge : IDisposable
     // ---------- Windows itself has the real controller ----------
 
     private readonly bool[] _windowsLacks = new bool[4];
+    private readonly ConcurrentDictionary<string, long> _renewed = new(StringComparer.OrdinalIgnoreCase); // for GameInput, by port
     private long _askedWindows;
 
     /// <summary>
     /// Windows opens a controller when it connects. One that connected while Windows was not let through to it (an earlier
-    /// Sidebar had hidden it) is connected anew, once. Not while a game runs, which could have it: then after the game.
+    /// Sidebar had hidden it) is connected anew, once. So is one that Windows' GameInput service still has from before it was
+    /// hidden (in Xbox mode): it passes on what it has to every program that asks, and a game would find both. Closing it there
+    /// is not enough, only one that goes is dropped. Not while a game runs, which could have it: then after the game.
     /// False: it is not there at the moment.
     /// </summary>
     private bool GiveToWindows(int place)
     {
         _windowsLacks[place] = false;
-        if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place) || IsOwn(id) || PadLink.Port(id) is not { } port) return true;
-        if (PadLink.WindowsHas(port) != false || PadLink.Refused(port)) return true;
+        if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place)) return true;
+        if (IsOwn(id) || PadLink.Port(id) is not { } port)
+        {
+            if (PadLink.GameInputHas(id)) Log.Info($"[controller] {id}: Windows' GameInput still has it, a game could find both until it is switched off and on");
+            return true;
+        }
+        var service = PadLink.GameInputHas(port) && !(_renewed.TryGetValue(port, out var at) && Environment.TickCount64 - at < 30000);
+        if (PadLink.WindowsHas(port) != false && !service || PadLink.Refused(port)) return true;
         if (GameRuns()) { _windowsLacks[place] = true; return true; }
+        if (service) { _renewed[port] = Environment.TickCount64; Log.Info($"[controller] {port}: Windows' GameInput still has it, it is connected anew"); }
         DriverPad.LetGo(place);
         if (!PadLink.Renew(port)) return true;
         DriverPad.LookAgain();
@@ -443,7 +453,7 @@ internal sealed class ControllerBridge : IDisposable
         Thread.Sleep(300);
         HideRealControllers(); // Windows can give its parts other names than before
         if (PadUsers.Find().Count > 0) TakeFromLaunchers();
-        Log.Info($"[controller] {port}: Windows {(PadLink.WindowsHas(port) == false ? "still does not have it" : "has it again")}");
+        Log.Info($"[controller] {port}: Windows {(PadLink.WindowsHas(port) == false ? "still does not have it" : "has it again")}{(PadLink.GameInputHas(port) ? ", GameInput STILL HAS IT" : "")}");
         return string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase); // another place: passed on from there
     }
 
@@ -485,7 +495,6 @@ internal sealed class ControllerBridge : IDisposable
         try
         {
             // Nothing is ever done to a game, nor asked of it: it could take that for cheating.
-            TakeFromGameInput();
             var (game, games) = (Game(), DetectedGames.Read());
             var users = PadUsers.Find();
             var launchers = users.Where(u => u.Name.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) || u.Pid != game && games?.Contains(u.Pid) == false).ToList();
@@ -507,23 +516,6 @@ internal sealed class ControllerBridge : IDisposable
         }
         catch (Exception ex) { Log.Error("[controller] the real controller could not be taken from launchers", ex); }
         return false;
-    }
-
-    /// <summary>For tests: GameInput keeps what it has.</summary>
-    internal static bool LeaveGameInput { get; set; }
-
-    /// <summary>
-    /// Windows' GameInput service reads controllers for every program that asks it. One it opened while it was not hidden (in
-    /// Xbox mode) it can keep, and programs that start later could get both from it. It finds the virtual one by itself.
-    /// </summary>
-    private static void TakeFromGameInput()
-    {
-        if (LeaveGameInput) return;
-        var pids = new List<uint>();
-        foreach (var name in new[] { "GameInputRedistService", "GameInputSvc" })
-            foreach (var p in Process.GetProcessesByName(name)) using (p) pids.Add((uint)p.Id);
-        if (pids.Count > 0 && Handles.At(DriverPad.RealPaths(), pids, close: true) is { Count: > 0 } had)
-            Log.Info($"[controller] the real controller is taken from Windows' GameInput: {string.Join(", ", had)}");
     }
 
     private volatile List<(uint Pid, DateTime Started, string Name)> _keepers = new();

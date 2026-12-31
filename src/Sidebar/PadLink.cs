@@ -51,14 +51,19 @@ internal static class PadLink
     }
 
     /// <summary>Windows' window manager has this controller open. Null: it cannot be told.</summary>
-    public static bool? WindowsHas(string port)
+    public static bool? WindowsHas(string port) => Has(port, "dwm");
+
+    /// <summary>Windows' GameInput service has this controller open: it reads controllers for every program that asks it.</summary>
+    public static bool GameInputHas(string port) => Has(port, "GameInputRedistService", "GameInputSvc") == true;
+
+    private static bool? Has(string port, params string[] programs)
     {
         try
         {
             var paths = DriverPad.RealPaths().Where(p => Belongs(p, port)).ToList();
             if (paths.Count == 0) return null;
             var pids = new List<uint>();
-            foreach (var p in Process.GetProcessesByName("dwm")) using (p) pids.Add((uint)p.Id);
+            foreach (var p in programs.SelectMany(Process.GetProcessesByName)) using (p) pids.Add((uint)p.Id);
             var has = Handles.At(paths, pids, close: false);
             return has.Any(h => h.Contains('(')) ? null : has.Count > 0;
         }
