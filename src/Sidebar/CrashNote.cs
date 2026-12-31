@@ -26,7 +26,7 @@ internal sealed class CrashNote : Window
         new CrashNote(controllerGivenBack).ShowDialog();
     }
 
-    private static bool SidebarRuns()
+    public static bool SidebarRuns()
     {
         if (!Mutex.TryOpenExisting(App.MutexName, out var running)) return false;
         running.Dispose();
