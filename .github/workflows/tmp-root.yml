@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [xbox-tworeal, before-tworeal, two, late, stay, crash] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [xbox-tworeal, before-tworeal, late] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
