@@ -135,7 +135,7 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
 - **Windows itself** (task view, Start, its apps, the Game Bar) keeps the real controller and never gets the virtual one, so every press counts once there.
 - **A game is never touched** (anti-cheat). One that was started in Xbox mode and goes on when you change to the desktop keeps the real
   controller: there the panel takes the focus, and exclusive fullscreen is minimised while it is out. Started anew, it behaves like the others.
-- **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. After a crash a note says so and
+- **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. After a crash a note says so with a sound and
   starts Sidebar again if you want; Windows' notifications (beside the clock) keep it, too. The virtual controller is
   unplugged before the PC sleeps (ViGEmBus can crash Windows when it sleeps with one plugged in).
 - If Handheld Companion runs, Sidebar leaves the controller to it.
