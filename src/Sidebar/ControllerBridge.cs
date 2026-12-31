@@ -28,8 +28,8 @@ namespace Sidebar;
 /// same controller).
 ///
 /// Windows itself (its window manager, dwm) steers the task view, Start, its apps and the Game Bar with every controller it can
-/// open, and must have each one once: it keeps the real one, to which HidHide lets it through, and is refused at the virtual one
-/// (PadRights). So it goes on as if Sidebar were not there, also while the Game Bar is open and Windows gives the input to
+/// open, and its shell (explorer) opens the Game Bar with the Xbox button. Both must have each controller once: it keeps the real one, to which HidHide lets it through, and the window manager is refused
+/// at the virtual one (PadRights), which does not tell the Xbox button. So it goes on as if Sidebar were not there, also while the Game Bar is open and Windows gives the input to
 /// nobody else. The same for every controller and every device.
 ///
 /// </summary>
@@ -129,7 +129,8 @@ internal sealed class ControllerBridge : IDisposable
         return 0;
     }
 
-    private static string WindowManager => Path.Combine(Environment.SystemDirectory, "dwm.exe");
+    /// <summary>Windows itself: its window manager steers its surfaces with the controller, its shell opens the Game Bar with the Xbox button.</summary>
+    private static readonly string[] Windows = [Path.Combine(Environment.SystemDirectory, "dwm.exe"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")];
 
     private static void StartWatcher()
     {
@@ -152,8 +153,8 @@ internal sealed class ControllerBridge : IDisposable
             {
                 var app = line[4..];
                 if (!apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
-                // Up to 2.5.0 (Build 579) Windows' own surfaces were let through.
-                if (new[] { "explorer", "ShellHost", "XboxGameBarWidgets", "GameBarFTServer", "GameBar" }.Contains(Path.GetFileNameWithoutExtension(app), StringComparer.OrdinalIgnoreCase)) Try(() => _hidHide.RemoveApplicationPath(app));
+                // Up to 2.5.0 (Build 579) Windows' own other surfaces were let through.
+                if (new[] { "ShellHost", "XboxGameBarWidgets", "GameBarFTServer", "GameBar" }.Contains(Path.GetFileNameWithoutExtension(app), StringComparer.OrdinalIgnoreCase)) Try(() => _hidHide.RemoveApplicationPath(app));
                 else _allowed.Add(app);
             }
             else if (blocked.Contains(line, StringComparer.OrdinalIgnoreCase)) _hidden.Add(line);
@@ -191,8 +192,8 @@ internal sealed class ControllerBridge : IDisposable
             }
             var tookOver = TakeOver();
             if (!tookOver) _wasActive = _hidHide.IsActive;
-            // Sidebar may look through the cloak (both of its exe names), and Windows' window manager.
-            foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe, WindowManager }.Distinct(StringComparer.OrdinalIgnoreCase))
+            // Sidebar may look through the cloak (both of its exe names), and Windows itself.
+            foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Concat(Windows).Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
                 {
                     _hidHide.AddApplicationPath(exe);
@@ -208,7 +209,7 @@ internal sealed class ControllerBridge : IDisposable
             SystemEvents.PowerModeChanged += OnPower;
             _thread = new Thread(Loop) { IsBackground = true, Name = "Sidebar.ControllerBridge", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
-            _arrivals = new PadArrivals((came, id) => { if (came) Came(id); else Went(id); });
+            _arrivals = new PadArrivals((came, id) => { if (came) { PartCame(id); Came(id); } else Went(id); });
             ShowAbsent();
         }
         catch (Exception ex)
@@ -341,6 +342,20 @@ internal sealed class ControllerBridge : IDisposable
             foreach (var id in away) Went(id);
         }
         catch (Exception ex) { Log.Error("[controller] controllers that are not there", ex); }
+    }
+
+    /// <summary>A part of a controller that is hidden, under a name it did not have before: Windows can give it another one each time it connects.</summary>
+    private void PartCame(string id)
+    {
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || DriverPad.ParentOf(id) is not { } parent) return;
+        lock (_list)
+        {
+            if (!_running || _xbox || _leftAlone || !_hidden.Contains(parent, StringComparer.OrdinalIgnoreCase) || _hidHide!.BlockedInstanceIds.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
+            _hidden.Add(id);
+            SaveState();
+            _hidHide.AddBlockedInstanceId(id);
+        }
+        Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
 
     private void Came(string id)
