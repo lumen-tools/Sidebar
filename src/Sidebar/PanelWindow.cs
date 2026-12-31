@@ -317,9 +317,11 @@ public sealed class PanelWindow : Window
     {
         if (_open || _dialogOpen || _minimizing || _restoring || Native.GetForegroundWindow() != _hwnd) return;
         var next = NextProgram();
-        if (next == IntPtr.Zero) next = Native.GetShellWindow();
+        var desktop = next == IntPtr.Zero;
+        if (desktop) next = Native.GetShellWindow();
+        if (Native.GetForegroundWindow() != _hwnd) return; // the user was faster
         if (next != IntPtr.Zero) GiveFocus(next);
-        Log.Info($"[panel] closed, but it had the focus{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
+        Log.Info($"[panel] closed, but it had the focus{(desktop ? ", no program is there" : "")}{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
     }
 
     /// <summary>The first window of another program that is to be seen, from the front to the back. Zero if there is none.</summary>
@@ -331,8 +333,8 @@ public sealed class PanelWindow : Window
         {
             if (!IsWindowVisible(h) || Native.IsIconic(h) || !IsWindowEnabled(h) || (Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64() & never) != 0) continue;
             if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) continue;
-            if (!Native.GetWindowRect(h, out var r) || r.Right <= r.Left || r.Bottom <= r.Top) continue;
-            if (Native.PidOf(h) == (uint)Environment.ProcessId || Native.IsWindowsOwn(h)) continue;
+            if (!Native.GetWindowRect(h, out var r) || r.Right <= r.Left || r.Bottom <= r.Top || Native.MonitorFromWindow(h, 0) == IntPtr.Zero) continue; // off every screen
+            if (Native.PidOf(h) == (uint)Environment.ProcessId || Native.IsWindowsOwn(h) || HelperOf(h) is not null) continue;
             return h;
         }
         return IntPtr.Zero;
@@ -806,9 +808,10 @@ public sealed class PanelWindow : Window
         { "HWiNFO64", "HWiNFO32", "RTSS", "EncoderServer", "EncoderServer64", "RTSSHooksLoader", "RTSSHooksLoader64", "LosslessScaling", "LTMangoHudWindows", "LiveMeter", "WinGlass" };
 
     /// <summary>The process of the window in front if it is one Sidebar runs itself (or nothing is in front).</summary>
-    private static string? HelperInFront()
+    private static string? HelperInFront() => HelperOf(Native.GetForegroundWindow());
+
+    private static string? HelperOf(IntPtr front)
     {
-        var front = Native.GetForegroundWindow();
         if (front == IntPtr.Zero) return "no window";
         Native.GetWindowThreadProcessId(front, out var pid);
         try
