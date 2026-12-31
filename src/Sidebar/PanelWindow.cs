@@ -216,6 +216,7 @@ public sealed class PanelWindow : Window
         {
             Log.Info($"[panel] the game stays minimized: {ForegroundName()} is in front");
             _restoring = false;
+            LetGo();
             return;
         }
         for (var attempt = 1; attempt <= 2 && !_open && Native.IsWindow(game) && Native.IsIconic(game); attempt++)
@@ -234,6 +235,7 @@ public sealed class PanelWindow : Window
         Log.Info($"[panel] the game is {(Native.IsWindow(game) && Native.IsIconic(game) ? "still minimized" : "back")}, in front: {ForegroundName()}");
         await Task.Delay(300);
         _restoring = false;
+        LetGo();
         _settledAt = Environment.TickCount64;
     }
 
@@ -305,6 +307,27 @@ public sealed class PanelWindow : Window
         Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(on ? ex | Native.WS_EX_NOACTIVATE : ex & ~Native.WS_EX_NOACTIVATE));
     }
 
+    /// <summary>
+    /// The closed panel is never hidden, only off every screen. So Windows took it for the next program when the one in front
+    /// was closed or minimized, or the task view went: then an unseen window had the focus, and the controller and the keyboard
+    /// seemed dead. WS_EX_NOACTIVATE keeps Windows from choosing it; it is set whenever the panel is closed. Closed with nobody
+    /// to give the focus to, the panel still has it: hidden for a moment, Windows gives it to the next program itself.
+    /// </summary>
+    private void LetGo()
+    {
+        if (_open || _dialogOpen || _minimizing || _restoring || Native.GetForegroundWindow() != _hwnd) return;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | 0x0080 /* SWP_HIDEWINDOW */);
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+        Log.Info($"[panel] closed, but it had the focus{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
+    }
+
+    /// <summary>It got the focus although it is closed. A moment later: whoever gives it back to a game goes first.</summary>
+    private async void LetGoSoon()
+    {
+        await Task.Delay(300);
+        LetGo();
+    }
+
     /// <summary>The game's present window (it can make a new one while the panel is out).</summary>
     public Func<IntPtr>? GameWindow { get; set; }
 
@@ -344,10 +367,11 @@ public sealed class PanelWindow : Window
             _hwnd = new WindowInteropHelper(this).Handle;
             // Tool window: never in Alt+Tab or the taskbar.
             var ex = Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE).ToInt64();
-            ex = (ex | Native.WS_EX_TOOLWINDOW) & ~Native.WS_EX_APPWINDOW;
+            ex = (ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE) & ~Native.WS_EX_APPWINDOW; // see LetGo
             Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
             if (_excludedFromCapture) SetCaptureExcluded(true);
         };
+        Activated += (_, _) => { if (!_open) LetGoSoon(); };
         Deactivated += (_, _) =>
         {
             if (!_open || _slidingIn || _dialogOpen || StayOpen) return;
@@ -906,6 +930,7 @@ public sealed class PanelWindow : Window
         var kept = _input is not null; // the game had the focus all the time
         var leaves = _input?.UserLeaves == true;
         EndInput();
+        SetNoActivate(true);
         StartSlide();
         // The game is brought back whenever it is down, whoever minimized it. Only if the user has gone to another program
         // (Alt + Tab, a click there), it stays down.
@@ -946,7 +971,6 @@ public sealed class PanelWindow : Window
         await Task.Delay(60);
         if (_open) return;
         PadKeys.ForPanel = false;
-        SetNoActivate(false);
         if (returnFocus && !Native.IsTaskView(Native.GetForegroundWindow(), RealPad.InXboxMode)) ReturnToTaskView();
     }
 
@@ -1076,7 +1100,7 @@ public sealed class PanelWindow : Window
                 _slidingIn = false;
                 if (_open) { WatchMouse(); SlideInFinished?.Invoke(); LogShown(); }
                 // Closed: wait off every screen, still drawn, so the next open starts at once.
-                if (!_open) { Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); LetThrough(false); }
+                if (!_open) { Native.SetWindowPos(_hwnd, IntPtr.Zero, Parked, Parked, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE); LetThrough(false); LetGo(); }
             });
         }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "Panel slide" };
         thread.Start();
