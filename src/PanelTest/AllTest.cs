@@ -159,7 +159,7 @@ static class AllTest {
    string In(string f){ for(var i=0;i<25;i++)try{return File.ReadAllText(f);}catch{Thread.Sleep(20);} return "nothing"; }
    string Gi(){ var ps=new[]{"GameInputRedistService","GameInputSvc"}.SelectMany(Process.GetProcessesByName).ToList(); if(ps.Count==0)return "no service runs"; var r=DriverPad.RealPaths(); var v=DriverPad.AllPaths().Where(p=>!r.Contains(p,StringComparer.OrdinalIgnoreCase)).ToList(); return string.Join(", ",ps.Select(p=>{ var one=new[]{(uint)p.Id}; string Q(List<string> x){var h=Handles.At(x,one,close:false);return h.Count==0?"no":string.Join("+",h);} return $"{p.ProcessName} {p.Id}: real {Q(r)}, virtual {Q(v)}"; })); }
    void Ask(string f,int s){ try{File.Delete(f);}catch{} File.WriteAllText("askgi.tmp",$"gi:{f}:{s}"); File.Move("askgi.tmp","askgi.txt",true); }
-   Tool("sc.exe","query GameInputRedistService"); Tool("sc.exe","query GameInputSvc"); I("at first: "+Gi());
+   Tool("sc.exe","start GameInputRedistService"); Thread.Sleep(2000); Tool("sc.exe","query GameInputRedistService"); Tool("sc.exe","query GameInputSvc"); I("at first: "+Gi());
    for(var r=1;r<=3;r++)foreach(var fix in new[]{false,true}){ var n=$"{r} {(fix?"with the change":"as 626")}"; ControllerBridge.LeaveGameInput=!fix; Ask("hold.txt",75); Thread.Sleep(6000); for(var i=0;i<3;i++)Press(Xbox360Button.X,100,250); I($"{n}, before Sidebar: service {Gi()}; program from before {In("hold.txt")}");
     var b=new ControllerBridge(); var ok=Until(()=>Virtual(b),25000); Thread.Sleep(5000); I($"{n}, Sidebar runs {ok}: service {Gi()}; {Has()}");
     foreach(var turn in new[]{"first","second"}){ var was=In("hold.txt"); Ask("fresh.txt",13); Thread.Sleep(6000); for(var i=0;i<5;i++)Press(Xbox360Button.X,100,250); Thread.Sleep(400); var got=In("fresh.txt"); var one=got.StartsWith("controllers 1, presses at each 5, altogether 5"); if(fix)T($"{n}: a new game gets each press once ({turn})",one,got); else I($"{n}: a new game ({turn}) {(one?"gets each press once":"DOES NOT GET EACH PRESS ONCE")}: {got}"); I($"{n}: program from before, first {was} | now {In("hold.txt")}"); Thread.Sleep(9000); }
@@ -229,4 +229,17 @@ static class AllTest {
     // Windows does not leave Xbox mode here (run 23): only what Sidebar itself does on the way back can be tested
     XboxMode.Say=false; wrong=true; There(true,d+" (told)"); Hidden(d+" (told)",b); Reads(d+" (told)","P7",b); }
    wrong=false; b.Dispose(); }); }
+}
+/// A program of its own that reads controllers with GameInput as a game does: which it finds, and how often a press of X arrives at each and altogether.
+static unsafe class GiCount {
+ [DllImport("gameinput.dll")] static extern int GameInputCreate(out IntPtr gi);
+ static IntPtr V(IntPtr o,int n)=>(*(IntPtr**)o)[n];
+ static readonly List<IntPtr> Devs=new(); static string seen="";
+ [UnmanagedCallersOnly(CallConvs=new[]{typeof(System.Runtime.CompilerServices.CallConvStdcall)})] static void OnDevice(ulong token,IntPtr ctx,IntPtr dev,ulong ts,uint now,uint before){ var i=((delegate* unmanaged[Stdcall]<IntPtr,IntPtr>)V(dev,3))(dev); var id=i==0?"?":$"{*(ushort*)(i+4):X4}:{*(ushort*)(i+6):X4}"; lock(Devs){ if((now&1)!=0){ if(!Devs.Contains(dev)){((delegate* unmanaged[Stdcall]<IntPtr,uint>)V(dev,1))(dev);Devs.Add(dev);} }else Devs.Remove(dev); seen+=((now&1)!=0?" +":" -")+id; } }
+ static bool X(IntPtr gi,IntPtr dev){ IntPtr r; if(((delegate* unmanaged[Stdcall]<IntPtr,uint,IntPtr,IntPtr*,int>)V(gi,4))(gi,0x40000,dev,&r)<0||r==0)return false; var s=stackalloc uint[7]; var ok=((delegate* unmanaged[Stdcall]<IntPtr,uint*,byte>)V(r,22))(r,s)!=0; ((delegate* unmanaged[Stdcall]<IntPtr,uint>)V(r,2))(r); return ok&&(s[0]&16)!=0; }
+ public static void Run(string file,int seconds){ try{ var hr=GameInputCreate(out var gi); if(hr<0||gi==0){File.WriteAllText(file,$"GameInput 0x{hr:X8}");return;} ((delegate* unmanaged[Stdcall]<IntPtr,uint,void>)V(gi,21))(gi,0x40);
+   ulong token; hr=((delegate* unmanaged[Stdcall]<IntPtr,IntPtr,uint,uint,uint,IntPtr,IntPtr,ulong*,int>)V(gi,9))(gi,0,0x40000,1,2,0,(IntPtr)(delegate* unmanaged[Stdcall]<ulong,IntPtr,IntPtr,ulong,uint,uint,void>)&OnDevice,&token);
+   var n=new Dictionary<IntPtr,int>(); var was=new Dictionary<IntPtr,bool>(); var t=Stopwatch.StartNew(); var last="";
+   while(t.Elapsed.TotalSeconds<seconds){ IntPtr[] all; string s; lock(Devs){all=Devs.Append(IntPtr.Zero).ToArray();s=seen;} foreach(var d in all){ var on=X(gi,d); if(on&&!was.GetValueOrDefault(d))n[d]=n.GetValueOrDefault(d)+1; was[d]=on; }
+     var now=$"controllers {all.Length-1}, presses at each {string.Join("/",all.Take(all.Length-1).Select(d=>n.GetValueOrDefault(d)))}, altogether {n.GetValueOrDefault(IntPtr.Zero)}, came and went{s}, asked 0x{hr:X}"; if(now!=last)try{File.WriteAllText(file,now);last=now;}catch{} Thread.Sleep(3); } }catch(Exception e){ File.WriteAllText(file,"EXC "+e.Message); } }
 }
