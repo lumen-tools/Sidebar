@@ -10,10 +10,11 @@ namespace Sidebar;
 internal static class RawPad
 {
     private static readonly object Gate = new();
-    private static Native.XINPUT_GAMEPAD _pad;
+    private static Native.XINPUT_GAMEPAD _pad; // of all controllers together
+    private static readonly Dictionary<string, Native.XINPUT_GAMEPAD> Each = new(); // by controller (NameOf)
     private static uint _packet;
     private static bool _started;
-    private static readonly Dictionary<IntPtr, IntPtr> Devices = new(); // raw input device -> its HID description (0: no Xbox controller)
+    private static readonly Dictionary<IntPtr, (IntPtr Description, string Name)> Devices = new(); // raw input device -> its HID description (0: no Xbox controller)
 
     public static void Read(out Native.XINPUT_STATE state)
     {
@@ -86,7 +87,7 @@ internal static class RawPad
         if (size <= data) return;
         var buffer = new byte[size];
         if (GetRawInputData(handle, 0x10000003, buffer, ref size, header) != size || BitConverter.ToInt32(buffer, 0) != 2 /* HID */) return;
-        var description = DescriptionOf((IntPtr)BitConverter.ToInt64(buffer, 8));
+        var (description, device) = DescriptionOf((IntPtr)BitConverter.ToInt64(buffer, 8));
         if (description == IntPtr.Zero) return;
         var length = BitConverter.ToInt32(buffer, header);
         var count = BitConverter.ToInt32(buffer, header + 4);
@@ -94,21 +95,32 @@ internal static class RawPad
         var report = new byte[length];
         Buffer.BlockCopy(buffer, data + (count - 1) * length, report, 0, length); // the latest one
         var pad = Decode(report, description);
-        Take(pad);
-        PadSources.Set(PadSources.Raw, pad);
+        Take(device, pad);
+        PadSources.Set(PadSources.Raw, pad, device);
         if (pad.wButtons != 0 && RealPad.InXboxMode) Log.Once("rawpad-input", "[controller] Xbox mode: input through raw input");
     }
 
-    /// <summary>The latest state, from raw input or from the device itself (HidPad): they bring the same. False if nothing is new.</summary>
-    internal static bool Take(Native.XINPUT_GAMEPAD pad)
+    /// <summary>The latest state of one controller, from raw input or from the device itself (HidPad): they bring the same.</summary>
+    internal static void Take(string device, Native.XINPUT_GAMEPAD pad)
     {
         lock (Gate)
         {
-            if (PadSources.Same(pad, _pad)) return false;
+            pad = PadSources.Together(Each, device, pad);
+            if (PadSources.Same(pad, _pad)) return;
             _pad = pad;
             _packet++;
-            return true;
         }
+    }
+
+    /// <summary>A controller has the same name whichever way it is read.</summary>
+    internal static string NameOf(string path) => PadArrivals.InstanceId(path) ?? path.ToUpperInvariant();
+
+    /// <summary>These controllers are there: one that has gone has nothing pressed any more.</summary>
+    internal static void Keep(IEnumerable<string> paths)
+    {
+        var there = paths.Select(NameOf).ToHashSet();
+        lock (Gate) foreach (var device in Each.Keys.Where(d => !there.Contains(d)).ToList()) Take(device, default);
+        PadSources.Keep(there);
     }
 
     /// <summary>Whether Windows listens to this device (raw input). Not if it was hidden when it connected.</summary>
@@ -138,17 +150,19 @@ internal static class RawPad
         return false;
     }
 
-    private static IntPtr DescriptionOf(IntPtr device)
+    private static (IntPtr Description, string Name) DescriptionOf(IntPtr device)
     {
         if (Devices.TryGetValue(device, out var known)) return known;
         var result = IntPtr.Zero;
+        var path = "";
         uint size = 0;
         GetRawInputDeviceInfoW(device, 0x20000007 /* name */, IntPtr.Zero, ref size);
         if (size > 0)
         {
             var name = Marshal.AllocHGlobal((int)size * 2 + 2);
             GetRawInputDeviceInfoW(device, 0x20000007, name, ref size);
-            var xbox = (Marshal.PtrToStringUni(name) ?? "").Contains("IG_", StringComparison.OrdinalIgnoreCase) && IsReal(Marshal.PtrToStringUni(name)!);
+            path = Marshal.PtrToStringUni(name) ?? "";
+            var xbox = path.Contains("IG_", StringComparison.OrdinalIgnoreCase) && IsReal(path);
             Marshal.FreeHGlobal(name);
             size = 0;
             GetRawInputDeviceInfoW(device, 0x20000005 /* HID description */, IntPtr.Zero, ref size);
@@ -158,7 +172,7 @@ internal static class RawPad
                 if (GetRawInputDeviceInfoW(device, 0x20000005, result, ref size) == uint.MaxValue) { Marshal.FreeHGlobal(result); result = IntPtr.Zero; }
             }
         }
-        return Devices[device] = result;
+        return Devices[device] = (result, NameOf(path));
     }
 
     /// <summary>Not Sidebar's own virtual controller for a PlayStation one: everything would count twice.</summary>

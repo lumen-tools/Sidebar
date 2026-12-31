@@ -31,7 +31,9 @@ internal static class HidPad
             lock (Gate) { foreach (var h in Open.Values) CancelIoEx(h, IntPtr.Zero); }
             return;
         }
-        foreach (var path in DriverPad.HidPaths())
+        var paths = DriverPad.HidPaths();
+        RawPad.Keep(paths);
+        foreach (var path in paths)
         {
             if (!path.Contains("ig_", StringComparison.OrdinalIgnoreCase) || SonyPad.Kind(path) > 0) continue;
             lock (Gate) if (Open.ContainsKey(path)) continue;
@@ -51,6 +53,7 @@ internal static class HidPad
     private static void Loop(string path, SafeFileHandle handle, IntPtr description, int length)
     {
         var last = default(Native.XINPUT_GAMEPAD);
+        var device = RawPad.NameOf(path);
         try
         {
             using var stream = new FileStream(handle, FileAccess.Read, 1 /* unbuffered */, isAsync: true);
@@ -60,14 +63,14 @@ internal static class HidPad
                 var pad = RawPad.Decode(report, description);
                 if (PadSources.Same(pad, last)) continue;
                 last = pad;
-                RawPad.Take(pad);
-                PadSources.Set(PadSources.Device, pad);
+                RawPad.Take(device, pad);
+                PadSources.Set(PadSources.Device, pad, device);
                 if (pad.wButtons != 0) Log.Once("hidpad-input", "[controller] Xbox mode: input from the device itself");
             }
         }
         catch { } // plugged out, or Xbox mode has ended
         lock (Gate) Open.Remove(path);
-        if (!PadSources.Same(last, default)) { RawPad.Take(default); PadSources.Set(PadSources.Device, default); } // nothing stays pressed
+        if (!PadSources.Same(last, default)) { RawPad.Take(device, default); PadSources.Set(PadSources.Device, default, device); } // nothing stays pressed
         HidD_FreePreparsedData(description);
         handle.Dispose();
     }
