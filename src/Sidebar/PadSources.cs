@@ -12,20 +12,41 @@ internal static class PadSources
     private static readonly string[] Names = ["raw input", "XInput", "the panel's page", "the device itself", "GameInput"];
     private static readonly object Gate = new();
     private static readonly Native.XINPUT_GAMEPAD[] Pads = new Native.XINPUT_GAMEPAD[5];
+    // What each controller has pressed, by way: one that lies still (a handheld's own) must not wipe out what another one does.
+    private static readonly Dictionary<string, Native.XINPUT_GAMEPAD>[] Each = [new(), new(), new(), new(), new()];
     private static readonly long[] Changed = new long[5];
     private static readonly int[] Seen = new int[5];
     private static readonly long[] AskAgain = new long[4]; // empty slots are slow to ask
     private const int Alive = 250; // ms behind the way that changed last
 
-    public static void Set(int way, Native.XINPUT_GAMEPAD pad)
+    public static void Set(int way, Native.XINPUT_GAMEPAD pad, string device = "")
     {
         lock (Gate)
         {
+            pad = Together(Each[way], device, pad);
             if (Same(pad, Pads[way])) return;
             Pads[way] = pad;
             Changed[way] = Environment.TickCount64;
             if (Used(pad).Any) Seen[way]++;
         }
+    }
+
+    /// <summary>This controller is so now: what all of them together have pressed.</summary>
+    internal static Native.XINPUT_GAMEPAD Together(Dictionary<string, Native.XINPUT_GAMEPAD> each, string device, Native.XINPUT_GAMEPAD pad)
+    {
+        if (Same(pad, default)) each.Remove(device);
+        else each[device] = pad;
+        var all = new Native.XINPUT_GAMEPAD();
+        foreach (var one in each.Values) Add(ref all, one);
+        return all;
+    }
+
+    /// <summary>A controller that is no longer there has nothing pressed.</summary>
+    public static void Keep(HashSet<string> there)
+    {
+        lock (Gate)
+            foreach (var way in new[] { Raw, Device })
+                foreach (var device in Each[way].Keys.Where(d => !there.Contains(d)).ToList()) Set(way, default, device);
     }
 
     public static Native.XINPUT_GAMEPAD Read()
