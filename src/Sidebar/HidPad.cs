@@ -54,6 +54,14 @@ internal static class HidPad
     {
         var last = default(Native.XINPUT_GAMEPAD);
         var device = RawPad.NameOf(path);
+        // The device itself knows best. Raw input that has fallen silent never tells of a button that was let go.
+        void Is(Native.XINPUT_GAMEPAD pad)
+        {
+            RawPad.Take(device, pad);
+            PadSources.Set(PadSources.Raw, pad, device);
+            PadSources.Set(PadSources.Device, pad, device);
+        }
+        Is(default);
         try
         {
             using var stream = new FileStream(handle, FileAccess.Read, 1 /* unbuffered */, isAsync: true);
@@ -63,14 +71,13 @@ internal static class HidPad
                 var pad = RawPad.Decode(report, description);
                 if (PadSources.Same(pad, last)) continue;
                 last = pad;
-                RawPad.Take(device, pad);
-                PadSources.Set(PadSources.Device, pad, device);
+                Is(pad);
                 if (pad.wButtons != 0) Log.Once("hidpad-input", "[controller] Xbox mode: input from the device itself");
             }
         }
         catch { } // plugged out, or Xbox mode has ended
         lock (Gate) Open.Remove(path);
-        if (!PadSources.Same(last, default)) { RawPad.Take(device, default); PadSources.Set(PadSources.Device, default, device); } // nothing stays pressed
+        if (!PadSources.Same(last, default)) Is(default); // nothing stays pressed
         HidD_FreePreparsedData(description);
         handle.Dispose();
     }
