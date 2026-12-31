@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [service, stay] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [service, restart, stay] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -31,7 +31,7 @@ jobs:
           if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
           New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
           Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
-          if("${{ matrix.what }}" -eq "service"){ & $w install --id Microsoft.GameInput --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 4 | %{ "T GI $_" }; Get-Service GameInput* | %{ "T GI service $($_.Name) $($_.Status)" }; Get-ChildItem "C:\Program Files*\Microsoft GameInput" -Recurse -File -ErrorAction SilentlyContinue | %{ "T GI file $($_.FullName)" } }
+          if("${{ matrix.what }}" -in "service","restart"){ & $w install --id Microsoft.GameInput --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 4 | %{ "T GI $_" }; Get-Service GameInput* | %{ "T GI service $($_.Name) $($_.Status)" }; Get-ChildItem "C:\Program Files*\Microsoft GameInput" -Recurse -File -ErrorAction SilentlyContinue | %{ "T GI file $($_.FullName)" } }
           exit 0
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
@@ -44,9 +44,9 @@ jobs:
           function Tell($t){ $script:n++; Write-Host $t; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
           if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
           $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force)); net localgroup PadOutside /add
-          if('${{ matrix.what }}' -match '^(quiet|stay|service)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
+          if('${{ matrix.what }}' -match '^(quiet|stay|service|restart)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
-          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';service='service';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $end=(Get-Date).AddMinutes(47)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
