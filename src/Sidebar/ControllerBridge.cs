@@ -74,7 +74,7 @@ internal sealed class ControllerBridge : IDisposable
     private readonly bool[] _absent = new bool[4]; // no controller here since Sidebar runs: the next one is just being plugged in
     private readonly long[] _arrived = new long[4];
     private readonly bool[] _alone = new bool[4]; // stays as it is: a program would not let go of it
-    private readonly bool[] _xboxDown = new bool[4];
+    private readonly bool[] _xboxDown = new bool[4], _xboxGiven = new bool[4], _xboxAlone = new bool[4]; // the Xbox button on the real one, on the virtual one, and: Windows has this press already
     private readonly string?[] _port = new string?[4]; // the USB port of the one that has been parted from Windows
     private readonly bool[] _itself = new bool[4]; // read from the device itself at the moment
     private readonly Native.XINPUT_GAMEPAD[] _passed = new Native.XINPUT_GAMEPAD[4];
@@ -264,8 +264,9 @@ internal sealed class ControllerBridge : IDisposable
     // Windows opens a controller for its raw input once, when it connects. Hidden at that moment, it is never heard again until
     // it connects anew, also not after it is shown; hidden only afterwards, it goes on. In Xbox mode raw input is all that
     // comes from an Xbox One or Series controller while a game is in front: without it the controller's shortcut is dead there.
-    // So such a controller is not hidden while it is away, and hidden again the moment Windows knows it. Nothing is ever
-    // switched off on it.
+    // The Game Bar, too, has only what Windows opened when it connected: Sidebar gets nothing to pass on while it is open.
+    // So a controller is not hidden while it is away, and hidden again the moment Windows has it. Nothing is ever
+    // switched off on it. Not one with a channel of its own (LegionPad), which Windows is parted from (Part).
 
     /// <summary>For tests.</summary>
     internal static Func<string, bool>? CountsAsOwn { get; set; }
@@ -313,18 +314,15 @@ internal sealed class ControllerBridge : IDisposable
         return PadUsers.Find().Any(u => !u.Name.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) && games?.Contains(u.Pid) != false);
     }
 
+    /// <summary>Windows itself keeps this controller beside its virtual one: every Xbox controller without a channel of its own.</summary>
+    private static bool Keeps(string id) => IsOwn(id) || SonyPad.Kind(id) == 0 && PadLink.Port(id) is { } port && !LegionPad.Is(port);
+
     private void Went(string id)
     {
-        if (!_running || _xbox || !IsOwn(id)) return;
+        if (!_running || _xbox || _cycling || !Keeps(id)) return;
         lock (_list) if (!_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
-        if (GameRuns()) { Log.Info($"[controller] {id} is off while a game runs: it stays hidden (after that its shortcut may not work in Xbox mode until it is switched on without a game)"); return; }
-        var with = new List<string> { id };
-        if (_parents.TryGetValue(id, out var parent) || (parent = DriverPad.ParentOf(id)) is not null) with.Add(parent);
-        lock (_list)
-        {
-            foreach (var entry in _hidden.Where(h => with.Contains(h, StringComparer.OrdinalIgnoreCase)).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(entry)); _hidden.Remove(entry); }
-            SaveState();
-        }
+        if (GameRuns()) { Log.Info($"[controller] {id} is off while a game runs: it stays hidden (the Game Bar, and its shortcut in Xbox mode, may not work with it until it is switched on without a game)"); return; }
+        Show(id);
     }
 
     /// <summary>Those an earlier Sidebar left hidden and that are not there now.</summary>
@@ -335,7 +333,7 @@ internal sealed class ControllerBridge : IDisposable
             if (RealPad.InXboxMode) return;
             var there = RealIds().ToHashSet(StringComparer.OrdinalIgnoreCase);
             List<string> away;
-            lock (_list) away = _hidden.Where(id => !there.Contains(id) && IsOwn(id)).ToList();
+            lock (_list) away = _hidden.Where(id => !there.Contains(id) && id.Contains("IG_", StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var id in away) Went(id);
         }
         catch (Exception ex) { Log.Error("[controller] controllers that are not there", ex); }
@@ -344,12 +342,15 @@ internal sealed class ControllerBridge : IDisposable
     private void Came(string id)
     {
         // _first: Sidebar has just started, and hides everything itself in a moment.
-        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || !IsOwn(id)) return;
+        if (!_running || _suspended || _first || _xbox || _leftAlone || _cycling || RealPad.InXboxMode || !Keeps(id)) return;
+        if (!IsOwn(id) && !RealIds().Contains(id, StringComparer.OrdinalIgnoreCase)) return; // a virtual one
         lock (_list) if (_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return; // it had gone while a game ran
         var began = Environment.TickCount64;
         if (GameRuns()) return; // hidden as always, once it has settled (Add): the game may have it by then, and Add sees to that
-        while (!RawPad.Knows(id) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
-        var known = RawPad.Knows(id);
+        var port = IsOwn(id) ? null : PadLink.Port(id);
+        bool Has() => port is null ? RawPad.Knows(id) : PadLink.WindowsHas(port) == true;
+        bool known;
+        while (!(known = Has()) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
         var parent = DriverPad.ParentOf(id);
         lock (_list)
         {
@@ -362,20 +363,29 @@ internal sealed class ControllerBridge : IDisposable
             }
             SaveState();
         }
+        if (port is not null) HideRealControllers(); // its other parts
         if (parent is not null) _parents[id] = parent;
-        Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(known ? "Windows listens to it" : "Windows does not listen to it: its shortcut may not work in Xbox mode")}");
+        Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(known ? "Windows has it" : "Windows does not have it: the Game Bar, and its shortcut in Xbox mode, may not work with it")}");
         // Whoever was quick enough to open it meanwhile (Steam) is parted from it.
         Thread.Sleep(300);
-        lock (_taking) { if (PadUsers.Find().Count > 0 && !TakeFromLaunchers()) _unparted[id] = true; TakeFromSurfaces(); }
+        lock (_taking) { if (PadUsers.Find().Count > 0 && !TakeFromLaunchers()) _unparted[port ?? id] = true; TakeFromSurfaces(); }
     }
 
+    private volatile bool _cycling; // Sidebar itself connects one anew, to take it from a program: it stays hidden all the while
     private readonly object _taking = new();
     private readonly ConcurrentDictionary<string, bool> _unparted = new(StringComparer.OrdinalIgnoreCase); // a program has kept it
 
-    /// <summary>Shows this one again: a program keeps it, so all have it.</summary>
+    /// <summary>Shows this one again, with all its parts.</summary>
     private void Show(string id)
     {
-        var with = new[] { id, DriverPad.ParentOf(id) };
+        var with = new List<string> { id };
+        if (_parents.TryGetValue(id, out var parent) || (parent = DriverPad.ParentOf(id)) is not null) with.Add(parent);
+        if (!IsOwn(id) && PadLink.Port(id) is { } port)
+        {
+            List<string> hidden;
+            lock (_list) hidden = _hidden.ToList();
+            with.AddRange(hidden.Where(h => string.Equals(PadLink.Port(h), port, StringComparison.OrdinalIgnoreCase)));
+        }
         lock (_list)
         {
             foreach (var entry in _hidden.Where(h => with.Contains(h, StringComparer.OrdinalIgnoreCase)).ToList()) { Try(() => _hidHide!.RemoveBlockedInstanceId(entry)); _hidden.Remove(entry); }
@@ -397,6 +407,18 @@ internal sealed class ControllerBridge : IDisposable
     // ---------- Windows itself lets go of a hidden controller (PadLink) ----------
 
     private readonly bool[] _twice = new bool[4]; // Windows still has the real one at this place
+    private readonly long[] _askAgain = new long[4]; // it was away for a moment
+
+    /// <summary>Windows is told of the Xbox button by the real controller itself. Never by a PlayStation one.</summary>
+    private bool WindowsHears(int place) => _twice[place] && !DriverPad.IsSony((uint)place) && (DriverPad.IdOf(place) is not { } id || !IsOwn(id) || RawPad.Knows(id));
+
+    /// <summary>It has connected anew by itself: Windows may have it now, or not any more.</summary>
+    private void AskWindows(int place)
+    {
+        if (DriverPad.IdOf(place) is not { } id || IsOwn(id) || PadLink.Port(id) is not { } port || LegionPad.Is(port)) return;
+        _twice[place] = PadLink.WindowsHas(port) != false;
+        TellKeys();
+    }
     private long _askedParting;
 
     /// <summary>
@@ -764,7 +786,8 @@ internal sealed class ControllerBridge : IDisposable
             else if (now - _missingSince[place] > 5000) Remove(place);
             return;
         }
-        _missingSince[place] = 0;
+        if (_missingSince[place] != 0) { _missingSince[place] = 0; _askAgain[place] = now + SettleMs; }
+        if (_askAgain[place] != 0 && now >= _askAgain[place]) { _askAgain[place] = 0; AskWindows(place); }
         var itself = ReadItself(place, ref state.Gamepad);
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
@@ -788,10 +811,14 @@ internal sealed class ControllerBridge : IDisposable
         state.Gamepad.wButtons &= (ushort)~kept;
         if ((kept & PadChord.LeftTrigger) != 0) state.Gamepad.bLeftTrigger = 0;
         if ((kept & PadChord.RightTrigger) != 0) state.Gamepad.bRightTrigger = 0;
-        var xbox = (state.Gamepad.wButtons & 0x0400) != 0;
-        if (xbox && !_xboxDown[place]) GameBarWatch.Pressed();
-        var changed = xbox != _xboxDown[place];
-        _xboxDown[place] = xbox;
+        var pressed = (state.Gamepad.wButtons & 0x0400) != 0;
+        if (pressed && !_xboxDown[place]) { GameBarWatch.Pressed(); _xboxAlone[place] = WindowsHears(place) && XboxButton.IsForGameBar(); }
+        _xboxDown[place] = pressed;
+        if (XboxButton.WithOthers(state.Gamepad)) _xboxAlone[place] = false; // for Steam, which has shortcuts with it
+        var xbox = pressed && !_xboxAlone[place];
+        var changed = xbox != _xboxGiven[place];
+        _xboxGiven[place] = xbox;
+        if (!xbox) state.Gamepad.wButtons &= unchecked((ushort)~0x0400);
         if (open)
         {
             // The game sees nothing pressed. Only the Xbox button goes on: it is Windows' own, and opens the Game Bar at any time.
@@ -804,7 +831,7 @@ internal sealed class ControllerBridge : IDisposable
             if (itself && _itself[place] && PadSources.Same(state.Gamepad, _passed[place]) && !wasOpen) return;
             _itself[place] = itself;
         }
-        else if (state.dwPacketNumber == _packet[place] && !wasOpen) return;
+        else if (state.dwPacketNumber == _packet[place] && !wasOpen && !changed) return;
         _packet[place] = state.dwPacketNumber;
         _passed[place] = state.Gamepad;
         Copy(state.Gamepad, pad);
@@ -829,8 +856,8 @@ internal sealed class ControllerBridge : IDisposable
         {
             // Plugged in while Sidebar runs, and there was a program that takes every new controller at once.
             bool kept;
-            var own = DriverPad.IdOf(place) is { } its && IsOwn(its) ? its : null;
-            lock (_taking) kept = (HideRealControllers(_leftAlone) | (own is not null && _unparted.TryRemove(own, out _))) && PadUsers.Find().Count > 0 && !LetGo(place);
+            var own = DriverPad.IdOf(place) is { } its && Keeps(its) ? its : null;
+            lock (_taking) kept = (HideRealControllers(_leftAlone) | (own is not null && _unparted.TryRemove(IsOwn(own) ? own : PadLink.Port(own) ?? own, out _))) && PadUsers.Find().Count > 0 && !LetGo(place);
             if (kept)
             {
                 if (own is not null) Show(own);
@@ -879,8 +906,10 @@ internal sealed class ControllerBridge : IDisposable
         foreach (var (name, take) in new (string, Func<string, bool>)[] { ("plugged out and in", PluggedOutAndIn) })
         {
             DriverPad.LetGo(place);
+            _cycling = true;
             try { if (!take(id)) continue; }
             catch (Exception ex) { Log.Info($"[controller] {id} could not be {name} ({ex.Message})"); continue; }
+            finally { _cycling = false; }
             Thread.Sleep(300);
             if (sony && !SonyPad.Free(id)) { Log.Info($"[controller] {name}, but a program still has it"); continue; }
             Log.Info($"[controller] place {place + 1}: {name}, taken away from the programs that had opened it");
