@@ -347,17 +347,25 @@ internal sealed class ControllerBridge : IDisposable
     /// <summary>A part of a controller that is hidden, under a name it did not have before: Windows can give it another one each time it connects.</summary>
     private void PartCame(string id)
     {
-        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || DriverPad.ParentOf(id) is not { } parent) return;
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode) return;
+        // The part itself and what it hangs on, up to the device at the port.
+        var chain = new List<string> { id };
+        while (chain.Count < 4 && DriverPad.ParentOf(chain[^1]) is { } up && up.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase)) chain.Add(up);
+        var own = IsOwn(id); // those are Came's, but for one that went while a game ran
         lock (_list)
         {
-            if (!_running || _xbox || _leftAlone || !_hidden.Contains(parent, StringComparer.OrdinalIgnoreCase) || _hidHide!.BlockedInstanceIds.Contains(id, StringComparer.OrdinalIgnoreCase)) return;
-            _hidden.Add(id);
+            if (!_running || _xbox || _leftAlone) return;
+            var hidden = chain.FindIndex(1, c => _hidden.Contains(c, StringComparer.OrdinalIgnoreCase));
+            if (hidden < 1 || own && hidden > 1) return;
+            var blocked = _hidHide!.BlockedInstanceIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = chain.Take(hidden).Where(c => !blocked.Contains(c)).ToList();
+            if (missing.Count == 0) return;
+            _hidden.AddRange(missing);
             SaveState();
-            _hidHide.AddBlockedInstanceId(id);
+            foreach (var part in missing) _hidHide.AddBlockedInstanceId(part);
         }
         Log.Info($"[controller] {id} is a new name of a controller that is hidden: hidden, too");
     }
-
     private void Came(string id)
     {
         // _first: Sidebar has just started, and hides everything itself in a moment.
