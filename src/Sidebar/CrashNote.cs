@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -28,8 +29,26 @@ internal sealed class CrashNote : Window
         if (SidebarRuns()) return;
         Log.Info($"[crash] Sidebar ended by itself: the user is told{(controllerGivenBack ? "" : " (also that a controller is still hidden)")}");
         var kept = Task.Run(() => Keep(controllerGivenBack ? GivenBack : StillHidden)); // the note does not wait for Windows
+        var heard = Task.Run(Sound);
         new CrashNote(controllerGivenBack).ShowDialog();
-        kept.Wait(3000);
+        Task.WaitAll([kept, heard], 3000);
+    }
+
+    /// <summary>
+    /// Windows' notification sound, played here: Windows leaves it out while a game runs (Do not disturb). With surround
+    /// on, Windows still plays to Hi-Fi Cable, where nothing is heard any more: first back to the real output.
+    /// </summary>
+    private static void Sound()
+    {
+        try
+        {
+            if (Uninstaller.RestoreDefaultDevice()) Thread.Sleep(500); // Windows switches
+            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Notify System Generic.wav");
+            if (File.Exists(file)) { using var player = new System.Media.SoundPlayer(file); player.PlaySync(); }
+            else System.Media.SystemSounds.Exclamation.Play();
+            Log.Info("[crash] sound played");
+        }
+        catch (Exception ex) { Log.Error("[crash] no sound", ex); }
     }
 
     public const string WindowsName = "lumen-tools.Sidebar"; // under it, Windows keeps Sidebar's notifications
