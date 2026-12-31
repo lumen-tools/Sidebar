@@ -78,7 +78,9 @@ internal static class StuckTile
     {
         try
         {
-            Thread.Sleep(WaitMs);
+            // Gone for a moment is chosen: the same window comes back when the view is opened again.
+            for (var from = Environment.TickCount64; Environment.TickCount64 - from < WaitMs; Thread.Sleep(20))
+                if (_now != choice || InView() != choice.View) { Ended = "not any more"; return; }
             // Not while A is down: the program that opens would get it.
             for (var i = 0; i < 60 && _down; i++) { Thread.Sleep(30); if (!_down) Thread.Sleep(60); }
             if (_down || !Still(choice)) { Ended = "not any more"; return; }
