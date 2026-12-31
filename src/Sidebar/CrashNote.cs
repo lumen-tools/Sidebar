@@ -52,7 +52,7 @@ internal sealed class CrashNote : Window
     }
 
     /// <summary>
-    /// The sound behind some seconds that nobody hears, then twice, and as loud as music: Windows' own is quiet and was lost in
+    /// The sound behind some seconds that nobody hears, and as loud as music: Windows' own is quiet and was lost in
     /// what played. USB headphones can also mute themselves while nothing plays and need a moment once something does. Not quite
     /// silence, as some of them stay asleep for that.
     /// </summary>
@@ -70,9 +70,8 @@ internal sealed class CrashNote : Window
         for (var i = 0; i + 1 < before.Length; i += 2) BitConverter.TryWriteBytes(before.AsSpan(i), (short)(i / 64 % 2 == 0 ? 1 : -1));
         using var made = new MemoryStream();
         made.Write(wav, 0, at + 4);
-        made.Write(BitConverter.GetBytes(before.Length + 2 * sound.Length));
+        made.Write(BitConverter.GetBytes(before.Length + sound.Length));
         made.Write(before);
-        made.Write(sound);
         made.Write(sound);
         var all = made.ToArray();
         BitConverter.TryWriteBytes(all.AsSpan(4), all.Length - 8);
