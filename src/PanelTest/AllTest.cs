@@ -323,13 +323,15 @@ static class AllTest {
    Hook(); using var keys=new PanelShortcut(new uint[]{0x87});
    void Case(string z,string x,int i){ var s=""; try{ Front(); Map(); var top=Map(); if(x.Contains("before"))Move(80);
      if(x.Contains("take")||x.Contains("keep")){ if(x.Contains("keep"))held=Native.PidOf(top); focus.Wanted=true; Thread.Sleep(700); }
-     if(x.Contains("quiet"))PadKeys.Quiet=true;
-     for(var k=0;k<4&&!View();k++){FseTest.Keys(0x5B,0x09);Until(View,4000);} Thread.Sleep(1200); if(!View()){I($"view {z} {x} {i}: NOT TESTED, no view, front {F()}");return;}
-     s=$"D-pad {Pad()}"; if(x.Contains("move"))Move(80); s+=", A "+A(4);
+     if(x.Contains("quiet"))PadKeys.Quiet=true; Process? gone=null; var tries=0; var late=new[]{20,100,200,50,20,100,200,400}[i%8]; void Hide(){ try{ gone!.Refresh(); if(gone.MainWindowHandle!=0)ShowIt(gone.MainWindowHandle,0); }catch{} }
+     if(x.Contains("kill")){ gone=Process.Start("charmap.exe")!; var w=Stopwatch.StartNew(); while(w.ElapsedMilliseconds<800){ if(x.Contains("hidden"))Hide(); Thread.Sleep(15); } }
+     for(var k=0;k<4&&!View();k++){tries++;FseTest.Keys(0x5B,0x09);Until(View,4000);} if(gone!=null){ Thread.Sleep(late); try{gone.Kill();}catch{} s=$"killed after {late} (try {tries}), "; } Thread.Sleep(1200);
+     if(x.Contains("blip")){ for(var k=0;k<3;k++){ Process.Start("rundll32.exe"); Thread.Sleep(400); } } if(!View()){I($"view {z} {x} {i}: NOT TESTED, no view, front {F()}");return;}
+     s+=$"on {Focused().Split((char)35)[0]}, "; if((x.Contains("kill")||x.Contains("blip"))&&i%2==1){ s+="A first "+A(4); if(View())s+=$", then D-pad {Pad()}, A "+A(2); } else { s+=$"D-pad {Pad()}"; if(x.Contains("move"))Move(80); s+=", A "+A(4); }
      if(View()){ if(x.Contains("quiet")){ PadKeys.Quiet=false; focus.Wanted=false; Thread.Sleep(300); s+=$", quiet off: D-pad {Pad()}, A "+A(4); } }
      if(View()){ s+=$", D-pad {Pad()}"; FseTest.Keys(0x1B); Thread.Sleep(1500); if(!View()){ for(var k=0;k<4&&!View();k++){FseTest.Keys(0x5B,0x09);Until(View,4000);} Thread.Sleep(1200); s+=$", opened anew: D-pad {Pad()}, A "+A(2); } else s+=", Esc does nothing"; }
      I($"view {z} {x} {i}: {s}");
-    }finally{ focus.Wanted=false; held=0; PadKeys.Quiet=false; set(Xbox360Button.A,false); Thread.Sleep(500); End(); Shut(); } }
+    }finally{ focus.Wanted=false; held=0; PadKeys.Quiet=false; set(Xbox360Button.A,false); Thread.Sleep(1800); End(); Shut(); } }
    var on=FseTest.Enter(); Thread.Sleep(6000); T("view: Windows is in real Xbox mode",on&&XboxMode.Active,"front "+F());
    if(XboxMode.Active){ Case("Xbox","plain",0); for(var i=1;i<=7;i++){ Case("Xbox",how,i); Case("Xbox","plain",i); } } }); }
  // ---- Sidebar as a whole in the task view of Xbox mode: Desktop Mode on and off, the panel over the view, as the user does it
