@@ -125,7 +125,7 @@ internal sealed class ControllerBridge : IDisposable
     {
         if (args.Length < 2 || !int.TryParse(args[1], out var pid)) return 1;
         try { using var sidebar = Process.GetProcessById(pid); sidebar.WaitForExit(); } catch { }
-        if (Fresh(KeptMarker, 10)) return 0;
+        if (Fresh(KeptMarker, 10) || CrashNote.SidebarRuns()) return 0; // the next Sidebar sees to it itself
         var givenBack = GiveBackAfterCrash();
         if (CrashLog.Left() && !Fresh(UpdateMarker, 10)) CrashNote.Tell(givenBack);
         return 0;
@@ -141,15 +141,18 @@ internal sealed class ControllerBridge : IDisposable
         try { if (File.Exists(StateFile)) lines = File.ReadAllLines(StateFile); } catch { }
         ShowAgainAfterCrash();
         if (!lines.Any(l => l.Contains('\\') && !l.StartsWith("app:")) || !HidHideInstalled()) return true; // none was hidden
+        var active = true;
         try
         {
             var hh = HidHide();
-            if (!hh.IsActive || !hh.BlockedInstanceIds.Intersect(lines, StringComparer.OrdinalIgnoreCase).Any()) return true;
+            if (!hh.BlockedInstanceIds.Intersect(lines, StringComparer.OrdinalIgnoreCase).Any()) return true;
+            active = hh.IsActive; // switched off, HidHide hides nothing; the entry is left all the same
         }
         catch (Exception ex) { Log.Error("[controller] HidHide does not say what is hidden", ex); }
+        if (CrashNote.SidebarRuns()) return true; // started meanwhile: what is hidden now is its own
         try { File.WriteAllLines(StateFile, lines); } catch (Exception ex) { Log.Error("[controller] hidden controllers", ex); }
-        Log.Info("[controller] a controller is still hidden after the crash: the next Sidebar takes it over");
-        return false;
+        Log.Info("[controller] a controller is still in HidHide's list after the crash: the next Sidebar takes it over");
+        return !active;
     }
 
     /// <summary>Windows itself: its window manager steers its surfaces with the controller, its shell opens the Game Bar with the Xbox button.</summary>
