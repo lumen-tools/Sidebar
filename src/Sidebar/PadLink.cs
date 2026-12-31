@@ -51,21 +51,14 @@ internal static class PadLink
     }
 
     /// <summary>Windows' window manager has this controller open. Null: it cannot be told.</summary>
-    public static bool? WindowsHas(string port) => Has(port, "dwm");
-
-    /// <summary>Windows' GameInput service has this controller open: it reads controllers for every program that asks it. Null: it cannot be told.</summary>
-    public static bool? GameInputHas(string port) => Has(port, "GameInputRedistService", "GameInputSvc");
-
-    private static bool GameInputRuns() => new[] { "GameInputRedistService", "GameInputSvc" }.Any(name => { var all = Process.GetProcessesByName(name); foreach (var p in all) p.Dispose(); return all.Length > 0; });
-
-    private static bool? Has(string port, params string[] programs)
+    public static bool? WindowsHas(string port)
     {
         try
         {
             var paths = DriverPad.RealPaths().Where(p => Belongs(p, port)).ToList();
             if (paths.Count == 0) return null;
             var pids = new List<uint>();
-            foreach (var p in programs.SelectMany(Process.GetProcessesByName)) using (p) pids.Add((uint)p.Id);
+            foreach (var p in Process.GetProcessesByName("dwm")) using (p) pids.Add((uint)p.Id);
             var has = Handles.At(paths, pids, close: false);
             return has.Any(h => h.Contains('(')) ? null : has.Count > 0;
         }
@@ -135,14 +128,11 @@ internal static class PadLink
         return ids.Where(id => !ControllerBridge.IsOwn(id)).Select(Port).OfType<string>().Where(port => !own.Contains(port)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>
-    /// These are shown again: Windows opens them only when they connect, and so does its GameInput service. One that connected while
-    /// it was hidden is in neither, and games that ask GameInput would find none.
-    /// </summary>
+    /// <summary>These are shown again: Windows opens them only when they connect.</summary>
     public static void GiveBack(IEnumerable<string> shown, bool wait)
     {
         foreach (var port in Ports(shown))
-            if (!Refused(port) && (WindowsHas(port) == false || GameInputHas(port) == false && GameInputRuns()) && Renew(port, wait)) Log.Info($"[controller] {port}: Windows has it again");
+            if (!Refused(port) && WindowsHas(port) == false && Renew(port, wait)) Log.Info($"[controller] {port}: Windows has it again");
     }
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string? id, uint flags);
