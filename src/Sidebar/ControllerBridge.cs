@@ -447,6 +447,18 @@ internal sealed class ControllerBridge : IDisposable
         return string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase); // another place: passed on from there
     }
 
+    /// <summary>For the log: without the real one Windows' own surfaces would have none.</summary>
+    private static void TellWindowsHas(int place) => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try
+        {
+            Thread.Sleep(1500); // it opens it a moment after it came
+            if (DriverPad.IdOf(place) is { } id && !DriverPad.IsSony((uint)place))
+                Log.Info($"[controller] place {place + 1}: Windows {PadLink.WindowsHas(id) switch { true => "has the real controller", false => "DOES NOT HAVE the real controller", _ => "may have the real controller, it cannot be told" }}");
+        }
+        catch (Exception ex) { Log.Error("[controller] does Windows have it", ex); }
+    });
+
     private void GiveToWindowsLater()
     {
         if (PanelOpen || Environment.TickCount64 - _askedWindows < 5000) return;
@@ -680,6 +692,7 @@ internal sealed class ControllerBridge : IDisposable
             else if (now - _missingSince[place] > 5000) Remove(place);
             return;
         }
+        if (_missingSince[place] != 0 && _virtual[place] is not null) TellWindowsHas(place);
         _missingSince[place] = 0;
         if (_leftAlone && !DriverPad.IsSony((uint)place)) { Remove(place); return; } // an Xbox controller has the place now
         if (_alone[place]) return;
@@ -759,6 +772,7 @@ internal sealed class ControllerBridge : IDisposable
             var path = plugged.Path;
             var first = path is not null && DriverPad.GiveSlot(path, _slot[place], place);
             Log.Info($"[controller] virtual controller for place {place + 1}, games find it in slot {_slot[place] + 1}{(first ? "" : path is null ? " (its device was not found)" : " (its slot could not be set)")}");
+            TellWindowsHas(place);
         }
         catch (Exception ex) { Log.Error("[controller] virtual controller could not be added", ex); }
     }
