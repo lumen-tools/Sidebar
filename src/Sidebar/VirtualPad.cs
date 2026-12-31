@@ -22,6 +22,9 @@ internal sealed class VirtualPad : IDisposable
     /// <summary>Not half set up.</summary>
     public bool Proper { get; private init; }
     private ViGEmClient? _client;
+    private Heard _heard = new();
+    /// <summary>When rumble or light came from it the last time.</summary>
+    private sealed class Heard { public long At; }
     private HashSet<string> _before = [];
 
     /// <summary>Long enough for Steam to notice that the half one is gone.</summary>
@@ -53,14 +56,17 @@ internal sealed class VirtualPad : IDisposable
         {
             var before = DriverPad.AllPaths();
             var client = new ViGEmClient();
-            IXbox360Controller pad;
+            var heard = new Heard();
+            IXbox360Controller? pad = null;
             try
             {
                 pad = client.CreateXbox360Controller();
+                pad.FeedbackReceived += (_, _) => heard.At = Environment.TickCount64;
                 prepare(pad);
                 var proper = true;
                 try { pad.Connect(); }
                 catch (Win32Exception w) when (w.NativeErrorCode == 0) { proper = false; }
+                heard.At = Environment.TickCount64;
                 if (Half?.Invoke(i) == true) proper = false;
                 var path = Appeared(before, proper ? 4000 : AppearMs);
                 // The first time ever that Windows sees a virtual controller of this name: its rights count from the next time.
@@ -69,44 +75,46 @@ internal sealed class VirtualPad : IDisposable
                     told = true;
                     i--;
                     Log.Info("[controller] a virtual controller Windows has not seen before: plugged in anew with its rights");
-                    PlugOut(client, pad, before);
+                    PlugOut(client, pad!, heard, before);
                     continue;
                 }
                 // Never seen: closing it now would leave a ghost, so it is kept, too.
                 if (proper || path is null || i >= Tries - 1)
                 {
                     if (i > 0 || !proper) Log.Info(proper ? $"[controller] the virtual controller is ready after {i + 1} tries" : $"[controller] the virtual controller did not get ready in {i + 1} tries: used as it is");
-                    return new VirtualPad { Pad = pad, Path = path, Proper = proper, _client = client, _before = before };
+                    return new VirtualPad { Pad = pad, Path = path, Proper = proper, _client = client, _heard = heard, _before = before };
                 }
             }
-            catch { Appeared(before, 1000); client.Dispose(); throw; }
+            catch { Appeared(before, 1000); Close(client, pad, heard); throw; }
             Log.Info("[controller] the virtual controller was only half set up by Windows: plugged in anew");
-            PlugOut(client, pad, before);
+            PlugOut(client, pad!, heard, before);
         }
     }
 
     /// <summary>
-    /// Unplugged first, then the connection: a thread of ViGEmClient waits for rumble and light, and goes on using the
-    /// connection until the controller is unplugged. Closed under it, it ends Sidebar without a word.
+    /// A thread of ViGEmClient waits for rumble and light. Unplugged while it waits, it ends; unplugged while it passes one on,
+    /// it goes on with what is no longer there, and that ends Sidebar without a word. Some come right after it was plugged in:
+    /// so it is unplugged only when it has been quiet for a moment.
     /// </summary>
-    private static void Close(ViGEmClient? client, IXbox360Controller pad)
+    private static void Close(ViGEmClient client, IXbox360Controller? pad, Heard heard)
     {
-        try { pad.Disconnect(); Thread.Sleep(100); } catch { } // a half one does not know that it is plugged in
-        try { client?.Dispose(); } catch { }
+        for (var until = Environment.TickCount64 + 1500; Environment.TickCount64 - Volatile.Read(ref heard.At) < 300 && Environment.TickCount64 < until;) Thread.Sleep(10);
+        try { pad?.Disconnect(); Thread.Sleep(100); } catch { } // a half one does not know that it is plugged in
+        try { client.Dispose(); } catch { }
+        GC.KeepAlive(pad);
     }
 
-    private static void PlugOut(ViGEmClient client, IXbox360Controller pad, HashSet<string> before)
+    private static void PlugOut(ViGEmClient client, IXbox360Controller pad, Heard heard, HashSet<string> before)
     {
-        Close(client, pad);
+        Close(client, pad, heard);
         for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
         Thread.Sleep(PauseMs);
-        GC.KeepAlive(pad);
     }
 
     public void Dispose()
     {
         if (Path is null && _client is not null) Appeared(_before, 1000); // see above: never closed before it is there
-        if (_client is not null) Close(_client, Pad);
+        if (_client is not null) Close(_client, Pad, _heard);
         _client = null;
     }
 }
