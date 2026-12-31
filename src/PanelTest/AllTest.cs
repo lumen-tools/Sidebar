@@ -293,7 +293,7 @@ static class AllTest {
   var p=new PanelWindow(); var ready=new TaskCompletionSource(); p.MessageReceived+=m=>{if(m.GetProperty("type").GetString()=="ready")ready.TrySetResult();}; await p.InitializeAsync(); await Task.WhenAny(ready.Task,Task.Delay(20000)); panel=p; var own=(IntPtr)typeof(PanelWindow).GetField("_hwnd",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(p)!;
   await Task.Run(()=>{ bool Ours()=>Native.GetForegroundWindow()==own;
    var started=new List<Process>(); IntPtr Map(){ var q=Process.Start("charmap.exe")!; started.Add(q); Until(()=>{q.Refresh();return q.MainWindowHandle!=0;},8000); Thread.Sleep(500); To(q.MainWindowHandle); return q.MainWindowHandle; }
-   void To(IntPtr h){ for(var i=0;i<5&&Native.GetForegroundWindow()!=h;i++){FseTest.Keys(0xE8);Native.SetForegroundWindow(h);Thread.Sleep(300);} }
+   void NoSearch(){ if(F().StartsWith("SearchHost"))foreach(var q in Process.GetProcessesByName("SearchHost"))try{q.Kill();q.WaitForExit(2000);}catch{} } void To(IntPtr h){ for(var i=0;i<8&&Native.GetForegroundWindow()!=h;i++){NoSearch();FseTest.Keys(0xE8);if(i%2==0)Native.SetForegroundWindow(h);else PanelWindow.GiveFocus(h);Thread.Sleep(300);} if(Native.GetForegroundWindow()!=h)I($"the test could not bring its window to the front, there is {F()}"); }
    void End(){ foreach(var q in started)try{q.Kill();}catch{} started.Clear(); Thread.Sleep(400); }
    void Open(){ Ui(()=>{p.Open(0);return 0;}); Thread.Sleep(1200); } void Shut2(){ Ui(()=>{p.Close(true);return 0;}); }
    // looked at for 2 s: how long the closed panel was in front
