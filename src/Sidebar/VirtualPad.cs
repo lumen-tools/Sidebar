@@ -53,9 +53,10 @@ internal sealed class VirtualPad : IDisposable
         {
             var before = DriverPad.AllPaths();
             var client = new ViGEmClient();
+            IXbox360Controller pad;
             try
             {
-                var pad = client.CreateXbox360Controller();
+                pad = client.CreateXbox360Controller();
                 prepare(pad);
                 var proper = true;
                 try { pad.Connect(); }
@@ -68,7 +69,7 @@ internal sealed class VirtualPad : IDisposable
                     told = true;
                     i--;
                     Log.Info("[controller] a virtual controller Windows has not seen before: plugged in anew with its rights");
-                    PlugOut(client, before);
+                    PlugOut(client, pad, before);
                     continue;
                 }
                 // Never seen: closing it now would leave a ghost, so it is kept, too.
@@ -80,22 +81,32 @@ internal sealed class VirtualPad : IDisposable
             }
             catch { Appeared(before, 1000); client.Dispose(); throw; }
             Log.Info("[controller] the virtual controller was only half set up by Windows: plugged in anew");
-            PlugOut(client, before);
+            PlugOut(client, pad, before);
         }
     }
 
-    private static void PlugOut(ViGEmClient client, HashSet<string> before)
+    /// <summary>
+    /// Unplugged first, then the connection: a thread of ViGEmClient waits for rumble and light, and goes on using the
+    /// connection until the controller is unplugged. Closed under it, it ends Sidebar without a word.
+    /// </summary>
+    private static void Close(ViGEmClient? client, IXbox360Controller pad)
     {
-        client.Dispose(); // unplugs it
+        try { pad.Disconnect(); Thread.Sleep(100); } catch { } // a half one does not know that it is plugged in
+        try { client?.Dispose(); } catch { }
+    }
+
+    private static void PlugOut(ViGEmClient client, IXbox360Controller pad, HashSet<string> before)
+    {
+        Close(client, pad);
         for (var n = 0; n < 60 && DriverPad.AllPaths().Except(before, StringComparer.OrdinalIgnoreCase).Any(); n++) Thread.Sleep(50);
         Thread.Sleep(PauseMs);
+        GC.KeepAlive(pad);
     }
 
     public void Dispose()
     {
         if (Path is null && _client is not null) Appeared(_before, 1000); // see above: never closed before it is there
-        try { Pad.Disconnect(); } catch { } // a half one does not know that it is plugged in
-        try { _client?.Dispose(); } catch { }
+        if (_client is not null) Close(_client, Pad);
         _client = null;
     }
 }
