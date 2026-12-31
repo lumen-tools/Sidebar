@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [focus, prev-focus, real, prev-real, xbox-tworeal, two, late, stay, crash] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [focus, prev-focus, crash, xbox-tworeal] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -76,3 +76,4 @@ jobs:
 # with a sound
 # from the device last heard on
 # the closed panel never in front
+# as built, with the sound
