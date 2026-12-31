@@ -51,3 +51,4 @@ jobs:
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
           Get-Content o.txt | ? { $_ -match '^T PIC' }
           Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
+# the virtual controller by rights
