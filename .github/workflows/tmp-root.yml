@@ -52,3 +52,4 @@ jobs:
           Get-Content o.txt | ? { $_ -match '^T PIC' }
           Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
 # the virtual controller by rights
+# and the Xbox button only from the real one
