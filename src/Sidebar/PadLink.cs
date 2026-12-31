@@ -7,16 +7,13 @@ using Nefarius.Utilities.DeviceManagement.PnP;
 namespace Sidebar;
 
 /// <summary>
-/// Windows' own connection to a real controller. Its window manager (dwm) opens every controller when it connects, and steers
-/// the task view, Start and the apps with it. Hiding (HidHide) only refuses to open it from then on: what is open stays open, so
-/// Windows went on with the real controller beside the virtual one, two steps for every press. The other way round, one that is
-/// shown again is not opened by Windows until it connects.
-/// So a controller is connected anew once after it was hidden and after it was shown, as the author of HidHide asks for and as
-/// Handheld Companion does it: its USB port is switched off and on for a moment (CyclePort). The controller itself is never
-/// disabled (CM_Disable_DevNode): that is remembered by Windows, and one that did not come back was gone after a restart too.
+/// Windows' own connection to a real controller. Its window manager (dwm) opens every controller when it connects, never later.
+/// HidHide lets it through, so it always has the real one, but for one that connected when it was not let through (hidden by a
+/// Sidebar up to 2.5.2). Such a one is connected anew: its USB port is switched off and on for a moment (CyclePort), as the
+/// author of HidHide asks for and as Handheld Companion does it. The controller itself is never disabled (CM_Disable_DevNode):
+/// that is remembered by Windows, and one that did not come back was gone after a restart too.
 /// Not for controllers without a port of their own (Bluetooth, receivers), nor Xbox One and later (Windows' raw input would
-/// lose them, see ControllerBridge.Came): for them PadKeys stops the second key.
-/// After it was hidden only one with a channel of its own (LegionPad): any other would leave the Game Bar without a controller.
+/// lose them, see ControllerBridge.Came): these have it once they are switched on again.
 /// </summary>
 internal static class PadLink
 {
@@ -108,35 +105,6 @@ internal static class PadLink
 
     private static bool There(string port) => DriverPad.RealPaths().Any(p => Belongs(p, port));
 
-    /// <summary>Every part Windows knows of the controller at this port, also under the names it does not have at the moment.</summary>
-    public static List<string> Parts(string port)
-    {
-        var parts = new List<string>();
-        foreach (var kind in new[] { "USB", "HID" })
-            try
-            {
-                if (CM_Get_Device_ID_List_SizeW(out var length, kind, 1 /* of this kind, not only those that are there */) != 0 || length < 2) continue;
-                var names = new char[length];
-                if (CM_Get_Device_ID_ListW(kind, names, length, 1) != 0) continue;
-                foreach (var id in new string(names).Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(id => id.Contains("IG_", StringComparison.OrdinalIgnoreCase)))
-                    if (string.Equals(Port(id), port, StringComparison.OrdinalIgnoreCase)) parts.Add(id);
-            }
-            catch (Exception ex) { Log.Info($"[controller] the parts of {port} are not known ({ex.Message})"); }
-        return parts;
-    }
-
-    /// <summary>Its HID part comes a moment after the rest (measured: 0.1 s), and has to be hidden as well.</summary>
-    public static void WaitForParts(string port)
-    {
-        var began = Environment.TickCount64;
-        while (Environment.TickCount64 - began < 1500)
-        {
-            if (DriverPad.RealPaths().Any(p => p.StartsWith(@"\\?\HID#", StringComparison.OrdinalIgnoreCase) && Belongs(p, port))) return;
-            Thread.Sleep(10);
-        }
-        Log.Info($"[controller] {port}: no HID part came within 1.5 s");
-    }
-
     private static bool CyclePort(string port)
     {
         PnPDevice.GetDeviceByInstanceId(port).ToUsbPnPDevice().CyclePort();
@@ -167,8 +135,6 @@ internal static class PadLink
             if (!Refused(port) && WindowsHas(port) == false && Renew(port, wait)) Log.Info($"[controller] {port}: Windows has it again");
     }
 
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_ID_List_SizeW(out int length, string? filter, uint flags);
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_ID_ListW(string? filter, [Out] char[] names, int length, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string? id, uint flags);
     [DllImport("cfgmgr32.dll")] private static extern int CM_Reenumerate_DevNode(uint node, uint flags);
 }

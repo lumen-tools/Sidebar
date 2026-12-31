@@ -2,11 +2,7 @@ using Microsoft.Win32;
 
 namespace Sidebar;
 
-/// <summary>
-/// The Xbox button opens and shuts the Game Bar. Windows takes it from every controller it has open: told by the real one and by
-/// its virtual one, it opens and shuts again at once. So each press reaches Windows once: from the real controller if Windows
-/// has that, else from the virtual one (ControllerBridge.Pass).
-/// </summary>
+/// <summary>The Xbox button opens and shuts the Game Bar, unless Windows is told otherwise (ControllerBridge.Pass).</summary>
 internal static class XboxButton
 {
     private const string Packages = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
