@@ -242,6 +242,7 @@ internal sealed class ControllerBridge : IDisposable
             DriverPad.FirstPlaces(VirtualSlots);
             _leftAlone = true;
             _users = new();
+            _inVain.Clear();
             Log.Info(_usersText = "[controller] Xbox mode: every program has the real controller, Sidebar reads along");
             return;
         }
@@ -423,7 +424,7 @@ internal sealed class ControllerBridge : IDisposable
     // ---------- Windows itself has the real controller ----------
 
     private readonly bool[] _windowsLacks = new bool[4];
-    private readonly ConcurrentDictionary<string, long> _renewed = new(StringComparer.OrdinalIgnoreCase); // for GameInput, by port
+    private readonly ConcurrentDictionary<string, bool> _inVain = new(StringComparer.OrdinalIgnoreCase); // ports GameInput kept although connected anew: not again until the next Xbox mode
     private long _askedWindows;
 
     /// <summary>
@@ -439,13 +440,21 @@ internal sealed class ControllerBridge : IDisposable
         if (DriverPad.IdOf(place) is not { } id || DriverPad.IsSony((uint)place)) return true;
         if (IsOwn(id) || PadLink.Port(id) is not { } port)
         {
-            if (PadLink.GameInputHas(id)) Log.Info($"[controller] {id}: Windows' GameInput still has it, a game could find both until it is switched off and on");
+            if (PadLink.GameInputHas(id) == true) Log.Info($"[controller] {id}: Windows' GameInput still has it, a game could find both until it is switched off and on");
             return true;
         }
-        var service = PadLink.GameInputHas(port) && !(_renewed.TryGetValue(port, out var at) && Environment.TickCount64 - at < 30000);
+        var has = PadLink.GameInputHas(port);
+        if (has is null) Log.Info($"[controller] {port}: whether Windows' GameInput still has it cannot be told");
+        var service = has == true && !_inVain.ContainsKey(port);
+        if (has == true && !service) Log.Info($"[controller] {port}: Windows' GameInput still has it and kept it before: not connected anew again");
         if (PadLink.WindowsHas(port) != false && !service || PadLink.Refused(port)) return true;
-        if (GameRuns()) { _windowsLacks[place] = true; return true; }
-        if (service) { _renewed[port] = Environment.TickCount64; Log.Info($"[controller] {port}: Windows' GameInput still has it, it is connected anew"); }
+        if (GameRuns())
+        {
+            _windowsLacks[place] = true;
+            Log.Info($"[controller] {port}: {(service ? "Windows' GameInput still has it, a game could find both" : "Windows does not have it")}: connected anew once no game runs");
+            return true;
+        }
+        if (service) Log.Info($"[controller] {port}: Windows' GameInput still has it, it is connected anew");
         DriverPad.LetGo(place);
         if (!PadLink.Renew(port)) return true;
         DriverPad.LookAgain();
@@ -453,7 +462,9 @@ internal sealed class ControllerBridge : IDisposable
         Thread.Sleep(300);
         HideRealControllers(); // Windows can give its parts other names than before
         if (PadUsers.Find().Count > 0) TakeFromLaunchers();
-        Log.Info($"[controller] {port}: Windows {(PadLink.WindowsHas(port) == false ? "still does not have it" : "has it again")}{(PadLink.GameInputHas(port) ? ", GameInput STILL HAS IT" : "")}");
+        var kept = PadLink.GameInputHas(port) == true;
+        if (kept) _inVain[port] = true;
+        Log.Info($"[controller] {port}: Windows {(PadLink.WindowsHas(port) == false ? "still does not have it" : "has it again")}{(kept ? ", GameInput STILL HAS IT" : "")}");
         return string.Equals(DriverPad.IdOf(place), id, StringComparison.OrdinalIgnoreCase); // another place: passed on from there
     }
 
