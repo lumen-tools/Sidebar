@@ -2119,5 +2119,8 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             _audio.InvokeShutdown();
         }
         catch { }
+        // With surround on, Windows would go on playing to Hi-Fi Cable, where nothing is heard without Sidebar. The next start
+        // turns surround on again, as after a crash. Not when Windows ends: there is no time for it, and nobody listens.
+        if (!ControllerBridge.SessionEnds) Uninstaller.RestoreDefaultDevice();
     }
 }
