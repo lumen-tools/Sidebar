@@ -23,9 +23,9 @@ internal static class PadSources
     {
         lock (Gate)
         {
-            pad = Together(Each[way], device, pad);
-            if (Same(pad, Pads[way])) return;
-            Pads[way] = pad;
+            // Any controller's news shows that this way is alive, also where another one's stick is further out and hides it.
+            if (Same(pad, Each[way].GetValueOrDefault(device))) return;
+            Pads[way] = pad = Together(Each[way], device, pad);
             Changed[way] = Environment.TickCount64;
             if (Used(pad).Any) Seen[way]++;
         }
