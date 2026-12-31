@@ -6,7 +6,10 @@
 
 ## The Game Bar (measured on the runner, December 2026)
 
-- The Game Bar, the task view and every other surface of Windows take a virtual controller of ViGEmBus like a real one. **Never let them see the real one as well** (HidHide's list of programs): every press counts twice, and the Xbox button opens the Game Bar and closes it at once.
+- Windows' window manager (`dwm.exe`) steers the Game Bar, the task view, Start and Windows' apps with every controller it can open, a virtual one of ViGEmBus like a real one. It opens a controller only when that connects. **It must have each controller once**, or every press counts twice and the Xbox button opens the Game Bar and closes it at once. While the Game Bar is open, Sidebar gets nothing from the real one, so it cannot pass anything on.
+- The Xbox button is `explorer.exe`'s: with `dwm.exe` alone in HidHide's list everything could be steered, but the button did not open the Game Bar any more once the controller had been out and in again.
+- So Windows has the real one (`dwm.exe` and `explorer.exe` in HidHide's list), `dwm.exe` is refused at the virtual one by the rights of that device (`PadRights.cs`), and the virtual one does not tell the Xbox button when it is for the Game Bar. Hiding the virtual one from Windows with HidHide does not work: programs that run already do not find it then.
+- Tried before and dropped: connecting the real one anew once it is hidden (the Game Bar was deaf with an Xbox Series controller), a filter for the second press, the Legion Go S's own channel.
 - `EnumWindows` and `GetForegroundWindow` do not tell of the open Game Bar. `FindWindowEx` does: a window of `GameBar.exe` that is not cloaked (`GameBarWatch.cs`).
 - It opens and works on `windows-11-arm`. The way to test it is in `docs/xbox-mode-test`.
 

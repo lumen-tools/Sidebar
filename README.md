@@ -128,6 +128,8 @@ virtual controller reports nothing pressed and the game keeps running. Rumble fr
   Games see an Xbox controller: Xbox button names, no adaptive triggers, touchpad, gyro or vibration in the triggers.
 - **Whatever started first:** a launcher that already has the real controller (Steam, for example) is parted from it when Sidebar hides it,
   and uses the virtual one like all others, so nothing counts twice. PlayStation controllers are remembered and hidden before they connect.
+- **Let Sidebar start with Windows:** a game that was started before Sidebar keeps the real controller, and may react to it while the panel is out. Start the game again then.
+- **Windows itself** (task view, Start, its apps, the Game Bar) keeps the real controller and never gets the virtual one, so every press counts once there.
 - **A game is never touched** (anti-cheat). One that was started in Xbox mode and goes on when you change to the desktop keeps the real
   controller: there the panel takes the focus, and exclusive fullscreen is minimised while it is out. Started anew, it behaves like the others.
 - **The controller always comes back:** when Sidebar ends, also after a crash, and when it is uninstalled. The virtual controller is
