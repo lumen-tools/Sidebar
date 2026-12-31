@@ -27,12 +27,14 @@ internal sealed class CrashNote : Window
     {
         if (SidebarRuns()) return;
         Log.Info($"[crash] Sidebar ended by itself: the user is told{(controllerGivenBack ? "" : " (also that a controller is still hidden)")}");
-        Keep(controllerGivenBack ? GivenBack : StillHidden);
+        var kept = Task.Run(() => Keep(controllerGivenBack ? GivenBack : StillHidden)); // the note does not wait for Windows
         new CrashNote(controllerGivenBack).ShowDialog();
+        kept.Wait(3000);
     }
 
     public const string WindowsName = "lumen-tools.Sidebar"; // under it, Windows keeps Sidebar's notifications
     private const string WindowsKey = @"Software\Classes\AppUserModelId\" + WindowsName;
+    public const string SettingsKey = @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\" + WindowsName; // made by Windows
 
     /// <summary>Into Windows' notifications, without a second pop-up beside the note.</summary>
     private static void Keep(string text)
@@ -51,7 +53,8 @@ internal sealed class CrashNote : Window
     public static void Forget()
     {
         try { ToastNotificationManager.History.Clear(WindowsName); } catch { }
-        try { Registry.CurrentUser.DeleteSubKeyTree(WindowsKey, throwOnMissingSubKey: false); } catch { }
+        foreach (var key in new[] { WindowsKey, SettingsKey })
+            try { Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false); } catch { }
     }
 
     public static bool SidebarRuns()
