@@ -351,7 +351,7 @@ internal sealed class ControllerBridge : IDisposable
         // The part itself and what it hangs on, up to the device at the port.
         var chain = new List<string> { id };
         while (chain.Count < 4 && DriverPad.ParentOf(chain[^1]) is { } up && up.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase)) chain.Add(up);
-        var own = IsOwn(id); // those are Came's, but for one that went while a game ran
+        var own = IsOwn(id) && !GameRuns(); // those are Came's, but not while a game runs
         lock (_list)
         {
             if (!_running || _xbox || _leftAlone) return;
