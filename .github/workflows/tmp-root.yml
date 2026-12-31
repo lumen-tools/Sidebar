@@ -4,12 +4,16 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [two-vplain, two-vmove, two-vbeforemove, two-vtake, two-vtakemove, two-vkeepmove, two-vquietmove, two-vtakequietmove] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3], what: [was-two-vapp, fix-two-vapp] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - if: startsWith(matrix.what, 'was')
+        run: git checkout f8851e46334d96b8976caa6797c4144b99db04f0 -- src/Sidebar
+      - if: startsWith(matrix.what, 'fix')
+        run: git checkout df9a91cf534a1e262c4bcb2800e888e7002cec20 -- src/Sidebar
       - if: startsWith(matrix.what, 'prev')
         run: git checkout 827c69aced819edbc3d06534a5fb3025495cd873 -- src/Sidebar/PanelWindow.cs
       - if: startsWith(matrix.what, 'new')
@@ -50,7 +54,7 @@ jobs:
           $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force)); net localgroup PadOutside /add
           if('${{ matrix.what }}' -match '^(quiet|stay|service|restart|late)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
-          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{focus='focus';hold='focus hold';mouse='focus mouse';vplain='focus vplain';vmove='focus vmove';vbeforemove='focus vbeforemove';vtake='focus vtake';vtakemove='focus vtakemove';vkeepmove='focus vkeepmove';vquietmove='focus vquietmove';vtakequietmove='focus vtakequietmove';between='focus between';hotkey='focus hotkey';rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real';crash='crash';two='two';tworeal='two real';twodesk='two desk';plugold='plug old';plugmid='plug mid';plugnew='plug new'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{focus='focus';hold='focus hold';mouse='focus mouse';vplain='focus vplain';vapp='focus vapp';vmove='focus vmove';vbeforemove='focus vbeforemove';vtake='focus vtake';vtakemove='focus vtakemove';vkeepmove='focus vkeepmove';vquietmove='focus vquietmove';vtakequietmove='focus vtakequietmove';between='focus between';hotkey='focus hotkey';rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real';crash='crash';two='two';tworeal='two real';twodesk='two desk';plugold='plug old';plugmid='plug mid';plugnew='plug new'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $null=$p.Handle; $end=(Get-Date).AddMinutes(47)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }; Start-Sleep 5; "T EXIT code $($p.ExitCode) at $(Get-Date -Format HH:mm:ss)"; Get-WinEvent -FilterHashtable @{LogName='Application','System';Level=1,2} -MaxEvents 60 -ErrorAction SilentlyContinue | ? { $_.Message -match 'PanelTest|ViGEm|HidHide' } | % { 'T EVENT '+$_.TimeCreated.ToString('HH:mm:ss')+' '+$_.ProviderName+' '+($_.Message -replace '\s+',' ') }
