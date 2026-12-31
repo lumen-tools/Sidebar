@@ -35,6 +35,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         public EqSlotData[] EqSlots { get; set; } = [new(), new(), new()];
         public int EqSlot { get; set; }    // capture period in samples; the output and the drift buffer hold two of them
         public string? PreviousDefaultId { get; set; }
+        public string? HeardOnId { get; set; } // the Windows device surround plays on: back to it after a crash
         public string? AsioDriver { get; set; }
         // The volume per output (an ASIO driver or a Windows device id) and mode: "<output>|normal", "|virtual", "|speakers".
         public Dictionary<string, float> AsioVolumes { get; set; } = new();
@@ -1531,6 +1532,7 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
             // only the channels are swapped).
             if (!IsDefaultEverywhere(enumerator, cableOut.ID) && !SetOwnDefault(cableOut.ID)) Log.Error("[surround] Hi-Fi Cable could not be made the Windows output");
             _cableOutId = cableOut.ID;
+            _config.HeardOnId = IsAsio(_device) ? null : _device != "" ? _device : _config.HeadphonesDeviceId;
             SaveConfig();
 
             Status = "";
