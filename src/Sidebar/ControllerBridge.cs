@@ -273,6 +273,7 @@ internal sealed class ControllerBridge : IDisposable
 
     /// <summary>For tests.</summary>
     internal static Func<string, bool>? CountsAsOwn { get; set; }
+    internal static Func<uint>? InFront { get; set; }
 
     /// <summary>
     /// The controllers this is about (Xbox One and later): Windows' Xbox interface is on their own device. Older ones and those
@@ -518,7 +519,7 @@ internal sealed class ControllerBridge : IDisposable
         var now = Environment.TickCount64;
         if (now - _askedGame < 200) return _gameHasReal;
         _askedGame = now;
-        var front = Native.PidOf(Native.GetForegroundWindow());
+        var front = InFront?.Invoke() ?? Native.PidOf(Native.GetForegroundWindow());
         var has = front != 0 && (front == Game() && HoldsReal(front) || _keepers.Any(k => k.Pid == front && PadUsers.Runs(k.Pid, k.Started)));
         if (has != _gameHasReal) Log.Info(has ? "[controller] the game in front has the real controller: the virtual one is silent" : "[controller] the virtual controller works again");
         return _gameHasReal = has;
