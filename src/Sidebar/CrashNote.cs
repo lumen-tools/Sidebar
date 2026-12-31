@@ -1,0 +1,94 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Sidebar;
+
+/// <summary>
+/// Says that Sidebar has ended by itself, and starts it again if wanted. Shown by the small process beside Sidebar
+/// (ControllerBridge.Watch). It does not take the focus: a game that runs goes on. It goes away by itself.
+/// </summary>
+internal sealed class CrashNote : Window
+{
+    public const string Heading = "Sidebar has stopped unexpectedly";
+    private const int Seconds = 60;
+
+    /// <summary>Waits until the note is closed. Not if a Sidebar runs again already.</summary>
+    public static void Tell()
+    {
+        if (SidebarRuns()) return;
+        Log.Info("[crash] Sidebar ended by itself: the user is told");
+        new CrashNote().ShowDialog();
+    }
+
+    private static bool SidebarRuns()
+    {
+        if (!Mutex.TryOpenExisting(App.MutexName, out var running)) return false;
+        running.Dispose();
+        return true;
+    }
+
+    private CrashNote()
+    {
+        Title = Heading;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        Background = new SolidColorBrush(Color.FromRgb(32, 32, 32));
+        Left = Top = -32000; // placed once its size is known
+        var start = Key("Start Sidebar again");
+        start.Click += (_, _) => { Start(); Close(); };
+        var close = Key("Close");
+        close.Click += (_, _) => Close();
+        Content = new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.FromRgb(80, 80, 80)), BorderThickness = new Thickness(1), Padding = new Thickness(20, 16, 20, 16),
+            Child = new StackPanel
+            {
+                Width = 340,
+                Children =
+                {
+                    Text(Heading, 16, FontWeights.SemiBold),
+                    Text("Your controller works as it does without Sidebar. A game that is running may have to be started again to find it.", 13, FontWeights.Normal),
+                    new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { start, close } },
+                },
+            },
+        };
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            var ex = Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE).ToInt64();
+            Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr((ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE) & ~Native.WS_EX_APPWINDOW));
+        };
+        Loaded += (_, _) =>
+        {
+            var area = SystemParameters.WorkArea;
+            (Left, Top) = (area.Right - ActualWidth - 16, area.Bottom - ActualHeight - 16);
+        };
+        var shown = Environment.TickCount64;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => { if (Environment.TickCount64 - shown > Seconds * 1000 || SidebarRuns()) Close(); };
+        Closed += (_, _) => timer.Stop();
+        timer.Start();
+    }
+
+    private static TextBlock Text(string text, double size, FontWeight weight) => new()
+    {
+        Text = text, FontFamily = new FontFamily("Segoe UI"), FontSize = size, FontWeight = weight, Foreground = Brushes.White,
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8),
+    };
+
+    private static Button Key(string text) => new() { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), FontSize = 13, Focusable = false };
+
+    private static void Start()
+    {
+        try { using var p = Process.Start(new ProcessStartInfo(UiAccess.StarterExe, "--autostart") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory }); }
+        catch (Exception ex) { Log.Error("[crash] Sidebar could not be started again", ex); }
+    }
+}

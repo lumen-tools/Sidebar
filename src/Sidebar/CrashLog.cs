@@ -28,6 +28,9 @@ internal static class CrashLog
     /// <summary>Sidebar was closed in an orderly way.</summary>
     public static void Ended() { try { File.Delete(Marker); } catch { } }
 
+    /// <summary>A Sidebar that has ended was not closed: it crashed or was killed.</summary>
+    public static bool Left() { try { return File.Exists(Marker); } catch { return false; } }
+
     private static void Report(DateTime from)
     {
         try
