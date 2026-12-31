@@ -17,6 +17,14 @@ internal static class StuckTile
     /// <summary>For tests.</summary>
     internal static bool Works { get; set; } = true;
 
+    /// <summary>For tests: how the last choice ended.</summary>
+    internal static string Ended { get; private set; } = "";
+
+    /// <summary>
+    /// Before the first click: the first question to Windows about what is on the screen takes 0.1 s, longer than a click.
+    /// </summary>
+    public static void Prepare() => Task.Run(() => { try { TileOf(AutomationElement.RootElement); AutomationElement.RootElement.GetRuntimeId(); AutomationElement.RootElement.FindFirst(TreeScope.Element, new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton")); } catch { } });
+
     private sealed class Choice
     {
         public IntPtr View;
@@ -73,12 +81,15 @@ internal static class StuckTile
             Thread.Sleep(WaitMs);
             // Not while A is down: the program that opens would get it.
             for (var i = 0; i < 60 && _down; i++) { Thread.Sleep(30); if (!_down) Thread.Sleep(60); }
-            if (_down || !Still(choice)) return;
+            if (_down || !Still(choice)) { Ended = "not any more"; return; }
             var tile = choice.Click ? TileAt(choice.At) : TileOf(AutomationElement.FocusedElement);
-            if (tile is null || choice.Click && (choice.Tile is not { } was || !was.SequenceEqual(tile.GetRuntimeId()))) return;
+            if (tile is null) { Ended = "no tile"; return; }
+            if (choice.Click && choice.Tile is null) { Ended = "looked too late"; return; }
+            if (choice.Click && !choice.Tile!.SequenceEqual(tile.GetRuntimeId())) { Ended = "another tile"; return; }
             if (_down || !Still(choice)) return;
             _now = null;
             ((InvokePattern)tile.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            Ended = "asked";
             var ms = 0;
             for (; ms < 1500 && Native.GetForegroundWindow() == choice.View; ms += 20) Thread.Sleep(20);
             Log.Info($"[controller] the task view did nothing on {(choice.Click ? "a click" : "A")}: the tile was asked to open, {(ms < 1500 ? $"done after {ms} ms" : "but the view is still there")}");

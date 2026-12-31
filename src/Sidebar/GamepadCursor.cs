@@ -27,7 +27,7 @@ internal sealed class GamepadCursor : IDisposable
     public bool On
     {
         get => _on;
-        set { if (_on == value) return; _on = value; Log.Info("[cursor] gamepad cursor " + (value ? "on" : "off")); _wake.Set(); }
+        set { if (_on == value) return; _on = value; Log.Info("[cursor] gamepad cursor " + (value ? "on" : "off")); if (value) StuckTile.Prepare(); _wake.Set(); }
     }
 
     private const double DeadZone = 0.16;
