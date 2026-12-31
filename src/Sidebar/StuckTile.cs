@@ -65,7 +65,7 @@ internal static class StuckTile
         var choice = new Choice { View = view, Click = true, At = at };
         _now = choice;
         // Looked at now: a click that closes a tile puts the next one in its place.
-        Task.Run(() => { try { if (TileAt(view, at) is { } tile && !choice.Let) choice.Tile = tile.GetRuntimeId(); } catch { } });
+        Task.Run(() => { try { if (TileAt(at) is { } tile && !choice.Let) choice.Tile = tile.GetRuntimeId(); } catch { } });
     }
 
     private static IntPtr InView()
@@ -82,7 +82,7 @@ internal static class StuckTile
             // Not while A is down: the program that opens would get it.
             for (var i = 0; i < 60 && _down; i++) { Thread.Sleep(30); if (!_down) Thread.Sleep(60); }
             if (_down || !Still(choice)) { Ended = "not any more"; return; }
-            var tile = choice.Click ? TileAt(choice.View, choice.At) : TileOf(AutomationElement.FocusedElement);
+            var tile = choice.Click ? TileAt(choice.At) : TileOf(AutomationElement.FocusedElement);
             if (tile is null) { Ended = "no tile"; return; }
             if (choice.Click && choice.Tile is null) { Ended = "looked too late"; return; }
             if (choice.Click && !choice.Tile!.SequenceEqual(tile.GetRuntimeId())) { Ended = "another tile"; return; }
@@ -100,13 +100,19 @@ internal static class StuckTile
 
     private static bool Still(Choice choice) => _now == choice && InView() == choice.View && RealPad.InXboxMode && !GameBarWatch.IsOpenNow;
 
-    /// <summary>By the places of the tiles: asked what is at a point, Windows does not name the tile.</summary>
-    private static AutomationElement? TileAt(IntPtr view, POINT at)
+    /// <summary>
+    /// By the places of the tiles around the one with the focus: asked what is at a point or in the window, Windows does not name them.
+    /// </summary>
+    private static AutomationElement? TileAt(POINT at)
     {
-        foreach (AutomationElement tile in AutomationElement.FromHandle(view).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "ItemSelectorItemContainer")))
+        for (var around = AutomationElement.FocusedElement; around is not null; around = TreeWalker.RawViewWalker.GetParent(around))
         {
-            if (!tile.Current.BoundingRectangle.Contains(at.X, at.Y) || CloseOf(tile) is not { } close) continue;
-            return close.Current.BoundingRectangle.Contains(at.X, at.Y) ? null : tile; // that button closes the program
+            foreach (AutomationElement tile in around.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.ClassNameProperty, "ItemSelectorItemContainer")))
+            {
+                if (!tile.Current.BoundingRectangle.Contains(at.X, at.Y) || CloseOf(tile) is not { } close) continue;
+                return close.Current.BoundingRectangle.Contains(at.X, at.Y) ? null : tile; // that button closes the program
+            }
+            if (around.Current.NativeWindowHandle != 0) return null; // the whole view: beyond it is the desktop with everything
         }
         return null;
     }
