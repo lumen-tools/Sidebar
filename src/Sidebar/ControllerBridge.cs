@@ -835,6 +835,7 @@ internal sealed class ControllerBridge : IDisposable
                 pad.FeedbackReceived += (_, e) =>
                 {
                     Interlocked.Increment(ref _rumbleCommands);
+                    _rumbles[place] = (e.LargeMotor | e.SmallMotor) != 0;
                     if (DriverPad.Rumble((uint)place, e.LargeMotor, e.SmallMotor)) Log.Once("rumble", "[controller] rumble from the game reaches the real controller");
                     else Interlocked.Increment(ref _rumbleFailed);
                 };
@@ -898,6 +899,7 @@ internal sealed class ControllerBridge : IDisposable
     }
 
 
+    private readonly bool[] _rumbles = new bool[4];
     private void Remove(int place)
     {
         if (_virtual[place] is null) return;
@@ -905,6 +907,8 @@ internal sealed class ControllerBridge : IDisposable
         _missingSince[place] = _notBefore[place] = 0;
         _plugged[place]?.Dispose();
         _plugged[place] = null;
+        if (_rumbles[place]) DriverPad.Rumble((uint)place, 0, 0); // the game cannot stop it any more
+        _rumbles[place] = false;
         Log.Info($"[controller] virtual controller for place {place + 1} removed");
     }
 
