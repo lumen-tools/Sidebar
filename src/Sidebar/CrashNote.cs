@@ -31,7 +31,7 @@ internal sealed class CrashNote : Window
         var kept = Task.Run(() => Keep(controllerGivenBack ? GivenBack : StillHidden)); // the note does not wait for Windows
         var heard = Task.Run(Sound);
         new CrashNote(controllerGivenBack).ShowDialog();
-        Task.WaitAll([kept, heard], 3000);
+        Task.WaitAll([kept, heard], 12000); // the sound comes late when Windows had to switch
     }
 
     /// <summary>
@@ -42,7 +42,7 @@ internal sealed class CrashNote : Window
     {
         try
         {
-            if (Uninstaller.RestoreDefaultDevice(afterCrash: true)) Thread.Sleep(500); // Windows switches
+            if (Uninstaller.RestoreDefaultDevice(afterCrash: true)) Thread.Sleep(6000); // headphones are silent for a while after the switch
             var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Notify System Generic.wav");
             if (File.Exists(file)) { using var player = new System.Media.SoundPlayer(file); player.PlaySync(); }
             else System.Media.SystemSounds.Exclamation.Play();
