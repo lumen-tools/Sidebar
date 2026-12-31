@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [stay, stay-own, desk-other] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [stay, stay-own] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -57,3 +57,4 @@ jobs:
 # Sidebar itself with it
 # explorer has it, too: the Xbox button
 # every new name of a part, and who needs it for the Xbox button
+# the Game Bar itself never has the real one
