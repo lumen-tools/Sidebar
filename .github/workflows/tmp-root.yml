@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [late, stay] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6], what: [stay] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -47,9 +47,9 @@ jobs:
           if('${{ matrix.what }}' -match '^(quiet|stay|service|restart|late)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
           $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          $end=(Get-Date).AddMinutes(47)
+          $null=$p.Handle; $end=(Get-Date).AddMinutes(47)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
-          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
+          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }; Start-Sleep 5; "T EXIT code $($p.ExitCode) at $(Get-Date -Format HH:mm:ss)"; Get-WinEvent -FilterHashtable @{LogName='Application','System';Level=1,2} -MaxEvents 60 -ErrorAction SilentlyContinue | ? { $_.Message -match 'PanelTest|ViGEm|HidHide' } | % { 'T EVENT '+$_.TimeCreated.ToString('HH:mm:ss')+' '+$_.ProviderName+' '+($_.Message -replace '\s+',' ') }
           Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
           Get-Content o.txt | ? { $_ -match '^T PIC' }
           Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
