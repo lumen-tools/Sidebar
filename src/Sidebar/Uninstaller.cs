@@ -52,6 +52,7 @@ internal static class Uninstaller
 
         // 4. Registry keys of Sidebar and its engines.
         try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\lumen-tools\Sidebar", throwOnMissingSubKey: false); } catch { }
+        CrashNote.Forget();
 
         // 5. Data folder (profiles, RTSS copy, engine settings, WebView2 cache, logs). The user's settings stay when the
         //    uninstaller was told to keep them (the default): a new version or a reinstall starts with them.

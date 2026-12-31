@@ -4,12 +4,16 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
+using Windows.Data.Xml.Dom;
+using Windows.UI.Notifications;
 
 namespace Sidebar;
 
 /// <summary>
 /// Says that Sidebar has ended by itself, and starts it again if wanted. Shown by the small process beside Sidebar
-/// (ControllerBridge.Watch). It does not take the focus: a game that runs goes on. It goes away by itself.
+/// (ControllerBridge.Watch). It does not take the focus: a game that runs goes on. It goes away by itself. The same is
+/// kept in Windows' notifications, beside the clock, for whoever could not see it (a game in exclusive fullscreen).
 /// </summary>
 internal sealed class CrashNote : Window
 {
@@ -23,7 +27,31 @@ internal sealed class CrashNote : Window
     {
         if (SidebarRuns()) return;
         Log.Info($"[crash] Sidebar ended by itself: the user is told{(controllerGivenBack ? "" : " (also that a controller is still hidden)")}");
+        Keep(controllerGivenBack ? GivenBack : StillHidden);
         new CrashNote(controllerGivenBack).ShowDialog();
+    }
+
+    public const string WindowsName = "lumen-tools.Sidebar"; // under it, Windows keeps Sidebar's notifications
+    private const string WindowsKey = @"Software\Classes\AppUserModelId\" + WindowsName;
+
+    /// <summary>Into Windows' notifications, without a second pop-up beside the note.</summary>
+    private static void Keep(string text)
+    {
+        try
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(WindowsKey)) key.SetValue("DisplayName", "Sidebar");
+            var xml = new XmlDocument();
+            xml.LoadXml($"<toast><visual><binding template=\"ToastGeneric\"><text>{Heading}</text><text>{text} (Start menu: Open Sidebar)</text></binding></visual><audio silent=\"true\"/></toast>");
+            ToastNotificationManager.CreateToastNotifier(WindowsName).Show(new ToastNotification(xml) { SuppressPopup = true });
+        }
+        catch (Exception ex) { Log.Error("[crash] not in Windows' notifications", ex); }
+    }
+
+    /// <summary>For the uninstaller.</summary>
+    public static void Forget()
+    {
+        try { ToastNotificationManager.History.Clear(WindowsName); } catch { }
+        try { Registry.CurrentUser.DeleteSubKeyTree(WindowsKey, throwOnMissingSubKey: false); } catch { }
     }
 
     public static bool SidebarRuns()
