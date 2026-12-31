@@ -10,8 +10,8 @@ namespace Sidebar;
 /// </summary>
 internal static class PadRights
 {
-    // The group every window manager belongs to (Window Manager\Window Manager Group).
-    private const string Rights = "D:P(D;;FA;;;S-1-5-90-0)(A;;GA;;;WD)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AC)";
+    // The group every window manager belongs to (Window Manager\Window Manager Group); the rest is what Windows gives this device anyway.
+    private const string Rights = "D:P(D;;FA;;;S-1-5-90-0)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1201bf;;;WD)(A;;0x1200a9;;;RC)";
 
     /// <summary>Windows remembers it for this device; it counts from the next time it is plugged in. 0: done, else Windows' error.</summary>
     public static int KeepFromWindows(string instanceId)
