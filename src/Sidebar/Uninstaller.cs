@@ -83,10 +83,11 @@ internal static class Uninstaller
     }
 
     /// <summary>
-    /// Windows still plays to Hi-Fi Cable, where nothing is heard without Sidebar: back to the device before it, else
-    /// the headphones, else the first there is. True if Windows was switched.
+    /// Windows still plays to Hi-Fi Cable, where nothing is heard without Sidebar: back to the device surround
+    /// played on, else the one before it, else the first there is. True if Windows was switched. After a crash not if a
+    /// new Sidebar runs already: it would take the change for the user's choice.
     /// </summary>
-    internal static bool RestoreDefaultDevice()
+    internal static bool RestoreDefaultDevice(bool afterCrash = false)
     {
         try
         {
@@ -98,12 +99,12 @@ internal static class Uninstaller
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppPaths.DataDir, "surround.json")));
-                foreach (var name in new[] { "PreviousDefaultId", "HeadphonesDeviceId" })
+                foreach (var name in new[] { "HeardOnId", "PreviousDefaultId", "HeadphonesDeviceId" })
                     if (doc.RootElement.TryGetProperty(name, out var id)) before.Add(id.GetString());
             }
             catch { } // no surround.json: the first there is
             var back = before.Select(id => there.FirstOrDefault(d => d.ID == id)).FirstOrDefault(d => d is not null) ?? there.FirstOrDefault();
-            if (back is null || !Audio.PolicyConfig.SetDefault(back.ID)) return false;
+            if (back is null || (afterCrash && CrashNote.SidebarRuns()) || !Audio.PolicyConfig.SetDefault(back.ID)) return false;
             Log.Info($"[surround] Windows plays to {back.FriendlyName} again");
             return true;
         }

@@ -42,7 +42,7 @@ internal sealed class CrashNote : Window
     {
         try
         {
-            if (Uninstaller.RestoreDefaultDevice()) Thread.Sleep(500); // Windows switches
+            if (Uninstaller.RestoreDefaultDevice(afterCrash: true)) Thread.Sleep(500); // Windows switches
             var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "Windows Notify System Generic.wav");
             if (File.Exists(file)) { using var player = new System.Media.SoundPlayer(file); player.PlaySync(); }
             else System.Media.SystemSounds.Exclamation.Play();
