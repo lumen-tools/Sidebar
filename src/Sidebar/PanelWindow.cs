@@ -310,18 +310,36 @@ public sealed class PanelWindow : Window
     /// <summary>
     /// The closed panel is never hidden, only off every screen. So Windows took it for the next program when the one in front
     /// was closed or minimized, or the task view went: then an unseen window had the focus, and the controller and the keyboard
-    /// seemed dead. WS_EX_NOACTIVATE keeps Windows from choosing it; it is set whenever the panel is closed. Closed with nobody
-    /// to give the focus to, the panel still has it: hidden for a moment, Windows gives it to the next program itself.
+    /// seemed dead. WS_EX_NOACTIVATE keeps Windows from choosing it; it is set whenever the panel is closed. If it has the focus
+    /// all the same, the next program gets it, else the desktop. (Hiding the panel for a moment did not make Windows do that.)
     /// </summary>
     private void LetGo()
     {
         if (_open || _dialogOpen || _minimizing || _restoring || Native.GetForegroundWindow() != _hwnd) return;
-        ShowWindow(_hwnd, 0 /* SW_HIDE: "hides the window and activates another window" */);
-        ShowWindow(_hwnd, 8 /* SW_SHOWNA */);
-        Log.Info($"[panel] closed, but it had the focus{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
+        var next = NextProgram();
+        var desktop = next == IntPtr.Zero;
+        if (desktop) next = Native.GetShellWindow();
+        if (Native.GetForegroundWindow() != _hwnd) return; // the user was faster
+        if (next != IntPtr.Zero) GiveFocus(next);
+        Log.Info($"[panel] closed, but it had the focus{(desktop ? ", no program is there" : "")}{(RealPad.InXboxMode ? " (Xbox mode)" : "")}: now in front: {ForegroundName()}");
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int how);
+    /// <summary>The first window of another program that is to be seen, from the front to the back. Zero if there is none.</summary>
+    private IntPtr NextProgram()
+    {
+        const long never = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT; // overlays, too
+        var h = _hwnd;
+        for (var i = 0; i < 500 && (h = GetWindow(h, 2 /* GW_HWNDNEXT */)) != IntPtr.Zero; i++)
+        {
+            if (!IsWindowVisible(h) || Native.IsIconic(h) || !IsWindowEnabled(h) || (Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64() & never) != 0) continue;
+            if (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) continue;
+            if (!Native.GetWindowRect(h, out var r) || r.Right <= r.Left || r.Bottom <= r.Top || Native.MonitorFromWindow(h, 0) == IntPtr.Zero) continue; // off every screen
+            if (Native.PidOf(h) == (uint)Environment.ProcessId || Native.IsWindowsOwn(h) || HelperOf(h) is not null) continue;
+            return h;
+        }
+        return IntPtr.Zero;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
 
     /// <summary>It got the focus although it is closed. A moment later: whoever gives it back to a game goes first.</summary>
     private async void LetGoSoon()
@@ -790,9 +808,10 @@ public sealed class PanelWindow : Window
         { "HWiNFO64", "HWiNFO32", "RTSS", "EncoderServer", "EncoderServer64", "RTSSHooksLoader", "RTSSHooksLoader64", "LosslessScaling", "LTMangoHudWindows", "LiveMeter", "WinGlass" };
 
     /// <summary>The process of the window in front if it is one Sidebar runs itself (or nothing is in front).</summary>
-    private static string? HelperInFront()
+    private static string? HelperInFront() => HelperOf(Native.GetForegroundWindow());
+
+    private static string? HelperOf(IntPtr front)
     {
-        var front = Native.GetForegroundWindow();
         if (front == IntPtr.Zero) return "no window";
         Native.GetWindowThreadProcessId(front, out var pid);
         try
@@ -800,8 +819,7 @@ public sealed class PanelWindow : Window
             using var p = System.Diagnostics.Process.GetProcessById((int)pid);
             if (p.Id == Environment.ProcessId) return null;
             if (Helpers.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase)) return p.ProcessName;
-            string? path = null;
-            try { path = p.MainModule?.FileName; } catch { }
+            var path = Native.GetProcessPath(pid); // not MainModule: that reads the memory of the process, and it can be a game
             if (path is not null && (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) ||
                                      path.StartsWith(AppPaths.DataDir, StringComparison.OrdinalIgnoreCase)))
                 return p.ProcessName;
