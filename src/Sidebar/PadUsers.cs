@@ -56,8 +56,12 @@ internal static class PadUsers
         return Native.IsIconic(window) || Native.GetWindowRect(window, out var r) && r.Right - r.Left >= 640 && r.Bottom - r.Top >= 360;
     }
 
+    /// <summary>For tests: a game that does not tell.</summary>
+    internal static Func<uint, bool>? Closed { get; set; }
+
     private static bool? Uses(uint pid)
     {
+        if (Closed?.Invoke(pid) == true) return null;
         var process = OpenProcess(0x0410 /* query, read */, false, pid);
         if (process == IntPtr.Zero) return null; // a protected game does not tell
         try
