@@ -289,13 +289,32 @@ internal static class DriverPad
         return CM_Get_Device_Interface_List_SizeW(out var length, ref of, instanceId, 1 /* all, not only those that are there */) == 0 && length > 1;
     }
 
-    /// <summary>The device this one belongs to (null: not told).</summary>
+    /// <summary>When Windows saw this device connect the last time, UTC (null: not told).</summary>
+    public static DateTime? ConnectedAt(string instanceId)
+    {
+        var key = new PropertyKey { Set = new("83DA6326-97A6-4088-9453-A1923F573B29"), Id = 102 }; // DEVPKEY_Device_LastArrivalDate
+        var size = 8;
+        return CM_Locate_DevNodeW(out var node, instanceId, 0) == 0 && CM_Get_DevNode_PropertyW(node, ref key, out var type, out var time, ref size, 0) == 0
+            && type == 0x10 /* a time */ ? DateTime.FromFileTimeUtc(time) : null;
+    }
+
+    /// <summary>A USB hub: with whatever else is plugged into it, no part of a controller.</summary>
+    public static bool IsHub(string instanceId)
+    {
+        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Service)?.Contains("hub", StringComparison.OrdinalIgnoreCase) == true; }
+        catch { return false; }
+    }
+
+    /// <summary>The device this one belongs to (null: not told, or it is at a hub itself).</summary>
     public static string? ParentOf(string instanceId)
     {
-        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent ? parent : null; }
+        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent && !IsHub(parent) ? parent : null; }
         catch { return null; }
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct PropertyKey { public Guid Set; public uint Id; }
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string id, uint flags);
+    [DllImport("cfgmgr32.dll")] private static extern int CM_Get_DevNode_PropertyW(uint node, ref PropertyKey key, out uint type, out long value, ref int size, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_List_SizeW(out int length, ref Guid of, string? device, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_Interface_ListW(ref Guid of, string? device, [Out] char[] names, int length, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint create, uint flags, IntPtr template);

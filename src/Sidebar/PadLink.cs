@@ -36,7 +36,7 @@ internal static class PadLink
                 if (!at.StartsWith("USB\\VID_", StringComparison.OrdinalIgnoreCase) || at.Contains("&MI_", StringComparison.OrdinalIgnoreCase) || at.Contains("&IG_", StringComparison.OrdinalIgnoreCase)) continue;
                 // Receivers (Xbox 360 wireless, Xbox Wireless Adapter): the port is the receiver's, with every controller on it.
                 if (new[] { "PID_0719", "PID_0291", "PID_02A9", "PID_02E6", "PID_02FE" }.Any(p => at.Contains(p, StringComparison.OrdinalIgnoreCase))) return null;
-                return at;
+                return DriverPad.IsHub(at) ? null : at;
             }
         }
         catch { }
