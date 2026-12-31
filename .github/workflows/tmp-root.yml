@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [late, stay, plugold, plugnew] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [late, stay, plugold, plugmid, plugnew] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -46,7 +46,7 @@ jobs:
           $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force)); net localgroup PadOutside /add
           if('${{ matrix.what }}' -match '^(quiet|stay|service|restart|late)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
           net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
-          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real';plugold='plug old';plugnew='plug new'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real';plugold='plug old';plugmid='plug mid';plugnew='plug new'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
           $null=$p.Handle; $end=(Get-Date).AddMinutes(47)
           while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
           if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }; Start-Sleep 5; "T EXIT code $($p.ExitCode) at $(Get-Date -Format HH:mm:ss)"; Get-WinEvent -FilterHashtable @{LogName='Application','System';Level=1,2} -MaxEvents 60 -ErrorAction SilentlyContinue | ? { $_.Message -match 'PanelTest|ViGEm|HidHide' } | % { 'T EVENT '+$_.TimeCreated.ToString('HH:mm:ss')+' '+$_.ProviderName+' '+($_.Message -replace '\s+',' ') }
