@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [two-vlostself, two-vlostselfold, two-vpanself, focus, real, xbox-tworeal, two, late, stay, crash] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [two-vlostself, two-vpanself, two-vtaptouchtileself, real, plain-real, stay, plain-stay] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -13,6 +13,8 @@ jobs:
       - if: startsWith(matrix.what, 'fix')
         shell: cmd
         run: copy /y src\PanelTest\PadKeysNew.txt src\Sidebar\PadKeys.cs
+      - if: startsWith(matrix.what, 'plain')
+        run: git checkout origin/v2.5.2-controller -- src/Sidebar/PanelShortcut.cs src/Sidebar/GamepadCursor.cs
       - if: startsWith(matrix.what, 'prev')
         run: git checkout 827c69aced819edbc3d06534a5fb3025495cd873 -- src/Sidebar/PanelWindow.cs
       - if: startsWith(matrix.what, 'new')
@@ -48,7 +50,7 @@ jobs:
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe
           $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
-          function Tell($t){ $script:n++; Write-Host $t; if($t -notmatch "^T (BAD|EXC|TIMEOUT|SUM)" -and $t -notmatch "END$" -and "${{ matrix.what }}" -notmatch "two"){ return }; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
+          function Tell($t){ $script:n++; Write-Host $t; if($t -notmatch "^T (BAD|EXC|TIMEOUT|SUM)" -and $t -notmatch "END$|P5 " -and "${{ matrix.what }}" -notmatch "two"){ return }; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
           if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
           $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force)); net localgroup PadOutside /add
           if('${{ matrix.what }}' -match '^(quiet|stay|service|restart|late)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
