@@ -126,9 +126,30 @@ internal sealed class ControllerBridge : IDisposable
         if (args.Length < 2 || !int.TryParse(args[1], out var pid)) return 1;
         try { using var sidebar = Process.GetProcessById(pid); sidebar.WaitForExit(); } catch { }
         if (Fresh(KeptMarker, 10)) return 0;
-        ShowAgainAfterCrash();
-        if (CrashLog.Left() && !Fresh(UpdateMarker, 10)) CrashNote.Tell();
+        var givenBack = GiveBackAfterCrash();
+        if (CrashLog.Left() && !Fresh(UpdateMarker, 10)) CrashNote.Tell(givenBack);
         return 0;
+    }
+
+    /// <summary>
+    /// Shows the controllers again and looks whether they are. If not, what was hidden stays written down: the next Sidebar
+    /// takes it over (TakeOver) and gives it back when it ends.
+    /// </summary>
+    private static bool GiveBackAfterCrash()
+    {
+        string[] lines = [];
+        try { if (File.Exists(StateFile)) lines = File.ReadAllLines(StateFile); } catch { }
+        ShowAgainAfterCrash();
+        if (!lines.Any(l => l.Contains('\\') && !l.StartsWith("app:")) || !HidHideInstalled()) return true; // none was hidden
+        try
+        {
+            var hh = HidHide();
+            if (!hh.IsActive || !hh.BlockedInstanceIds.Intersect(lines, StringComparer.OrdinalIgnoreCase).Any()) return true;
+        }
+        catch (Exception ex) { Log.Error("[controller] HidHide does not say what is hidden", ex); }
+        try { File.WriteAllLines(StateFile, lines); } catch (Exception ex) { Log.Error("[controller] hidden controllers", ex); }
+        Log.Info("[controller] a controller is still hidden after the crash: the next Sidebar takes it over");
+        return false;
     }
 
     /// <summary>Windows itself: its window manager steers its surfaces with the controller, its shell opens the Game Bar with the Xbox button.</summary>
@@ -138,6 +159,7 @@ internal sealed class ControllerBridge : IDisposable
     public static void StartWatcher()
     {
         if (_watched) return;
+        try { File.Delete(UpdateMarker); } catch { } // of the update before this start: it would keep the note back
         try { using var p = Process.Start(new ProcessStartInfo(UiAccess.StarterExe, $"--watch {Environment.ProcessId}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory }); _watched = true; }
         catch (Exception ex) { Log.Error("[controller] no watcher", ex); }
     }

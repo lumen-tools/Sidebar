@@ -14,14 +14,16 @@ namespace Sidebar;
 internal sealed class CrashNote : Window
 {
     public const string Heading = "Sidebar has stopped unexpectedly";
+    public const string GivenBack = "Your controller works as it does without Sidebar. A game that is running may have to be started again to find it.";
+    public const string StillHidden = "Your controller could not be given back to Windows, so games may not find it. Start Sidebar again to use it in games.";
     private const int Seconds = 60;
 
     /// <summary>Waits until the note is closed. Not if a Sidebar runs again already.</summary>
-    public static void Tell()
+    public static void Tell(bool controllerGivenBack)
     {
         if (SidebarRuns()) return;
-        Log.Info("[crash] Sidebar ended by itself: the user is told");
-        new CrashNote().ShowDialog();
+        Log.Info($"[crash] Sidebar ended by itself: the user is told{(controllerGivenBack ? "" : " (also that a controller is still hidden)")}");
+        new CrashNote(controllerGivenBack).ShowDialog();
     }
 
     private static bool SidebarRuns()
@@ -31,7 +33,7 @@ internal sealed class CrashNote : Window
         return true;
     }
 
-    private CrashNote()
+    private CrashNote(bool controllerGivenBack)
     {
         Title = Heading;
         WindowStyle = WindowStyle.None;
@@ -55,7 +57,7 @@ internal sealed class CrashNote : Window
                 Children =
                 {
                     Text(Heading, 16, FontWeights.SemiBold),
-                    Text("Your controller works as it does without Sidebar. A game that is running may have to be started again to find it.", 13, FontWeights.Normal),
+                    Text(controllerGivenBack ? GivenBack : StillHidden, 13, FontWeights.Normal),
                     new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { start, close } },
                 },
             },
