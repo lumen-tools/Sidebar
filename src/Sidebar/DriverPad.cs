@@ -298,10 +298,17 @@ internal static class DriverPad
             && type == 0x10 /* a time */ ? DateTime.FromFileTimeUtc(time) : null;
     }
 
-    /// <summary>The device this one belongs to (null: not told).</summary>
+    /// <summary>A USB hub: with whatever else is plugged into it, no part of a controller.</summary>
+    public static bool IsHub(string instanceId)
+    {
+        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Service)?.Contains("hub", StringComparison.OrdinalIgnoreCase) == true; }
+        catch { return false; }
+    }
+
+    /// <summary>The device this one belongs to (null: not told, or it is at a hub itself).</summary>
     public static string? ParentOf(string instanceId)
     {
-        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent ? parent : null; }
+        try { return PnPDevice.GetDeviceByInstanceId(instanceId, DeviceLocationFlags.Phantom).GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent && !IsHub(parent) ? parent : null; }
         catch { return null; }
     }
 

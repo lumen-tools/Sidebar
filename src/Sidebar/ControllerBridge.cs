@@ -205,7 +205,9 @@ internal sealed class ControllerBridge : IDisposable
             StartWatcher(); // before anything is hidden
             ListenFirst();
             HideKnown();
-            if (tookOver && _hidden.Any(id => SonyPad.Kind(id) == 0) && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; if (_cloaked) _seenUntil.Clear(); HideKnown(xbox: true); Log.Info(HiddenText); } // nobody has had them
+            var connected = tookOver ? RealIds().Where(id => SonyPad.Kind(id) == 0).ToList() : new();
+            var stillHidden = connected.Count > 0 && !connected.Except(_hidHide.BlockedInstanceIds, StringComparer.OrdinalIgnoreCase).Any();
+            if (stillHidden && !RealPad.InXboxMode) { _hidHide.IsActive = true; HideRealControllers(); _hiddenSince = 0; if (_cloaked) _seenUntil.Clear(); HideKnown(xbox: true); Log.Info(HiddenText); } // nobody has had them
             else _first = true; // on the thread below: it can take a second
             using (new ViGEmClient()) { } // answers, or it cannot start
             SystemEvents.PowerModeChanged += OnPower;
@@ -231,6 +233,7 @@ internal sealed class ControllerBridge : IDisposable
     private void HideUnlessUsed()
     {
         _xbox = RealPad.InXboxMode;
+        _gameKnown = false; // looked at anew
         if (_xbox)
         {
             var shown = ShowXbox();
@@ -376,7 +379,13 @@ internal sealed class ControllerBridge : IDisposable
     {
         // _first: Sidebar has just started, and hides everything itself in a moment.
         if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || !IsOwn(id)) return;
-        lock (_list) if (_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return; // it had gone while a game ran
+        bool hidden;
+        lock (_list) hidden = _hidden.Contains(id, StringComparer.OrdinalIgnoreCase);
+        if (hidden) // before it came: a game runs
+        {
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1500); Log.Info($"[controller] {id} is on, hidden before that: Windows {(RawPad.Knows(id) ? "listens to it" : "does not listen to it, its shortcut may not work in Xbox mode until it is switched on without a game")}"); });
+            return;
+        }
         var began = Environment.TickCount64;
         if (GameRuns()) return; // hidden as always, once it has settled (Add): the game may have it by then, and Add sees to that
         while (!RawPad.Knows(id) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
@@ -582,7 +591,7 @@ internal sealed class ControllerBridge : IDisposable
         void Take(PnPDevice device)
         {
             ids.Add(device.InstanceId);
-            if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent) ids.Add(parent);
+            if (device.GetProperty<string>(DevicePropertyKey.Device_Parent) is { Length: > 0 } parent && !DriverPad.IsHub(parent)) ids.Add(parent);
         }
     }
 
@@ -652,7 +661,7 @@ internal sealed class ControllerBridge : IDisposable
                 if (game) HideKnown(xbox: true, game: true);
                 else if (!_xbox && !_leftAlone && GameRuns()) { _askedKnown = Environment.TickCount64 + 4000; return; } // not quite ended
                 else ShowAbsent();
-                _gameKnown = game;
+                _gameKnown = game && !_xbox;
             }
             catch (Exception ex) { Log.Error("[controller] known controllers", ex); }
             finally { Interlocked.Exchange(ref _hidingKnown, 0); }
