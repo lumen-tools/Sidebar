@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [late, stay, plugold, plugmid, plugnew] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [late, stay] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -64,3 +64,4 @@ jobs:
 # and what worked before
 # once more, quiet first
 # the whole test, final
+# the focus
