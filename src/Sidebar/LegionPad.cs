@@ -15,7 +15,7 @@ namespace Sidebar;
 ///
 /// That Windows keeps the input back is seen from the Xbox part: it sends 250 reports a second, pressed or not, and falls silent.
 /// Which button is which is known from hhd (Handheld Daemon). It is checked against the driver in every normal use, and a button that
-/// does not agree is left out. The sticks are not used before their places in the report have shown themselves the same way.
+/// does not agree is left out. The places of the sticks are known from hhd and InputPlumber, and checked the same way.
 /// </summary>
 internal static class LegionPad
 {
@@ -117,13 +117,14 @@ internal static class LegionPad
 
     // ---------- the sticks ----------
     //
-    // Four bytes, -128 to 127, 0 in the middle. Which of them is which axis, and which way round, differs from one source to the
-    // other: each axis starts with all eight possibilities, and what the driver tells rules them out until one is left.
+    // Four bytes, -128 to 127, 0 in the middle: left X, left Y, right X, right Y, up is positive as in Windows (hhd and
+    // InputPlumber, which steers this controller on Linux). So they work from the first moment. Should the driver tell otherwise,
+    // the axis starts again with all eight possibilities, and what the driver tells rules them out until one is left.
 
     private const int FirstStick = 5, All = 0xFF, Enough = 10; // reports with the stick pushed: 80 ms
     private static string File_ => Path.Combine(AppPaths.DataDir, "legion-sticks.txt");
-    private static readonly int[] Possible = [All, All, All, All];
-    private static readonly int[] Samples = new int[4];
+    private static readonly int[] Possible = [1 << 0, 1 << 2, 1 << 4, 1 << 6]; // bit: 2 * which of the four bytes, 1 more: the other way round
+    private static readonly int[] Samples = [Enough, Enough, Enough, Enough];
     private static readonly int[] StickAt = new int[4];
     private static readonly long[] StickSince = new long[4];
     private static readonly int[] OwnAt = new int[4];
