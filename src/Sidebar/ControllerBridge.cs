@@ -196,8 +196,9 @@ internal sealed class ControllerBridge : IDisposable
             foreach (var exe in new[] { Environment.ProcessPath, UiAccess.MainExe, UiAccess.StarterExe }.Concat(Windows).Distinct(StringComparer.OrdinalIgnoreCase))
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && !_hidHide.ApplicationPaths.Contains(exe, StringComparer.OrdinalIgnoreCase))
                 {
-                    _hidHide.AddApplicationPath(exe);
                     _allowed.Add(exe);
+                    SaveState(); // first: should Sidebar crash in between, it is taken out again
+                    _hidHide.AddApplicationPath(exe);
                 }
             SaveState();
             StartWatcher(); // before anything is hidden
