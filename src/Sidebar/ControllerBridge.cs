@@ -250,6 +250,7 @@ internal sealed class ControllerBridge : IDisposable
         var before = _leftAlone;
         HideRealControllers();
         _hidHide!.IsActive = true;
+        if (_first && !_wasActive) foreach (var id in RealIds()) WasSeen(id); // also one that was in the list already, while HidHide was off
         _leftAlone = _users.Count > 0 && !TakeFromLaunchers();
         if (_leftAlone)
         {
@@ -371,11 +372,12 @@ internal sealed class ControllerBridge : IDisposable
     private void Came(string id)
     {
         // _first: Sidebar has just started, and hides everything itself in a moment.
-        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode || !IsOwn(id)) return;
+        if (!_running || _suspended || _first || _xbox || _leftAlone || RealPad.InXboxMode) return;
+        var own = IsOwn(id);
+        if (!own && !GameRuns()) return; // hidden once it has settled (Add). A game that runs would have opened it by then.
         lock (_list) if (_hidden.Contains(id, StringComparer.OrdinalIgnoreCase)) return; // it had gone while a game ran
         var began = Environment.TickCount64;
-        if (GameRuns()) return; // hidden as always, once it has settled (Add): the game may have it by then, and Add sees to that
-        while (!RawPad.Knows(id) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
+        while (own && !RawPad.Knows(id) && Environment.TickCount64 - began < 1500) Thread.Sleep(1);
         var known = RawPad.Knows(id);
         var parent = DriverPad.ParentOf(id);
         lock (_list)
@@ -389,11 +391,11 @@ internal sealed class ControllerBridge : IDisposable
             }
             SaveState();
         }
-        if (parent is not null) _parents[id] = parent;
-        Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(known ? "Windows listens to it" : "Windows does not listen to it: its shortcut may not work in Xbox mode")}");
+        if (own && parent is not null) _parents[id] = parent;
+        Log.Info($"[controller] {id} is on, hidden after {Environment.TickCount64 - began} ms, {(!own ? "a game runs" : known ? "Windows listens to it" : "Windows does not listen to it: its shortcut may not work in Xbox mode")}");
         // Whoever was quick enough to open it meanwhile (Steam) is parted from it.
         Thread.Sleep(300);
-        lock (_taking) { if (PadUsers.Find().Count > 0 && !TakeFromLaunchers()) _unparted[id] = true; }
+        lock (_taking) { if (PadUsers.Find().Count > 0 && !TakeFromLaunchers() && own) _unparted[id] = true; }
     }
 
     private readonly object _taking = new();
@@ -513,7 +515,8 @@ internal sealed class ControllerBridge : IDisposable
 
     // A game can have a real controller if both were there before that one was hidden: its virtual one is silent while the game is
     // in front. Only that one, and only until it connects anew (switched off and on, sleep): what a game had open is dead then.
-    private readonly ConcurrentDictionary<string, DateTime> _seenUntil = new(StringComparer.OrdinalIgnoreCase); // when it was hidden, UTC
+    private readonly ConcurrentDictionary<string, (DateTime Until, DateTime? Connected)> _seenUntil = new(StringComparer.OrdinalIgnoreCase); // when it was hidden, and since when it was connected then (UTC)
+    private void WasSeen(string id) => _seenUntil[id] = (DateTime.UtcNow, DriverPad.ConnectedAt(id));
     private readonly bool[] _gameHasReal = new bool[4];
     private long _askedGame;
     private void AskWhatGameHas()
@@ -527,7 +530,13 @@ internal sealed class ControllerBridge : IDisposable
             try { using var p = Process.GetProcessById((int)front); started = p.StartTime.ToUniversalTime(); } catch { } // ended just now
         for (var place = 0; place < 4; place++)
         {
-            var has = started is { } since && DriverPad.IdOf(place) is { } id && _seenUntil.TryGetValue(id, out var until) && since < until && !(DriverPad.ConnectedAt(id) > until);
+            var has = false;
+            if (started is { } since)
+            {
+                if (DriverPad.IdOf(place) is not { } id) continue; // away for a moment: told when it is back
+                has = _seenUntil.TryGetValue(id, out var seen) && since < seen.Until
+                    && !(seen.Connected is { } then && DriverPad.ConnectedAt(id) is { } last && last != then);
+            }
             if (has == _gameHasReal[place]) continue;
             _gameHasReal[place] = has;
             Log.Info($"[controller] place {place + 1}: {(has ? "the game in front can have the real controller: the virtual one is silent" : "the virtual controller works again")}");
@@ -619,7 +628,7 @@ internal sealed class ControllerBridge : IDisposable
                 if (sonyOnly && SonyPad.Kind(id) == 0) continue;
                 if (blocked.Contains(id)) continue; // hidden already, or the user's own entry
                 _hidHide.AddBlockedInstanceId(id);
-                _seenUntil[id] = DateTime.UtcNow;
+                WasSeen(id);
                 _hidden.Add(id);
                 if (SonyPad.Kind(id) > 0) Remember(id);
                 added = true;
