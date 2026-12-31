@@ -2109,10 +2109,12 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         _reconnectTimer?.Dispose();
         _asioTimer?.Dispose();
         Asio.Dispose();
+        var on = false;
         try
         {
             _audio.Invoke(() =>
             {
+                on = _running is not null;
                 StopStreams();
                 _running = null;
             });
@@ -2121,6 +2123,6 @@ internal sealed class SurroundEngine : IEngine, IDisposable, IDesktopCounterpart
         catch { }
         // With surround on, Windows would go on playing to Hi-Fi Cable, where nothing is heard without Sidebar. The next start
         // turns surround on again, as after a crash. Not when Windows ends: there is no time for it, and nobody listens.
-        if (!ControllerBridge.SessionEnds) Uninstaller.RestoreDefaultDevice();
+        if (on && !ControllerBridge.SessionEnds) Uninstaller.RestoreDefaultDevice();
     }
 }
