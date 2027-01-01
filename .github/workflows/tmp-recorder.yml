@@ -15,6 +15,7 @@ jobs:
           $dir='C:\Recorder'; New-Item -ItemType Directory $dir | Out-Null
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ "/out:$dir\TaskViewRecorder.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll .github\workflows\TaskViewRecorder.cs
           if($LASTEXITCODE){ exit 1 }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:C:\RecorderHelper.exe .github\workflows\RecorderHelper.cs
           Add-Type -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p); [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();'
           function Send-Keys([byte[]]$k){ foreach($x in $k){ [T.U]::keybd_event($x,0,0,0); Start-Sleep -Milliseconds 40 }; [array]::Reverse($k); foreach($x in $k){ [T.U]::keybd_event($x,0,2,0); Start-Sleep -Milliseconds 40 } }
           $n=Start-Process notepad -PassThru; Start-Sleep 5
@@ -22,16 +23,18 @@ jobs:
           Start-Process "$dir\TaskViewRecorder.exe"; Start-Sleep 5; $dir="$env:LOCALAPPDATA\Programs\Task View Recorder"; $p=Get-Process TaskViewRecorder; $u=Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskViewRecorder; "installed: $($p.Path), $($u.DisplayName), $($u.UninstallString)"
           foreach($i in 1..3){ Send-Keys 0x5B,0x09; Start-Sleep 3; Send-Keys 0x5B,0x09; Start-Sleep 3 } # opened, closed with the keys
           $game=[T.U]::GetForegroundWindow()
-          foreach($i in 1..4){ Send-Keys 0x5B,0x09; Start-Sleep 3 # opened, closed by a program
-            $own=[T.U]::GetCurrentThreadId(); $its=[T.U]::GetWindowThreadProcessId([T.U]::GetForegroundWindow(),0); $null=[T.U]::AttachThreadInput($own,$its,$true); $null=[T.U]::SetForegroundWindow($game); $null=[T.U]::AttachThreadInput($own,$its,$false); Start-Sleep 3 }
+          foreach($i in 1..4){ Send-Keys 0x5B,0x09; Start-Sleep 3; # opened, closed by a program
+            Start-Process C:\RecorderHelper.exe "close $game"; Start-Sleep 3 }
+          Start-Process C:\RecorderHelper.exe ghost; Start-Sleep 5; $desk=@((Get-Content "$dir\task-view-log.txt") -match "BEHIND").Count # the desktop: nothing
+          Stop-Process $p.Id; Start-Sleep 1; $p=Start-Process $p.Path --pretend-xbox -PassThru; Start-Sleep 3; Start-Process C:\RecorderHelper.exe ghost; Start-Sleep 5
           Start-Process cmd '/c exit' -WindowStyle Hidden; $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 20; $p.Refresh(); $cpu=$p.TotalProcessorTime.TotalMilliseconds-$c
           $p.Refresh(); "running: $(!$p.HasExited), processor time in 20 idle seconds: $cpu ms, memory: $([int]($p.PrivateMemorySize64/1MB)) MB"
-          "autostart: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).'Task View Recorder')"
+          "autostart: $((Get-ScheduledTask "Task View Recorder").State)"
           $log=Get-Content "$dir\task-view-log.txt"; $log
-          $s="opened $(@($log -match 'VIEW OPEN').Count), closed $(@($log -match 'VIEW CLOSED').Count), by itself $(@($log -match 'BY ITSELF').Count), keys $(@($log -match 'KEY ').Count), cpu $([int]$cpu) ms/20 s, $([int]($p.PrivateMemorySize64/1MB)) MB, running $(!$p.HasExited)"
+          $s="opened $(@($log -match 'VIEW OPEN').Count), closed $(@($log -match 'VIEW CLOSED').Count), by itself $(@($log -match 'BY ITSELF').Count), behind on the desktop $desk, in Xbox mode $(@($log -match "BEHIND").Count), keys $(@($log -match 'KEY ').Count), cpu $([int]$cpu) ms/20 s, $([int]($p.PrivateMemorySize64/1MB)) MB, running $(!$p.HasExited)"
           $s; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=recorder-001" -f "description=$s" | Out-Null
-          $k=0; foreach($l in ($log -match 'VIEW|watching|KEY .*down|cmd.exe')){ $k++; $d=$l.Substring(14); if($d.Length -gt 138){ $d=$d.Substring(0,138) }; if($k -le 60){ gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=recorder-line-$($k.ToString('00'))" -f "description=$d" | Out-Null } }
+          $k=0; foreach($l in ($log -match 'VIEW|watching|cmd.exe|START ')){ $k++; $d=$l.Substring(14); if($d.Length -gt 138){ $d=$d.Substring(0,138) }; if($k -le 60){ gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=recorder-line-$($k.ToString('00'))" -f "description=$d" | Out-Null } }
           cmd /c $u.QuietUninstallString; Start-Sleep 7
-          $s="after uninstalling: running $([bool](Get-Process TaskViewRecorder -ErrorAction SilentlyContinue)), folder $(Test-Path $dir), entry $(Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskViewRecorder), autostart $([bool](Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).'Task View Recorder')"
+          $s="after uninstalling: running $([bool](Get-Process TaskViewRecorder -ErrorAction SilentlyContinue)), folder $(Test-Path $dir), entry $(Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskViewRecorder), autostart $([bool](Get-ScheduledTask "Task View Recorder" -ErrorAction SilentlyContinue))"
           $s; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=recorder-002" -f "description=$s" | Out-Null
           Stop-Process $n.Id -ErrorAction SilentlyContinue; exit 0

@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 static class TaskViewRecorder
 {
-    const string Name = "Task View Recorder", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Name = "Task View Recorder";
     const long MaxBytes = 16 * 1024 * 1024; // then the file before it is replaced: never more than twice this
     const string Uninstall = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskViewRecorder";
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Task View Recorder");
@@ -23,7 +23,7 @@ static class TaskViewRecorder
     static readonly object Gate = new object();
     static WinEventProc onFront; static HookProc onKey; // kept, or they would be collected
     static IntPtr keyHook;
-    static ToolStripMenuItem state, auto;
+    static ToolStripMenuItem state;
 
     static IntPtr front; static bool view; static long viewSince, lastKey; static string lastKeyText = "none"; static int opened, suspicious;
    
@@ -33,21 +33,19 @@ static class TaskViewRecorder
     static void Main(string[] args)
     {
         if (Array.IndexOf(args, "--uninstall") >= 0) { Remove(Array.IndexOf(args, "--quiet") >= 0); return; }
-        if (!string.Equals(Application.ExecutablePath, Installed, StringComparison.OrdinalIgnoreCase)) { Install(); return; }
+        if (!string.Equals(Application.ExecutablePath, Installed, StringComparison.OrdinalIgnoreCase)) { if (Elevated(args, "")) Install(); return; }
         bool first;
         using (var one = new Mutex(true, @"Local\TaskViewRecorder", out first))
         {
             if (!first) return;
             Application.EnableVisualStyles();
-            Write("START version 2, Windows " + Environment.OSVersion.Version);
+            pretendXbox = Array.IndexOf(args, "--pretend-xbox") >= 0;
+            Write("START version 3, Windows " + Environment.OSVersion.Version);
             var menu = new ContextMenuStrip();
             state = new ToolStripMenuItem("Running") { Enabled = false };
-            auto = new ToolStripMenuItem("Start with Windows") { Checked = IsAuto() };
-            auto.Click += delegate { SetAuto(!auto.Checked); auto.Checked = IsAuto(); };
             menu.Items.Add(state);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open folder", null, delegate { Process.Start("explorer.exe", "\"" + Folder.TrimEnd('\\') + "\""); });
-            menu.Items.Add(auto);
             menu.Items.Add("Exit", null, delegate { Application.Exit(); });
             using (var tray = new NotifyIcon { Icon = MakeIcon(), Text = Name, ContextMenuStrip = menu, Visible = true })
             {
@@ -59,7 +57,7 @@ static class TaskViewRecorder
                 Front(GetForegroundWindow(), 0);
                 // Besides the events: a change that Windows does not tell of.
                 var look = new System.Windows.Forms.Timer { Interval = 100 };
-                look.Tick += delegate { var now = GetForegroundWindow(); if (now != front) Front(now, 0); };
+                look.Tick += delegate { var now = GetForegroundWindow(); if (now != front) Front(now, 0); LookBehind(); };
                 look.Start();
                 Application.Run();
                 if (hook != IntPtr.Zero) UnhookWinEvent(hook);
@@ -90,23 +88,52 @@ static class TaskViewRecorder
                 k.SetValue("QuietUninstallString", "\"" + Installed + "\" --uninstall --quiet");
                 k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1); k.SetValue("EstimatedSize", 40);
             }
-            SetAuto(true);
-            Process.Start(Installed);
+            // A task, not the Run key: Windows leaves that one out while it starts into Xbox mode.
+            var xml = Path.Combine(Path.GetTempPath(), "task-view-recorder.xml");
+            File.WriteAllText(xml, TaskXml(), Encoding.Unicode);
+            var failed = Schtasks("/create /f /tn \"" + Name + "\" /xml \"" + xml + "\"");
+            File.Delete(xml);
+            if (failed != 0) throw new Exception("the autostart could not be set (" + failed + ")");
+            Schtasks("/run /tn \"" + Name + "\"");
         }
         catch (Exception ex) { MessageBox.Show("Could not be installed: " + ex.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    /// <summary>Setting and removing the autostart needs an administrator: asked once, the recorder itself runs without.</summary>
+    static bool Elevated(string[] args, string more)
+    {
+        if (new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return true;
+        try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, (string.Join(" ", args) + more).Trim()) { Verb = "runas", UseShellExecute = true }); } catch { }
+        return false;
+    }
+
+    static int Schtasks(string what)
+    {
+        using (var p = Process.Start(new ProcessStartInfo("schtasks.exe", what) { UseShellExecute = false, CreateNoWindow = true })) { p.WaitForExit(); return p.ExitCode; }
+    }
+
+    static string TaskXml()
+    {
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
+            + "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId></LogonTrigger></Triggers>"
+            + "<Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
+            + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
+            + "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>"
+            + "<Actions Context=\"Author\"><Exec><Command>" + System.Security.SecurityElement.Escape(Installed) + "</Command></Exec></Actions></Task>";
     }
 
     static void Remove(bool quiet)
     {
         if (!quiet && MessageBox.Show("Remove " + Name + " and everything it has recorded?", Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        if (!Elevated(new[] { "--uninstall", "--quiet" }, "")) return;
         EndRunning();
-        SetAuto(false);
+        Schtasks("/delete /f /tn \"" + Name + "\"");
         Registry.CurrentUser.DeleteSubKeyTree(Uninstall, false);
         foreach (var f in new[] { LogFile, OldFile }) try { File.Delete(f); } catch { }
         // The program itself can only go once it has ended.
         Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 3 127.0.0.1 >nul & del /q \"" + Installed + "\" & rmdir \"" + Folder + "\"")
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
-        if (!quiet) MessageBox.Show(Name + " has been removed.", Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     static void EndRunning()
@@ -135,7 +162,7 @@ static class TaskViewRecorder
         if (isView && !view)
         {
             view = true; viewSince = Stopwatch.GetTimestamp(); opened++;
-            Write("VIEW OPEN   " + name + late + ", last key: " + Ago(lastKey, lastKeyText));
+            Write("VIEW OPEN   " + (InXboxMode() ? "Xbox mode, " : "desktop, ") + name + late + ", last key: " + Ago(lastKey, lastKeyText));
         }
         else if (!isView && view && window == IntPtr.Zero) { Write("FRONT       nobody, under the view"); front = IntPtr.Zero; }
         else if (!isView && view)
@@ -151,7 +178,7 @@ static class TaskViewRecorder
                 + ", last touch, mouse or key: " + input + " ms ago");
         }
         else Write("FRONT       " + name + late);
-        try { state.Text = "Opened " + opened + " times, closed by itself: " + suspicious; } catch { }
+        ShowState();
     }
 
     static bool IsView(IntPtr window)
@@ -159,6 +186,44 @@ static class TaskViewRecorder
         var c = ClassOf(window);
         return c == "ShellUXFrameWindowClass" || c == "XamlExplorerHostIslandWindow" || c == "MultitaskingViewFrame";
     }
+
+    // ---------- Xbox mode: the view is to be seen, but another window has the focus, and the controller steers the game ----------
+    // On the desktop that is normal and not written down.
+
+    static bool pretendXbox; // for the check of this program
+    static bool InXboxMode() { if (pretendXbox) return true; try { return IsGamingFullScreenExperienceActive() != 0; } catch { return false; } }
+
+    static long behindSince; static bool behindTold; static int behind;
+
+    static void LookBehind()
+    {
+        var shown = view || !InXboxMode() ? IntPtr.Zero : ShownView();
+        if (shown == IntPtr.Zero)
+        {
+            if (behindTold) Write("VIEW VISIBLE BEHIND: over after " + Ms(behindSince) + " ms, now in front: " + Describe(front));
+            behindSince = 0; behindTold = false; return;
+        }
+        if (behindSince == 0) { behindSince = Stopwatch.GetTimestamp(); return; }
+        if (behindTold || Ms(behindSince) < 500) return; // it is only just opening or closing
+        behindTold = true; behind++;
+        var info = new GUITHREADINFO(); info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+        var keys = GetGUIThreadInfo(0, ref info) ? Describe(info.hwndFocus) : "?";
+        Write("VIEW VISIBLE BEHIND: " + Describe(shown) + " can be seen for " + Ms(behindSince) + " ms, but in front is " + Describe(front) + ", the keyboard goes to " + keys + ", last key: " + Ago(lastKey, lastKeyText));
+        ShowState();
+    }
+
+    static IntPtr ShownView()
+    {
+        foreach (var c in new[] { "ShellUXFrameWindowClass", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame" })
+            for (var h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, c, null); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, c, null))
+            {
+                int cloaked; RECT r;
+                if (IsWindowVisible(h) && DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked == 0 && GetWindowRect(h, out r) && r.right - r.left > 300 && r.bottom - r.top > 200) return h;
+            }
+        return IntPtr.Zero;
+    }
+
+    static void ShowState() { try { state.Text = "Opened " + opened + ", closed by itself: " + suspicious + ", game in front of it: " + behind; } catch { } }
 
     static string Describe(IntPtr window)
     {
@@ -267,13 +332,6 @@ static class TaskViewRecorder
         }
     }
 
-    static bool IsAuto() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue(Name) != null; }
-    static void SetAuto(bool on)
-    {
-        using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-            if (on) k.SetValue(Name, "\"" + Installed + "\""); else k.DeleteValue(Name, false);
-    }
-
     static Icon MakeIcon()
     {
         using (var b = new Bitmap(32, 32))
@@ -297,6 +355,14 @@ static class TaskViewRecorder
         public uint dwSize, cntUsage, th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID, cntThreads, th32ParentProcessID;
         public int pcPriClassBase; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
     }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT caret; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT r);
+    [DllImport("api-ms-win-gaming-experience-l1-1-0.dll")] static extern int IsGamingFullScreenExperienceActive();
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int max);
