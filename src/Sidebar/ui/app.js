@@ -1851,7 +1851,9 @@ if (host) {
       if (capturingPct || capturingShaderKey) { capturingPct = false; capturingShaderKey = ""; render(); }
     } else if (msg.type === "nav") {
       showPointer(false);
+      const pageAt = Date.now();
       nav(msg.key);
+      requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "mess", key: msg.key, at: msg.at, ui: msg.ui, page: pageAt, drawn: Date.now() })));
     } else if (msg.type === "shown") {
       shownAt = performance.now();
       useMouse(false);
