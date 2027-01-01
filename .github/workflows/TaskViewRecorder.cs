@@ -15,8 +15,10 @@ using Microsoft.Win32;
 static class TaskViewRecorder
 {
     const string Name = "Task View Recorder", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    const long MaxBytes = 4 * 1024 * 1024; // then the file before it is replaced: never more than twice this
-    static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
+    const long MaxBytes = 16 * 1024 * 1024; // then the file before it is replaced: never more than twice this
+    const string Uninstall = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskViewRecorder";
+    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Task View Recorder");
+    static readonly string Installed = Path.Combine(Folder, "TaskViewRecorder.exe");
     static readonly string LogFile = Path.Combine(Folder, "task-view-log.txt"), OldFile = Path.Combine(Folder, "task-view-log-before.txt");
     static readonly object Gate = new object();
     static WinEventProc onFront; static HookProc onKey; // kept, or they would be collected
@@ -30,18 +32,14 @@ static class TaskViewRecorder
     [STAThread]
     static void Main(string[] args)
     {
+        if (Array.IndexOf(args, "--uninstall") >= 0) { Remove(Array.IndexOf(args, "--quiet") >= 0); return; }
+        if (!string.Equals(Application.ExecutablePath, Installed, StringComparison.OrdinalIgnoreCase)) { Install(); return; }
         bool first;
         using (var one = new Mutex(true, @"Local\TaskViewRecorder", out first))
         {
             if (!first) return;
             Application.EnableVisualStyles();
-            Write("START version 1, Windows " + Environment.OSVersion.Version);
-            // On by itself the first time only; switched off in the menu, it stays off.
-            var mark = Path.Combine(Folder, "autostart-was-set.txt");
-            if (Array.IndexOf(args, "--no-autostart") < 0)
-            {
-                if (!File.Exists(mark)) { SetAuto(true); File.WriteAllText(mark, "Delete this file to have autostart switched on again at the next start."); }
-            }
+            Write("START version 2, Windows " + Environment.OSVersion.Version);
             var menu = new ContextMenuStrip();
             state = new ToolStripMenuItem("Running") { Enabled = false };
             auto = new ToolStripMenuItem("Start with Windows") { Checked = IsAuto() };
@@ -70,6 +68,52 @@ static class TaskViewRecorder
             }
             Write("END");
         }
+    }
+
+    // ---------- installed for this user only, removed in Windows' settings ----------
+
+    static void Install()
+    {
+        try
+        {
+            EndRunning();
+            Directory.CreateDirectory(Folder);
+            File.Copy(Application.ExecutablePath, Installed, true);
+            using (var k = Registry.CurrentUser.CreateSubKey(Uninstall))
+            {
+                k.SetValue("DisplayName", Name);
+                k.SetValue("DisplayVersion", "1.0");
+                k.SetValue("Publisher", "Sidebar");
+                k.SetValue("DisplayIcon", Installed);
+                k.SetValue("InstallLocation", Folder);
+                k.SetValue("UninstallString", "\"" + Installed + "\" --uninstall");
+                k.SetValue("QuietUninstallString", "\"" + Installed + "\" --uninstall --quiet");
+                k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1); k.SetValue("EstimatedSize", 40);
+            }
+            SetAuto(true);
+            Process.Start(Installed);
+        }
+        catch (Exception ex) { MessageBox.Show("Could not be installed: " + ex.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    static void Remove(bool quiet)
+    {
+        if (!quiet && MessageBox.Show("Remove " + Name + " and everything it has recorded?", Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        EndRunning();
+        SetAuto(false);
+        Registry.CurrentUser.DeleteSubKeyTree(Uninstall, false);
+        foreach (var f in new[] { LogFile, OldFile }) try { File.Delete(f); } catch { }
+        // The program itself can only go once it has ended.
+        Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 3 127.0.0.1 >nul & del /q \"" + Installed + "\" & rmdir \"" + Folder + "\"")
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+        if (!quiet) MessageBox.Show(Name + " has been removed.", Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    static void EndRunning()
+    {
+        foreach (var p in Process.GetProcessesByName("TaskViewRecorder"))
+            using (p)
+                try { if (p.Id != Process.GetCurrentProcess().Id && string.Equals(p.MainModule.FileName, Installed, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
     }
 
     // ---------- the window in front ----------
@@ -227,7 +271,7 @@ static class TaskViewRecorder
     static void SetAuto(bool on)
     {
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-            if (on) k.SetValue(Name, "\"" + Application.ExecutablePath + "\""); else k.DeleteValue(Name, false);
+            if (on) k.SetValue(Name, "\"" + Installed + "\""); else k.DeleteValue(Name, false);
     }
 
     static Icon MakeIcon()
