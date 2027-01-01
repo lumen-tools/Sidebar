@@ -450,19 +450,20 @@ static class AllTest {
      var f0=F(); Do(cure); Thread.Sleep(600); s+=View()?"then A "+A(2):"closed, front "+F(); if(!View()&&s.StartsWith("closed")){ } I($"cure {cure} {i}: dead, {s}, front {F()}");
     }catch(Exception e){ I($"cure {cure} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ set(Xbox360Button.A,false); Thread.Sleep(900); End(); Shut(); } }
    /// The tile the finger touched, followed by its name: what makes A open exactly this program again?
-   void Wake(string way,int i){ var s=""; string N(){ var q=Focused().Split((char)35)[0]; return q.Length>7?q[..7]:q; } string Full()=>Focused().Split((char)35)[0];
+   void Wake(string way,int i){ string Short(string z)=>z.StartsWith("CHOOSES")?"OPENS":z.StartsWith("LATE")?"LATE":"DEAD"; var s=""; string N(){ var q=Full(); return q.Length>9?q[..9]:q; }
+     string Full(){ try{ var e=System.Windows.Automation.AutomationElement.FocusedElement; var text=""; var all=""; foreach(System.Windows.Automation.AutomationElement c in e.FindAll(System.Windows.Automation.TreeScope.Descendants,System.Windows.Automation.Condition.TrueCondition)){ var q=c.Current.Name; if(q.Length==0)continue; all+=q+"|"; if(c.Current.ControlType==System.Windows.Automation.ControlType.Text)text+=q+"|"; } return text!=""?text:all!=""?"~"+all:"no text"; }catch(Exception x){ return "? "+x.GetType().Name; } }
      bool To(string name){ for(var k=0;k<16&&View();k++){ if(Full()==name)return true; Press(k<8?Xbox360Button.Right:Xbox360Button.Left,90,300); } return Full()==name; }
-     try{ Front(); Map(); Map(); if(!Open()){ I($"like wake {way} {i}: NOT TESTED, no view"); return; } Press(Xbox360Button.Right); Press(Xbox360Button.Left); s+=$"first {N()} {A(1)}"; if(View())Shut(); Thread.Sleep(900); if(!Open()){ I($"like wake {way} {i}: NOT TESTED, no second view, {s}"); return; }
-     var on=Full(); if(way!="nofinger"){ Pan(i%2==0?250:-250,250); Thread.Sleep(800); if(!View()){ I($"like wake {way} {i}: NOT TESTED, the finger chose, {s}"); return; } s+=$"; finger {N()}"; on=Full(); var a=A(1); s+=$" {a}"; if(!View()){ I($"like wake {way} {i}: NOT DEAD, {s}"); return; } }
+     try{ Front(); Map(); Map(); if(!Open()){ I($"like wake {way} {i}: NOT TESTED, no view"); return; } Press(Xbox360Button.Right); Press(Xbox360Button.Left); s+=$"first {N()} {Short(A(1))}"; if(View())Shut(); Thread.Sleep(900); if(!Open()){ I($"like wake {way} {i}: NOT TESTED, no second view, {s}"); return; }
+     var on=Full(); if(way!="nofinger"){ Pan(i%2==0?250:-250,250); Thread.Sleep(800); if(!View()){ I($"like wake {way} {i}: NOT TESTED, the finger chose, {s}"); return; } s+=$"; finger {N()}"; on=Full(); var a=A(1); s+=$" {Short(a)}"; if(!View()){ I($"like wake {way} {i}: NOT DEAD, {s}"); return; } }
      bool Again(){ Thread.Sleep(900); return Open(); }
      switch(way){
-      case "nofinger": break;
-      case "other": Press(Xbox360Button.Right); s+=$"; other {N()} {A(1)}"; if(!Again())s+=" no view"; break;
+      case "nofinger": break; case "otherB": Press(Xbox360Button.Right); Press(Xbox360Button.Left); Shut(); if(!Again())s+=" no view"; Press(Xbox360Button.Right); s+=$"; other {N()} {Short(A(1))}"; if(!Again())s+=" no view"; s+=$"; at {N()}"; break;
+      case "other": Press(Xbox360Button.Right); s+=$"; other {N()} {Short(A(1))}"; if(!Again())s+=" no view"; break;
       case "reopen": Shut(); if(!Again())s+=" no view"; s+=$"; at {N()}"; break;
       case "twice": for(var k=0;k<2;k++){ Shut(); if(!Again())s+=" no view"; } s+=$"; at {N()}"; break;
       case "tap": { var q=Place(); Tap((int)(q.X+q.Width/2),(int)(q.Y+q.Height/2)); Until(()=>!View(),1500); s+=$"; tap {(View()?"NOTHING":"CHOOSES")}"; if(View())Shut(); if(!Again())s+=" no view"; } break;
       case "far": for(var k=0;k<3;k++)Press(Xbox360Button.Right); break; }
-     s+=To(on)?$"; same {A(2)}":$"; same not found, at {N()}"; if(View()){ Press(Xbox360Button.Right); s+=$"; next {N()} {A(1)}"; } I($"like wake {way} {i}: {s}");
+     s+=To(on)?$"; same {Short(A(2))}":$"; same not found, at {N()}"; I($"like wake {way} {i}: {s}");
     }catch(Exception e){ I($"like wake {way} {i}: {s} {e.GetType().Name}"); }finally{ set(Xbox360Button.A,false); Thread.Sleep(900); End(); Shut(); } }
    /// The same field of Settings, with and without a finger on it: did the finger open the page, or is A dead there, too?
    void Field(string what2,int i){ var s=""; try{ Front(); var was0=F(); for(var k=0;k<3;k++){ FseTest.Keys(0xE8); Process.Start(new ProcessStartInfo("ms-settings:"){UseShellExecute=true}); if(Until(()=>F().StartsWith("SystemSettings"),7000))break; } Thread.Sleep(3500);
@@ -481,7 +482,7 @@ static class AllTest {
     }catch(Exception e){ I($"prog {app} {how2} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ foreach(var n0 in new[]{"SystemSettings","CalculatorApp"})foreach(var q in Process.GetProcessesByName(n0))try{q.Kill();}catch{} Thread.Sleep(900); End(); Shut(); } }
    var on=FseTest.Enter(); Thread.Sleep(6000); T("view: Windows is in real Xbox mode",on&&XboxMode.Active,"front "+F());
    if(how.Contains("cure")){ if(XboxMode.Active)for(var i=1;i<=5;i++)foreach(var k in how.EndsWith("one")?new[]{"none","next","left","back","backfast","stick","updown","X"}:how.EndsWith("two")?new[]{"Breopen","reopen","LB","RB","LT","RT","L3","R3"}:new[]{"longA","fastA","xbox","xboxB","wait","MenuB","YB","View","rstick"})Cure(k,i); return; }
-   if(how.Contains("wake")){ if(XboxMode.Active)for(var i=1;i<=6;i++)foreach(var k in how.EndsWith("one")?new[]{"nofinger","other","reopen"}:new[]{"tap","twice","far"})Wake(k,i); return; }
+   if(how.Contains("wake")){ if(XboxMode.Active)for(var i=1;i<=6;i++)foreach(var k in how.EndsWith("one")?new[]{"nofinger","other","reopen"}:new[]{"tap","otherB","far"})Wake(k,i); return; }
    if(how.Contains("field")){ if(XboxMode.Active)for(var i=1;i<=6;i++)foreach(var k in new[]{"none","long","short","up","tap"})Field(k,i); return; }
    if(how.Contains("apps")){ if(XboxMode.Active)for(var i=1;i<=4;i++)foreach(var p in new[]{"settings","calc"})foreach(var k in new[]{"none","pan","hold","tap","blank"})App(p,k,i); return; }
    if(how.Contains("root")){ if(XboxMode.Active)for(var i=1;i<=8;i++){ if(how.EndsWith("mouse"))foreach(var k in new[]{"plain","exit","quickexit","within","toother","into","rightexit","blank"})Root(k,i); if(how.EndsWith("touch"))foreach(var k in new[]{"pan","hold","panblank","plain"})Root(k,i); if(how.EndsWith("hover"))foreach(var k in new[]{"hover","hoverout","hoverother","hoverfast"})Root(k,i); if(how.EndsWith("places"))foreach(var k in new[]{"bar","settings","after"})Elsewhere(k,i); } return; }
