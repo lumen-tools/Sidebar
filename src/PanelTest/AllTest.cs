@@ -430,7 +430,34 @@ static class AllTest {
      if(touch&&kind!="after"){ var r=Place(); s+=r.IsEmpty?"no field, ":""; Pan(60,150); Thread.Sleep(700); d=0; for(var k=0;k<4;k++){ var p=Snap(); Press(k%2==0?Xbox360Button.Right:Xbox360Button.Left); if(Diff(p,Snap())>300)d++; } s+=$"after the finger {d} of 4, "; }
      var on=Focused().Split((char)35)[0]; var was=Snap(); var f0=F(); Press(Xbox360Button.A,110,1500); s+=$"A on {(on.Length>22?on[..22]:on)}: picture {Diff(was,Snap())}, {(F()==f0?"same front":"front "+F())}"; I($"elsewhere {kind} {i} {(touch?"FINGER":"none")}: {s}");
     }catch(Exception e){ I($"elsewhere {kind} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ foreach(var q in Process.GetProcessesByName("SystemSettings"))try{q.Kill();}catch{} Thread.Sleep(700); End(); Shut(); } }
+   /// A does nothing: what can be done with the controller alone to wake it?
+   void Axis(Xbox360Axis a,short v,int ms){ one.SetAxisValue(a,v); one.SubmitReport(); Thread.Sleep(ms); one.SetAxisValue(a,0); one.SubmitReport(); Thread.Sleep(500); }
+   void Trigger(Xbox360Slider a){ one.SetSliderValue(a,255); one.SubmitReport(); Thread.Sleep(150); one.SetSliderValue(a,0); one.SubmitReport(); Thread.Sleep(500); }
+   void Do(string cure){ switch(cure){
+      case "B": Press(Xbox360Button.B); break; case "X": Press(Xbox360Button.X); break; case "Y": Press(Xbox360Button.Y); break; case "Menu": Press(Xbox360Button.Start); break; case "View": Press(Xbox360Button.Back); break;
+      case "MenuB": Press(Xbox360Button.Start,90,900); Press(Xbox360Button.B,90,900); break; case "YB": Press(Xbox360Button.Y,90,900); Press(Xbox360Button.B,90,900); break;
+      case "LB": Press(Xbox360Button.LeftShoulder); break; case "RB": Press(Xbox360Button.RightShoulder); break; case "LT": Trigger(Xbox360Slider.LeftTrigger); break; case "RT": Trigger(Xbox360Slider.RightTrigger); break;
+      case "L3": Press(Xbox360Button.LeftThumb); break; case "R3": Press(Xbox360Button.RightThumb); break;
+      case "stick": Axis(Xbox360Axis.LeftThumbX,30000,120); Axis(Xbox360Axis.LeftThumbX,-30000,120); break; case "rstick": Axis(Xbox360Axis.RightThumbX,30000,300); break;
+      case "updown": Press(Xbox360Button.Up); Press(Xbox360Button.Down); break; case "downup": Press(Xbox360Button.Down); Press(Xbox360Button.Up); break;
+      case "next": Press(Xbox360Button.Right); break; case "longA": Press(Xbox360Button.A,2000,900); break; case "fastA": for(var k=0;k<5;k++)Press(Xbox360Button.A,50,60); break;
+      case "xbox": Press(Xbox360Button.Guide,90,3500); if(GuideTest.Open())Press(Xbox360Button.Guide,90,2000); break; case "xboxB": Press(Xbox360Button.Guide,90,3500); if(GuideTest.Open())Press(Xbox360Button.B,90,2000); break;
+      case "wait": Thread.Sleep(10000); break; case "Breopen": Press(Xbox360Button.B,90,1500); Open(); break; case "reopen": FseTest.Keys(0x5B,0x09); Until(()=>!View(),2500); Thread.Sleep(900); Open(); break; case "tap": { var q=Place(); if(!q.IsEmpty)Tap((int)(q.X+q.Width/2),(int)(q.Y+q.Height/2)); } break; } }
+   void Cure(string cure,int i){ var s=""; try{ Front(); Map(); Map(); if(!Open()){ I($"cure {cure} {i}: NOT TESTED, no view, front {F()}"); return; }
+     Pan(i%2==0?-60:60,150); Thread.Sleep(800); if(!View()){ I($"cure {cure} {i}: NOT TESTED, the finger chose"); return; } var a=A(1); if(!View()){ I($"cure {cure} {i}: NOT TESTED, A {a}"); return; }
+     var f0=F(); Do(cure); Thread.Sleep(600); s+=View()?"then A "+A(2):"closed, front "+F(); if(!View()&&s.StartsWith("closed")){ } I($"cure {cure} {i}: dead, {s}, front {F()}");
+    }catch(Exception e){ I($"cure {cure} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ set(Xbox360Button.A,false); Thread.Sleep(900); End(); Shut(); } }
+   /// Windows' Settings and the calculator: does A still press the field with the focus after a finger?
+   void App(string app,string how2,int i){ var s=""; try{ Front(); var exe=app=="calc"?"calculator:":"ms-settings:"; var was0=F(); for(var k=0;k<3;k++){ FseTest.Keys(0xE8); Process.Start(new ProcessStartInfo(exe){UseShellExecute=true}); if(Until(()=>F()!=was0,7000))break; } Thread.Sleep(3500); var f=F();
+     int Hit(){ var p=Snap(); Press(Xbox360Button.A,110,1500); return Diff(p,Snap()); } string On()=>Focused().Split((char)35)[0] is { Length:>18 } q?q[..18]:Focused().Split((char)35)[0];
+     Press(Xbox360Button.Right); Press(Xbox360Button.Left); var on=On(); s+=$"{f.Split((char)47)[0]}, on {on}, ";
+     if(how2!="none"){ var r=Place(); if(r.IsEmpty){ I($"app {app} {how2} {i}: {s}no field"); return; } int cx=(int)(r.X+r.Width/2),cy=(int)(r.Y+r.Height/2); s+=$"{(int)r.Width}x{(int)r.Height}, ";
+       if(how2=="blank"){ cx=MetricBt(0)-40; cy=MetricBt(1)/2; } var p0=Snap(); if(how2=="tap")Tap(cx,cy); else { InitializeTouchInjection(1,3); (fx,fy)=(cx,cy); Finger(0x10006); for(var k=1;k<=(how2=="hold"?20:12);k++){ Thread.Sleep(how2=="hold"?30:12); if(how2!="hold")fx=cx+k*5; Finger(0x20006); } Finger(0x40000); } Thread.Sleep(900); s+=$"finger {Diff(p0,Snap())}, "; }
+     for(var k=0;k<2;k++){ s+=$"A on {On()} {Hit()}, "; } var e0=Snap(); FseTest.Keys(0x0D); Thread.Sleep(1200); s+=$"Enter {Diff(e0,Snap())}, "; Press(Xbox360Button.Down); Press(Xbox360Button.Down); s+=$"below {On()} {Hit()}"; I($"app {app} {how2} {i}: {s}");
+    }catch(Exception e){ I($"app {app} {how2} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ foreach(var n0 in new[]{"SystemSettings","CalculatorApp"})foreach(var q in Process.GetProcessesByName(n0))try{q.Kill();}catch{} Thread.Sleep(900); End(); Shut(); } }
    var on=FseTest.Enter(); Thread.Sleep(6000); T("view: Windows is in real Xbox mode",on&&XboxMode.Active,"front "+F());
+   if(how.Contains("cure")){ if(XboxMode.Active)for(var i=1;i<=5;i++)foreach(var k in how.EndsWith("one")?new[]{"B","X","Y","Menu","View","MenuB","YB","LB","RB","LT","RT"}:how.EndsWith("two")?new[]{"L3","R3","stick","rstick","updown","downup","next"}:new[]{"longA","fastA","xbox","xboxB","wait","Breopen","reopen","tap"})Cure(k,i); return; }
+   if(how.Contains("apps")){ if(XboxMode.Active)for(var i=1;i<=4;i++)foreach(var p in new[]{"settings","calc"})foreach(var k in new[]{"none","pan","hold","tap","blank"})App(p,k,i); return; }
    if(how.Contains("root")){ if(XboxMode.Active)for(var i=1;i<=8;i++){ if(how.EndsWith("mouse"))foreach(var k in new[]{"plain","exit","quickexit","within","toother","into","rightexit","blank"})Root(k,i); if(how.EndsWith("touch"))foreach(var k in new[]{"pan","hold","panblank","plain"})Root(k,i); if(how.EndsWith("hover"))foreach(var k in new[]{"hover","hoverout","hoverother","hoverfast"})Root(k,i); if(how.EndsWith("places"))foreach(var k in new[]{"bar","settings","after"})Elsewhere(k,i); } return; }
    if(XboxMode.Active){ Case("Xbox","plain",0); for(var i=1;i<=7;i++){ Case("Xbox",how,i); Case("Xbox","plain",i); } } }); }
  // ---- Sidebar as a whole in the task view of Xbox mode: Desktop Mode on and off, the panel over the view, as the user does it
