@@ -446,7 +446,7 @@ static class AllTest {
       case "wait": Thread.Sleep(10000); break; case "Breopen": Press(Xbox360Button.B,90,1500); Open(); break; case "reopen": FseTest.Keys(0x5B,0x09); Until(()=>!View(),2500); Thread.Sleep(900); Open(); break; case "tap": { var q=Place(); if(!q.IsEmpty)Tap((int)(q.X+q.Width/2),(int)(q.Y+q.Height/2)); } break; } }
    void Cure(string cure,int i){ var s=""; try{ Front(); Map(); Map(); if(!Open()){ I($"cure {cure} {i}: NOT TESTED, no view, front {F()}"); return; }
      var first=A(1); if(View()){ Press(Xbox360Button.Right); first+=" D-pad "+A(1); } Thread.Sleep(900); if(!Open()){ I($"cure {cure} {i}: NOT TESTED, no second view, first {first}"); return; }
-     Pan(i%2==0?-60:60,150); Thread.Sleep(800); if(!View()){ I($"cure {cure} {i}: NOT TESTED, the finger chose, first {first}"); return; } var a=A(1); if(!View()){ I($"cure {cure} {i}: NOT TESTED, A {a}"); return; }
+     var far=new[]{(-250,250),(250,250),(600,400),(-20,300),(-600,400)}[(i-1)%5]; Pan(far.Item1,far.Item2); Thread.Sleep(800); if(!View()){ I($"cure {cure} {i}: NOT TESTED, the finger chose, first {first}"); return; } var a=A(1); if(!View()){ I($"cure {cure} {i}: NOT TESTED, A {a}"); return; }
      var f0=F(); Do(cure); Thread.Sleep(600); s+=View()?"then A "+A(2):"closed, front "+F(); if(!View()&&s.StartsWith("closed")){ } I($"cure {cure} {i}: dead, {s}, front {F()}");
     }catch(Exception e){ I($"cure {cure} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ set(Xbox360Button.A,false); Thread.Sleep(900); End(); Shut(); } }
    /// Windows' Settings and the calculator: does A still press the field with the focus after a finger?
