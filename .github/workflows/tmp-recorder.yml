@@ -26,7 +26,7 @@ jobs:
           foreach($i in 1..4){ Send-Keys 0x5B,0x09; Start-Sleep 3; # opened, closed by a program
             Start-Process C:\RecorderHelper.exe "close $game"; Start-Sleep 3 }
           Start-Process C:\RecorderHelper.exe ghost; Start-Sleep 5; $desk=@((Get-Content "$dir\task-view-log.txt") -match "BEHIND").Count # the desktop: nothing
-          Stop-Process $p.Id; Start-Sleep 1; $p=Start-Process $p.Path --pretend-xbox -PassThru; Start-Sleep 3; Start-Process C:\RecorderHelper.exe ghost; Start-Sleep 5
+          Stop-Process $p.Id; Start-Sleep 1; $p=Start-Process "$dir\TaskViewRecorder.exe" --pretend-xbox -PassThru; Start-Sleep 3; Start-Process C:\RecorderHelper.exe ghost; Start-Sleep 5
           Start-Process cmd '/c exit' -WindowStyle Hidden; $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 20; $p.Refresh(); $cpu=$p.TotalProcessorTime.TotalMilliseconds-$c
           $p.Refresh(); "running: $(!$p.HasExited), processor time in 20 idle seconds: $cpu ms, memory: $([int]($p.PrivateMemorySize64/1MB)) MB"
           "autostart: $((Get-ScheduledTask "Task View Recorder").State)"
