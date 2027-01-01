@@ -47,6 +47,9 @@ jobs:
            static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(50);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(50);} }
            static bool IsView(string f)=>f.EndsWith("/ShellUXFrameWindowClass")||f.EndsWith("/XamlExplorerHostIslandWindow")||f.EndsWith("/MultitaskingViewFrame");
            static bool View()=>IsView(F());
+           [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a,uint b,bool on); [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId(); [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint a,uint b,IntPtr c,uint d); [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] static extern bool GetLock(uint a,uint b,out uint c,uint d);
+           static readonly string note=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"jump-note.txt"); static void Did(bool ok,string more=""){ try{ System.IO.File.WriteAllText(note,(ok?" yes":" no")+more); }catch{} }
+           static string Note(){ try{ var s=System.IO.File.ReadAllText(note); System.IO.File.Delete(note); return s; }catch{ return ""; } }
            static IntPtr Focus(){ var g=new Gui{cb=Marshal.SizeOf<Gui>()}; return GetGUIThreadInfo(0,ref g)?g.focus:0; }
 
            // ---------- the parts that are played: the game, the scaling program, another program ----------
@@ -58,7 +61,9 @@ jobs:
             _=main.Handle; var extra=new List<Form>();
             void Say(string c){ switch(c){
               case "show": main.Show(); break; case "activate": main.Show(); main.Activate(); break; case "hide": ShowWindow(main.Handle,0); break;
-              case "front": SetForegroundWindow(main.Handle); break; case "force": keybd_event(0xE8,0,0,0); keybd_event(0xE8,0,2,0); SetForegroundWindow(main.Handle); BringWindowToTop(main.Handle); break;
+              case "front": Did(SetForegroundWindow(main.Handle)); break; case "force": keybd_event(0xE8,0,0,0); keybd_event(0xE8,0,2,0); Did(SetForegroundWindow(main.Handle)); BringWindowToTop(main.Handle); break;
+              case "attached": { var its=GetWindowThreadProcessId(GetForegroundWindow(),out _); var own=GetCurrentThreadId(); var at=AttachThreadInput(own,its,true); var ok=SetForegroundWindow(main.Handle); BringWindowToTop(main.Handle); AttachThreadInput(own,its,false); Did(ok,at?" attached":" not attached"); break; }
+              case "free": Did(SystemParametersInfoW(0x2001,0,0,2)); break; case "lock": Did(SystemParametersInfoW(0x2001,0,200000,2)); break;
               case "picture": { var p=new Picture{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=Screen.PrimaryScreen!.Bounds,Opacity=0.5,BackColor=Color.Black}; extra.Add(p); p.Show(); break; }
               case "another": { var p=new Form{Text="Second Window",Size=new Size(500,400)}; extra.Add(p); p.Show(); break; }
               case "size": main.SetBounds(0,0,main.Width-80,main.Height-80); main.SetBounds(0,0,main.Width+80,main.Height+80); break;
@@ -74,18 +79,18 @@ jobs:
            static void End(ref Process? q){ try{ q?.Kill(); q?.WaitForExit(2000); }catch{} q=null; }
 
            // ---------- one try ----------
-           static void Shut(){ for(var i=0;i<4&&View();i++){ Keys(0x1B); Thread.Sleep(1100); } }
+           static void Shut(){ for(var i=0;i<8&&View();i++){ if(i%3==0)Keys(0x1B); else if(i%3==1)Keys(0xC4); else Keys(0x5B,0x09); Thread.Sleep(1300); } }
            static bool GameFront(){ for(var i=0;i<8&&!F().StartsWith("GAME");i++){ foreach(var x in new[]{"SearchHost","StartMenuExperienceHost"})if(!xbox&&F().StartsWith(x))foreach(var q in Process.GetProcessesByName(x))try{q.Kill();}catch{} Tell(game,"force"); Thread.Sleep(450); } return F().StartsWith("GAME"); }
            static bool xbox; static readonly Dictionary<string,(int Tried,int Closed,int Game)> sum=new();
            static void Try(string name,int i,Action before,int wait,Action act){
             try{ foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{}
              Shut(); End(ref ls); if(game==null||game.HasExited)game=Play("game"); if(other==null||other.HasExited)other=Play("app");
              if(!GameFront()){ I($"jump {name} {i}: NOT TESTED, game not in front but {F()}"); return; }
-             before(); Keys(0x5B,0x09); if(!Until(View,4000)){ I($"jump {name} {i}: NOT TESTED, no view, front {F()}"); return; }
+             before(); Keys(0x5B,0x09); if(!Until(View,9000)){ I($"jump {name} {i}: NOT TESTED, no view, front {F()}"); return; }
              Thread.Sleep(wait); if(!View()){ Count(name,true,F().StartsWith("GAME")); I($"jump {name} {i}: CLOSED before the act, front {F()}"); return; }
-             var t=Stopwatch.StartNew(); var line=""; var was=F(); var focus=Focus(); long closed=-1; var acted=false; var w=new Thread(()=>{ act(); acted=true; }); w.Start();
+             Note(); var t=Stopwatch.StartNew(); var line=""; var was=F(); var focus=Focus(); long closed=-1; var acted=false; var w=new Thread(()=>{ act(); acted=true; }); w.Start();
              while(t.ElapsedMilliseconds<5500){ var f=F(); var c=Focus(); if(c!=focus&&line.Length<60)line+=$" focus@{t.ElapsedMilliseconds}"; focus=c; if(f!=was){ if(line.Length<90)line+=$" {f.Split('/')[0]}@{t.ElapsedMilliseconds}"; if(IsView(was)&&!IsView(f)&&closed<0)closed=t.ElapsedMilliseconds; was=f; } Thread.Sleep(4); }
-             w.Join(3000); var gone=closed>=0; Count(name,gone,was.StartsWith("GAME")&&gone); I($"jump {name} {i}: {(gone?"CLOSED":"stays")}{(IsView(was)?"":" now "+was.Split('/')[0])}{(acted?"":" act hangs")}:{line}");
+             w.Join(3000); var gone=closed>=0; Count(name,gone,was.StartsWith("GAME")&&gone); I($"jump {name} {i}: {(gone?"CLOSED":"stays")}{(IsView(was)?"":" now "+was.Split('/')[0])}{(acted?"":" act hangs")}:{Note()}{line}");
             }catch(Exception e){ I($"jump {name} {i}: {e.GetType().Name} {e.Message}"); }finally{ Shut(); End(ref ls); } }
            static void Count(string n,bool closed,bool toGame){ sum.TryGetValue(n,out var s); sum[n]=(s.Tried+1,s.Closed+(closed?1:0),s.Game+(toGame?1:0)); }
            static void Pad(bool right)=>Keys(xbox?(right?(byte)0xCE:(byte)0xCD):(right?(byte)0x27:(byte)0x25));
@@ -94,6 +99,12 @@ jobs:
            static void Round(int i){
             void None(){}
             Try("nothing",i,None,900,None);
+            // These must close it: else the test sees nothing.
+            Try("CONTROL-win-tab",i,None,900,()=>Keys(0x5B,0x09));
+            Try("CONTROL-attached-front",i,None,900,()=>Tell(game,"attached"));
+            Try("free-game-front",i,()=>{ Tell(game,"free"); Thread.Sleep(200); },900,()=>Tell(game,"front"));
+            Try("free-ls-shows-itself",i,()=>Scaler(),700,()=>Tell(ls,"activate"));
+            Tell(game,"lock"); Thread.Sleep(300);
             Try("dpad",i,None,900,()=>{ for(var k=0;k<4;k++){ Pad(k%2==0); Thread.Sleep(500); } });
             // The scaling program, as Sidebar handles it: started before the view opens, ended once it is open.
             Try("ls-unseen-killed",i,()=>Scaler(),120,()=>End(ref ls));
@@ -139,7 +150,7 @@ jobs:
             try{
              if(xbox){ var on=Enter(out active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0){ I("END"); return 0; } }
              else using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!)I($"desktop, Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}, front {F()}");
-             var t=Stopwatch.StartNew(); for(var i=0;i<4&&t.Elapsed.TotalMinutes<21;i++)Round(i);
+             GetLock(0x2000,0,out var hold,0); I($"foreground lock {hold} ms"); var t=Stopwatch.StartNew(); for(var i=0;i<4&&t.Elapsed.TotalMinutes<21;i++)Round(i);
              foreach(var (n,s) in sum)I($"SUM {n}: closed {s.Closed} of {s.Tried}, game in front {s.Game}"); if(xbox)I($"still in Xbox mode: {active!()!=0}");
             }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ End(ref ls); End(ref other); End(ref game); I("END"); }
             return 0; }
