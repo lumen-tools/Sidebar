@@ -43,7 +43,7 @@ jobs:
           if("${{ matrix.what }}" -in "service","restart"){ & $w install --id Microsoft.GameInput --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 4 | %{ "T GI $_" }; Get-Service GameInput* | %{ "T GI service $($_.Name) $($_.Status)" }; Get-ChildItem "C:\Program Files*\Microsoft GameInput" -Recurse -File -ErrorAction SilentlyContinue | %{ "T GI file $($_.FullName)" } }
           exit 0
       - shell: powershell
-        run: git checkout 60a881d8ca2435cf671fb46bbb599a8699afc610 -- src/Sidebar; git diff --stat HEAD
+        run: git checkout 60a881d8ca2435cf671fb46bbb599a8699afc610 -- src/Sidebar; git checkout HEAD -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadUsers.cs src/Sidebar/XboxMode.cs; git diff --stat HEAD
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
