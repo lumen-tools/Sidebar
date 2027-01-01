@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [two-vbareapps] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [two-vbarecureone, two-vbarecuretwo, two-vbarecurethree] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -87,3 +87,4 @@ jobs:
 # what wakes A again
 # with the controller used before the finger
 # other programs
+# with a longer swipe
