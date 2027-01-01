@@ -1,0 +1,161 @@
+name: tmp jump
+# What closes the task view by itself, so that the game is in front again? On a fresh Windows, nothing of Sidebar.
+# The test program is written below. "ls" is a stand-in for a scaling program: started, seen for a moment, ended.
+on: { push: { branches: [tmp-jump-test] } }
+permissions: { statuses: write }
+concurrency: { group: "tmp-jump-${{ github.run_id }}", cancel-in-progress: false }
+jobs:
+  jump:
+    strategy: { fail-fast: false, matrix: { mode: [desktop, xbox], n: [1, 2, 3] } }
+    runs-on: windows-11-arm
+    timeout-minutes: 50
+    steps:
+      - name: Microsoft's Xbox app and Game Bar, which Xbox mode needs
+        if: matrix.mode == 'xbox'
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 7
+        run: |
+          $ErrorActionPreference='Continue'
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
+          foreach($id in '9MV0B5HZVK9Z','9NZKPSTSNW4P'){ $q=Start-Process $w -ArgumentList "install --id $id --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity" -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 4 }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord
+          exit 0
+      - name: the test program
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory jump | Out-Null; Set-Location jump
+          @'
+          <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><AssemblyName>JumpTest</AssemblyName></PropertyGroup></Project>
+          '@ | Set-Content JumpTest.csproj -Encoding utf8
+          @'
+          using System.Diagnostics; using System.Drawing; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms; using Microsoft.Win32;
+          static class P {
+           [StructLayout(LayoutKind.Sequential)] struct Update{public uint Id,Priority,State,StateOptions;public uint Variant,PayloadKind,Payload,Operation;}
+           [StructLayout(LayoutKind.Sequential)] struct Gui{public int cb,flags;public IntPtr active,focus,capture,menu,move,caret;public int l,t,r,b;}
+           [DllImport("ntdll.dll")] static extern int RtlSetFeatureConfigurations(ref ulong stamp,uint type,Update[] u,int count);
+           [DllImport("user32.dll")] static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
+           [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+           [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h,StringBuilder b,int n);
+           [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t,ref Gui g); [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int c);
+           [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string? d,IntPtr m,IntPtr h,uint f,IntPtr l);
+           [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int Fn();
+           static void I(string s){ Console.WriteLine("T     "+s); Console.Out.Flush(); }
+           static string F(){ var h=GetForegroundWindow(); if(h==0)return "nobody"; GetWindowThreadProcessId(h,out var p); var b=new StringBuilder(200); GetClassNameW(h,b,200); string n; try{ n=Process.GetProcessById((int)p).ProcessName; }catch{ n="?"; } if(n=="JumpTest")n=p==(uint)(game?.Id??0)?"GAME":p==(uint)(ls?.Id??0)?"LS":"other"; return n+"/"+b; }
+           static bool Until(Func<bool> f,int ms){ var t=Stopwatch.StartNew(); while(t.ElapsedMilliseconds<ms){ if(f())return true; Thread.Sleep(20); } return f(); }
+           static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(50);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(50);} }
+           static bool IsView(string f)=>f.EndsWith("/ShellUXFrameWindowClass")||f.EndsWith("/XamlExplorerHostIslandWindow")||f.EndsWith("/MultitaskingViewFrame");
+           static bool View()=>IsView(F());
+           static IntPtr Focus(){ var g=new Gui{cb=Marshal.SizeOf<Gui>()}; return GetGUIThreadInfo(0,ref g)?g.focus:0; }
+
+           // ---------- the parts that are played: the game, the scaling program, another program ----------
+           sealed class Quiet:Form{ protected override bool ShowWithoutActivation=>true; }
+           sealed class Picture:Form{ protected override bool ShowWithoutActivation=>true; protected override CreateParams CreateParams{ get{ var c=base.CreateParams; c.ExStyle|=0x8|0x20|0x80000|0x08000000; return c; } } }
+           static void Role(string what){
+            Form main=what=="ls"?new Quiet{Text="Scaler",Size=new Size(700,500)}:new Form{Text=what=="game"?"The Game":"Another Program",Size=new Size(700,500)};
+            if(what=="game"){ main.FormBorderStyle=FormBorderStyle.None; main.StartPosition=FormStartPosition.Manual; main.Bounds=Screen.PrimaryScreen!.Bounds; var n=0; var t=new System.Windows.Forms.Timer{Interval=16}; t.Tick+=(_,_)=>{ n=(n+3)%255; main.BackColor=Color.FromArgb(n,60,255-n); }; t.Start(); }
+            _=main.Handle; var extra=new List<Form>();
+            void Say(string c){ switch(c){
+              case "show": main.Show(); break; case "activate": main.Show(); main.Activate(); break; case "hide": ShowWindow(main.Handle,0); break;
+              case "front": SetForegroundWindow(main.Handle); break; case "force": keybd_event(0xE8,0,0,0); keybd_event(0xE8,0,2,0); SetForegroundWindow(main.Handle); BringWindowToTop(main.Handle); break;
+              case "picture": { var p=new Picture{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=Screen.PrimaryScreen!.Bounds,Opacity=0.5,BackColor=Color.Black}; extra.Add(p); p.Show(); break; }
+              case "another": { var p=new Form{Text="Second Window",Size=new Size(500,400)}; extra.Add(p); p.Show(); break; }
+              case "size": main.SetBounds(0,0,main.Width-80,main.Height-80); main.SetBounds(0,0,main.Width+80,main.Height+80); break;
+              case "display": ChangeDisplaySettingsExW(null,0,0,0,0); break;
+              case "down": ShowWindow(main.Handle,6); break; case "up": ShowWindow(main.Handle,9); break;
+              case "close": main.Close(); break; } }
+            if(what!="ls")main.Show();
+            new Thread(()=>{ string? l; while((l=Console.ReadLine())!=null){ var c=l; try{ main.BeginInvoke(()=>Say(c)); }catch{} } Environment.Exit(0); }){IsBackground=true}.Start();
+            Application.Run(new ApplicationContext()); }
+           static Process? game,ls,other;
+           static Process Play(string what){ var q=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,what){RedirectStandardInput=true,UseShellExecute=false})!; Thread.Sleep(900); return q; }
+           static void Tell(Process? q,string c){ try{ q!.StandardInput.WriteLine(c); q.StandardInput.Flush(); }catch{} }
+           static void End(ref Process? q){ try{ q?.Kill(); q?.WaitForExit(2000); }catch{} q=null; }
+
+           // ---------- one try ----------
+           static void Shut(){ for(var i=0;i<4&&View();i++){ Keys(0x1B); Thread.Sleep(1100); } }
+           static bool GameFront(){ for(var i=0;i<8&&!F().StartsWith("GAME");i++){ foreach(var x in new[]{"SearchHost","StartMenuExperienceHost"})if(!xbox&&F().StartsWith(x))foreach(var q in Process.GetProcessesByName(x))try{q.Kill();}catch{} Tell(game,"force"); Thread.Sleep(450); } return F().StartsWith("GAME"); }
+           static bool xbox; static readonly Dictionary<string,(int Tried,int Closed,int Game)> sum=new();
+           static void Try(string name,int i,Action before,int wait,Action act){
+            try{ foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{}
+             Shut(); End(ref ls); if(game==null||game.HasExited)game=Play("game"); if(other==null||other.HasExited)other=Play("app");
+             if(!GameFront()){ I($"jump {name} {i}: NOT TESTED, game not in front but {F()}"); return; }
+             before(); Keys(0x5B,0x09); if(!Until(View,4000)){ I($"jump {name} {i}: NOT TESTED, no view, front {F()}"); return; }
+             Thread.Sleep(wait); if(!View()){ Count(name,true,F().StartsWith("GAME")); I($"jump {name} {i}: CLOSED before the act, front {F()}"); return; }
+             var t=Stopwatch.StartNew(); var line=""; var was=F(); var focus=Focus(); long closed=-1; var acted=false; var w=new Thread(()=>{ act(); acted=true; }); w.Start();
+             while(t.ElapsedMilliseconds<5500){ var f=F(); var c=Focus(); if(c!=focus&&line.Length<60)line+=$" focus@{t.ElapsedMilliseconds}"; focus=c; if(f!=was){ if(line.Length<90)line+=$" {f.Split('/')[0]}@{t.ElapsedMilliseconds}"; if(IsView(was)&&!IsView(f)&&closed<0)closed=t.ElapsedMilliseconds; was=f; } Thread.Sleep(4); }
+             w.Join(3000); var gone=closed>=0; Count(name,gone,was.StartsWith("GAME")&&gone); I($"jump {name} {i}: {(gone?"CLOSED":"stays")}{(IsView(was)?"":" now "+was.Split('/')[0])}{(acted?"":" act hangs")}:{line}");
+            }catch(Exception e){ I($"jump {name} {i}: {e.GetType().Name} {e.Message}"); }finally{ Shut(); End(ref ls); } }
+           static void Count(string n,bool closed,bool toGame){ sum.TryGetValue(n,out var s); sum[n]=(s.Tried+1,s.Closed+(closed?1:0),s.Game+(toGame?1:0)); }
+           static void Pad(bool right)=>Keys(xbox?(right?(byte)0xCE:(byte)0xCD):(right?(byte)0x27:(byte)0x25));
+           static void Scaler(params string[] c){ ls=Play("ls"); foreach(var x in c){ Tell(ls,x); Thread.Sleep(250); } }
+
+           static void Round(int i){
+            void None(){}
+            Try("nothing",i,None,900,None);
+            Try("dpad",i,None,900,()=>{ for(var k=0;k<4;k++){ Pad(k%2==0); Thread.Sleep(500); } });
+            // The scaling program, as Sidebar handles it: started before the view opens, ended once it is open.
+            Try("ls-unseen-killed",i,()=>Scaler(),120,()=>End(ref ls));
+            Try("ls-shown-killed",i,()=>Scaler("show"),120,()=>End(ref ls));
+            Try("ls-hidden-killed",i,()=>Scaler("show","hide"),120,()=>End(ref ls));
+            Try("ls-had-front-killed",i,()=>{ Scaler("force"); Tell(game,"force"); Thread.Sleep(350); },120,()=>End(ref ls));
+            Try("ls-in-front-killed",i,()=>{ Scaler("show","force"); },120,()=>End(ref ls));
+            Try("ls-picture-killed",i,()=>Scaler("picture"),120,()=>End(ref ls));
+            Try("ls-killed-then-dpad",i,()=>Scaler("show"),120,()=>{ End(ref ls); for(var k=0;k<4;k++){ Thread.Sleep(600); Pad(k%2==0); } });
+            Try("ls-killed-late",i,()=>Scaler("show"),900,()=>End(ref ls));
+            // It comes up although the view is open.
+            Try("ls-shows-itself",i,()=>Scaler(),700,()=>Tell(ls,"show"));
+            Try("ls-asks-for-front",i,()=>Scaler("show"),700,()=>Tell(ls,"front"));
+            Try("ls-forces-front",i,()=>Scaler("show"),700,()=>Tell(ls,"force"));
+            // The game itself, which does such things in its first minutes.
+            Try("game-asks-for-front",i,None,900,()=>Tell(game,"front"));
+            Try("game-activates",i,None,900,()=>Tell(game,"activate"));
+            Try("game-forces-front",i,None,900,()=>Tell(game,"force"));
+            Try("game-changes-size",i,None,900,()=>Tell(game,"size"));
+            Try("game-sets-display",i,None,900,()=>Tell(game,"display"));
+            Try("game-second-window",i,None,900,()=>Tell(game,"another"));
+            // Another program goes or comes while its tile is in the view.
+            Try("other-killed",i,None,900,()=>End(ref other));
+            Try("other-minimizes",i,None,900,()=>{ Tell(other,"down"); Thread.Sleep(900); Tell(other,"up"); });
+            Try("new-program",i,None,900,()=>{ var q=Process.Start("charmap.exe"); Thread.Sleep(3500); try{ q!.Kill(); }catch{} });
+           }
+
+           static bool Enter(out Fn active){
+            using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!)I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
+            var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray(); foreach(var type in new uint[]{1,0}){ ulong stamp=0; RtlSetFeatureConfigurations(ref stamp,type,u,u.Length); }
+            using(var k=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\OEM"))k.SetValue("DeviceForm",46,RegistryValueKind.DWord);
+            foreach(var p in Process.GetProcessesByName("WWAHost"))try{p.Kill();}catch{}
+            using(var g=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GamingConfiguration"))g.SetValue("GamingHomeApp","Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App");
+            var dll=NativeLibrary.Load("api-ms-win-gaming-experience-l1-1-0.dll"); var ask=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"IsGamingFullScreenExperienceActive")); active=ask; bool Is()=>ask()!=0;
+            foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000);
+            var set=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"SetGamingFullScreenExperience")); new Thread(()=>set()){IsBackground=true}.Start();
+            for(var j=0;j<40&&!Is();j++){ Thread.Sleep(1000); if(j is 5 or 10 or 15&&F().StartsWith("GameBar/"))Keys(0x0D); }
+            for(var i=0;i<2&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); if(!Is()&&i==1){ Keys(0x0D); Thread.Sleep(3000); } }
+            return Is(); }
+           [STAThread] static int Main(string[] a){
+            if(a[0] is "game" or "ls" or "app"){ Role(a[0]); return 0; }
+            xbox=a[0]=="xbox"; Fn? active=null;
+            try{
+             if(xbox){ var on=Enter(out active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0){ I("END"); return 0; } }
+             else using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!)I($"desktop, Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}, front {F()}");
+             var t=Stopwatch.StartNew(); for(var i=0;i<4&&t.Elapsed.TotalMinutes<21;i++)Round(i);
+             foreach(var (n,s) in sum)I($"SUM {n}: closed {s.Closed} of {s.Tried}, game in front {s.Game}"); if(xbox)I($"still in Xbox mode: {active!()!=0}");
+            }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ End(ref ls); End(ref other); End(ref game); I("END"); }
+            return 0; }
+          }
+          '@ | Set-Content Program.cs -Encoding utf8
+          dotnet publish -c Release -r win-arm64 --self-contained -v q -o ..\out; exit $LASTEXITCODE
+      - name: the test
+        shell: powershell
+        run: |
+          foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+          $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
+          function Tell($t){ $script:n++; Write-Host $t; $d=$t.Substring(0,[Math]::Min(138,$t.Length)); gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f ("context=jump-${{ matrix.mode }}-${{ matrix.n }}-{0:000}" -f $script:n) -f "description=$d" | Out-Null }
+          $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
+          $p=Start-Process "$PWD\out\JumpTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList '${{ matrix.mode }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $null=$p.Handle; $end=(Get-Date).AddMinutes(32)
+          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
+          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
+          $e=(Get-Content e.txt -ErrorAction SilentlyContinue | Select-Object -First 3) -join ' '; if($e){ Tell "T EXC $e" }
+          Tell 'T DONE'
