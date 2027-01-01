@@ -40,7 +40,7 @@ static class TaskViewRecorder
             if (!first) return;
             Application.EnableVisualStyles();
             pretendXbox = Array.IndexOf(args, "--pretend-xbox") >= 0;
-            Write("START version 3, Windows " + Environment.OSVersion.Version);
+            Write("START version 4, Windows " + Environment.OSVersion.Version);
             var menu = new ContextMenuStrip();
             state = new ToolStripMenuItem("Running") { Enabled = false };
             menu.Items.Add(state);
@@ -154,6 +154,7 @@ static class TaskViewRecorder
     static void Front(IntPtr window, uint time)
     {
         if (window == front) return;
+        if (ClassOf(window) == "ForegroundStaging") return; // Explorer's own, for some milliseconds while the view opens
         front = window;
         var now = Environment.TickCount;
         var name = Describe(window);
