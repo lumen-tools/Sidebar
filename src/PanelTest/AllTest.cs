@@ -387,7 +387,51 @@ static class AllTest {
      if(View()){ s+=$", D-pad {Pad()}"; FseTest.Keys(0x1B); Thread.Sleep(1500); if(!View()){ for(var k=0;k<4&&!View();k++){FseTest.Keys(0x5B,0x09);Until(View,4000);} Thread.Sleep(1200); s+=$", opened anew: D-pad {Pad()}, A "+A(2); } else s+=", Esc does nothing"; }
      if(x.Contains("form"))s+=$", front {F()} {(Native.GetForegroundWindow()==top?"the game":"")}"; I($"view {z} {x} {i}: {s}");
     }finally{ if(x.Contains("pre")&&!x.Contains("lift")){ Finger(0x40000); MouseBt(4,0,0,0,0); } StuckTile.Works=true; if(focusOrNot!=null)focusOrNot.Wanted=false; held=0; PadKeys.Quiet=false; set(Xbox360Button.A,false); Thread.Sleep(1800); End(); Shut(); } }
+   /// What exactly has to happen with a pointer for A to do nothing, what ends it, and whether it happens elsewhere, too.
+   void To(int x,int y){ MouseBt(0x8001,(int)((x*65536L+MetricBt(0)-1)/MetricBt(0)),(int)((y*65536L+MetricBt(1)-1)/MetricBt(1)),0,0); }
+   void Line(int x0,int y0,int x1,int y1,int ms){ var n=Math.Max(1,ms/8); for(var k=1;k<=n;k++){ To(x0+(x1-x0)*k/n,y0+(y1-y0)*k/n); Thread.Sleep(8); } }
+   bool Open(){ for(var k=0;k<4&&!View();k++){FseTest.Keys(0x5B,0x09);Until(View,4000);} Thread.Sleep(1200); return View(); }
+   System.Windows.Rect Place()=>System.Windows.Automation.AutomationElement.FocusedElement.Current.BoundingRectangle;
+   System.Windows.Rect Beside(){ var e=System.Windows.Automation.AutomationElement.FocusedElement; var w=System.Windows.Automation.TreeWalker.RawViewWalker; var o=w.GetNextSibling(e); if(o==null||o.Current.ClassName!="ItemSelectorItemContainer")o=w.GetPreviousSibling(e); return o==null||o.Current.ClassName!="ItemSelectorItemContainer"?System.Windows.Rect.Empty:o.Current.BoundingRectangle; }
+   void Root(string kind,int i){ var s=""; try{ Front(); Map(); Map(); if(!Open()){ I($"root {kind} {i}: NOT TESTED, no view, front {F()}"); return; }
+     var r=Place(); if(r.IsEmpty){ I($"root {kind} {i}: NOT TESTED, no tile"); return; } int cx=(int)(r.X+r.Width/2),cy=(int)(r.Y+r.Height/2),top=(int)r.Y-25; if(i==1&&kind=="plain")I($"tile {r} of {MetricBt(0)}x{MetricBt(1)}, beside {Beside()}");
+     switch(kind){
+      case "exit": To(cx,cy); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(40); Line(cx,cy,cx,top,160); Thread.Sleep(40); MouseBt(4,0,0,0,0); break;
+      case "quickexit": To(cx,(int)r.Y+12); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(16); Line(cx,(int)r.Y+12,cx,top,40); MouseBt(4,0,0,0,0); break;
+      case "within": To(cx,cy); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(40); Line(cx,cy,cx+40,cy,120); MouseBt(4,0,0,0,0); break;
+      case "toother": { var o=Beside(); if(o.IsEmpty){ s+="no other tile, "; break; } To(cx,cy); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(40); Line(cx,cy,(int)(o.X+o.Width/2),(int)(o.Y+o.Height/2),240); MouseBt(4,0,0,0,0); } break;
+      case "into": To(cx,top); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(40); Line(cx,top,cx,cy,160); MouseBt(4,0,0,0,0); break;
+      case "rightexit": To(cx,cy); Thread.Sleep(300); MouseBt(8,0,0,0,0); Thread.Sleep(40); Line(cx,cy,cx,top,160); MouseBt(16,0,0,0,0); break;
+      case "blank": To(cx,top); Thread.Sleep(300); MouseBt(2,0,0,0,0); Thread.Sleep(100); MouseBt(4,0,0,0,0); break;
+      case "hover": case "hoverout": case "hoverother": case "hoverfast": Press(Xbox360Button.Right); Press(Xbox360Button.Left); r=Place(); cx=(int)(r.X+r.Width/2); cy=(int)(r.Y+r.Height/2); To(cx,top); Thread.Sleep(50); Line(cx,top,cx,cy,kind=="hoverfast"?40:300); if(kind=="hoverout")Line(cx,cy,cx,top,300); if(kind=="hoverother"){ var o=Beside(); if(o.IsEmpty)s+="no other tile, "; else Line(cx,cy,(int)(o.X+o.Width/2),(int)(o.Y+o.Height/2),300); } if(kind=="hoverfast"){ s+="at once, "; goto now; } break;
+      case "pan": Pan(60,150); break;
+      case "hold": InitializeTouchInjection(1,3); (fx,fy)=(cx,cy); Finger(0x10006); for(var k=0;k<20;k++){ Thread.Sleep(30); Finger(0x20006); } Finger(0x40000); break;
+      case "panblank": InitializeTouchInjection(1,3); (fx,fy)=(cx,top); Finger(0x10006); for(var k=1;k<=15;k++){ Thread.Sleep(12); fx=cx+k*6; Finger(0x20006); } Finger(0x40000); break;
+     }
+     Thread.Sleep(500); now: if(!View()){ I($"root {kind} {i}: {s}it closed the view itself, front {F()}"); return; }
+     s+="A "+A(2); if(!View()){ I($"root {kind} {i}: {s}"); return; }
+     var cure=new[]{"move","blank","enter","space","right","reopen","pad","tapblank"}[(i-1+(kind=="hold"?4:0))%8];
+     switch(cure){
+      case "move": To(cx,top); Thread.Sleep(100); Line(cx,top,cx,cy,160); Line(cx,cy,cx,top,160); break;
+      case "blank": To(cx,top); Thread.Sleep(200); MouseBt(2,0,0,0,0); Thread.Sleep(100); MouseBt(4,0,0,0,0); break;
+      case "enter": FseTest.Keys(0x0D); break; case "space": FseTest.Keys(0x20); break;
+      case "right": To(cx,cy); Thread.Sleep(200); MouseBt(8,0,0,0,0); Thread.Sleep(100); MouseBt(16,0,0,0,0); break;
+      case "reopen": FseTest.Keys(0x5B,0x09); Until(()=>!View(),2500); Thread.Sleep(900); s+=View()?", stays open":", closed"; Open(); break;
+      case "pad": Press(Xbox360Button.Right); break;
+      case "tapblank": Tap(cx,top); break; }
+     Thread.Sleep(900); s+=$"; {cure}: "+(View()?"then A "+A(2):"CLOSED, front "+F()); I($"root {kind} {i}: {s}");
+    }catch(Exception e){ I($"root {kind} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ MouseBt(4,0,0,0,0); set(Xbox360Button.A,false); Thread.Sleep(900); End(); Shut(); } }
+   /// The same finger in other places of Xbox mode: the Game Bar, a Windows program, a program beneath a view that was touched.
+   void Elsewhere(string kind,int i){ var s=""; var touch=i%2==0; try{ Front(); Map(); 
+     if(kind=="bar"){ for(var k=0;k<3&&!GuideTest.Open();k++){ FseTest.Keys(0x5B,0x47); Until(GuideTest.Open,6000); } Thread.Sleep(2500); if(!GuideTest.Open()){ I($"elsewhere {kind} {i}: NOT TESTED, front {F()}"); return; } }
+     if(kind=="settings"){ for(var k=0;k<4&&!F().StartsWith("SystemSettings")&&!Focused().Contains("Settings");k++){ FseTest.Keys(0xE8); Process.Start(new ProcessStartInfo("ms-settings:"){UseShellExecute=true}); Until(()=>F().StartsWith("SystemSettings")||F().StartsWith("ApplicationFrameHost"),6000); } Thread.Sleep(2500); }
+     if(kind=="after"){ if(!Open()){ I($"elsewhere {kind} {i}: NOT TESTED, no view"); return; } if(touch)Pan(60,150); Thread.Sleep(700); s+="view A "+A(1)+", "; if(View()){ FseTest.Keys(0x5B,0x09); Until(()=>!View(),2500); } Thread.Sleep(900); for(var k=0;k<3&&!GuideTest.Open();k++){ FseTest.Keys(0x5B,0x47); Until(GuideTest.Open,6000); } Thread.Sleep(2500); }
+     var d=0; for(var k=0;k<4;k++){ var p=Snap(); Press(k%2==0?Xbox360Button.Right:Xbox360Button.Left); if(Diff(p,Snap())>300)d++; } s+=$"D-pad {d} of 4, ";
+     if(touch&&kind!="after"){ var r=Place(); s+=r.IsEmpty?"no field, ":""; Pan(60,150); Thread.Sleep(700); d=0; for(var k=0;k<4;k++){ var p=Snap(); Press(k%2==0?Xbox360Button.Right:Xbox360Button.Left); if(Diff(p,Snap())>300)d++; } s+=$"after the finger {d} of 4, "; }
+     var on=Focused().Split((char)35)[0]; var was=Snap(); var f0=F(); Press(Xbox360Button.A,110,1500); s+=$"A on {(on.Length>22?on[..22]:on)}: picture {Diff(was,Snap())}, {(F()==f0?"same front":"front "+F())}"; I($"elsewhere {kind} {i} {(touch?"FINGER":"none")}: {s}");
+    }catch(Exception e){ I($"elsewhere {kind} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ foreach(var q in Process.GetProcessesByName("SystemSettings"))try{q.Kill();}catch{} Thread.Sleep(700); End(); Shut(); } }
    var on=FseTest.Enter(); Thread.Sleep(6000); T("view: Windows is in real Xbox mode",on&&XboxMode.Active,"front "+F());
+   if(how.Contains("root")){ if(XboxMode.Active)for(var i=1;i<=8;i++){ if(how.EndsWith("mouse"))foreach(var k in new[]{"plain","exit","quickexit","within","toother","into","rightexit","blank"})Root(k,i); if(how.EndsWith("touch"))foreach(var k in new[]{"pan","hold","panblank","plain"})Root(k,i); if(how.EndsWith("hover"))foreach(var k in new[]{"hover","hoverout","hoverother","hoverfast"})Root(k,i); if(how.EndsWith("places"))foreach(var k in new[]{"bar","settings","after"})Elsewhere(k,i); } return; }
    if(XboxMode.Active){ Case("Xbox","plain",0); for(var i=1;i<=7;i++){ Case("Xbox",how,i); Case("Xbox","plain",i); } } }); }
  // ---- Sidebar as a whole in the task view of Xbox mode: Desktop Mode on and off, the panel over the view, as the user does it
  static async Task ViewApp(bool game=false){ Hook(); Directory.CreateDirectory(AppPaths.DataDir); var c=new ViGEmClient(); var real=await Task.Run(()=>Plug(c)); await Task.Delay(5000); set=(k,on)=>Set(new[]{real},k,on); stick=real;
