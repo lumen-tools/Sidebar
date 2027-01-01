@@ -6,7 +6,7 @@ permissions: { statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   clean:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [pad, keys] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6], what: [pad], include: [{ n: 1, what: keys }, { n: 2, what: keys }] } }
     runs-on: windows-11-arm
     timeout-minutes: 45
     steps:
@@ -78,17 +78,17 @@ jobs:
             return Is(); }
            static void Case(bool finger,int i){ var s=""; var name=finger?"finger":"none"; var own=new List<Process>(); try{
              foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Front(); var f0=F();
-             own.Add(Start("charmap.exe")); own.Add(Start("charmap.exe")); if(!Open()){ I($"like clean {name} {i}: NOT TESTED, no view, front {F()}"); return; } if(!Until(Tile,4000)){ I($"like clean {name} {i}: NOT TESTED, no tile on the screen, front {F()}, before {f0}"); return; }
+             if(!Open()){ I($"like clean {name} {i}: NOT TESTED, no view, front {F()}"); return; } if(!Until(Tile,4000)){ I($"like clean {name} {i}: NOT TESTED, no tile on the screen, front {F()}, before {f0}"); return; }
              var on=Full(); var moved=0; for(var k=0;k<4&&View();k++){ var was=Full(); var at=Place(); Press(k%2==0?GamepadButtons.DPadRight:GamepadButtons.DPadLeft); if(Full()!=was||Place()!=at)moved++; } s+=$"D-pad {moved} of 4, on {N()}, ";
              if(finger){ Pan(new[]{250,-250,600,-600}[i%4],new[]{250,250,400,400}[i%4]); Thread.Sleep(800); if(!View()){ I($"like clean {name} {i}: NOT TESTED, {s}the finger itself chose"); return; } s+=$"swiped {N()}, "; }
              var dead=A(2); s+="A "+dead+(View()?"":" "+F().Split('/')[0]); if(finger&&View()){ Tap(); s+=Until(()=>!View(),2000)?", a tap OPENS it":", a tap does nothing"; if(!View()){ Thread.Sleep(900); if(Open()){ var at=N(); s+=$", then on {at} A {A(1)}"; } } }
              I($"like clean {name} {i}: {s}");
-            }catch(Exception e){ I($"like clean {name} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ Thread.Sleep(700); if(View())Shut(); foreach(var q in own)try{q.Kill();}catch{} Thread.Sleep(600); } }
+            }catch(Exception e){ I($"like clean {name} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ Thread.Sleep(700); if(View())Shut(); Thread.Sleep(600); } }
            [STAThread] static int Main(string[] a){ pad=a[0]=="pad"; InitializeTouchInjection(1,3); var t=new Thread(()=>{ try{
              if(pad){ inj=InputInjector.TryCreate(); I($"Windows' own injected controller: {(inj==null?"not available":"made")}"); inj!.InitializeGamepadInjection(); inj.InjectGamepadInput(new InjectedInputGamepadInfo()); _=Gamepad.Gamepads.Count; Thread.Sleep(3000); I($"controllers Windows sees: {Gamepad.Gamepads.Count}"); } else I("no controller at all, only Windows' keys of one");
              var on=Enter(out var active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0)return;
              Process.Start("notepad.exe"); Thread.Sleep(3000);
-             for(var i=0;i<8;i++)Case(false,i); for(var i=0;i<10;i++)Case(true,i); I($"still in Xbox mode: {active()!=0}");
+             Start("charmap.exe"); Start("charmap.exe"); for(var i=0;i<6;i++){ Case(false,i); Case(true,i); } I($"still in Xbox mode: {active()!=0}");
             }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ I("END"); } }); t.SetApartmentState(ApartmentState.MTA); t.Start(); t.Join(); return 0; }
           }
           '@ | Set-Content Program.cs -Encoding utf8
