@@ -42,7 +42,7 @@ jobs:
            static void I(string s){ Console.WriteLine("T     "+s); Console.Out.Flush(); }
            static string F(){ var h=GetForegroundWindow(); if(h==0)return "nobody"; GetWindowThreadProcessId(h,out var p); var b=new StringBuilder(200); GetClassNameW(h,b,200); string n; try{ n=Process.GetProcessById((int)p).ProcessName; }catch{ n="?"; } return n+"/"+b; }
            static bool Until(Func<bool> f,int ms){ var t=Stopwatch.StartNew(); while(t.ElapsedMilliseconds<ms){ if(f())return true; Thread.Sleep(40); } return f(); }
-           static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in k.Reverse()){keybd_event(b,0,2,0);Thread.Sleep(60);} }
+           static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(60);} }
            static bool View(){ var f=F(); return f.EndsWith("/ShellUXFrameWindowClass")||f.EndsWith("/XamlExplorerHostIslandWindow")||f.EndsWith("/MultitaskingViewFrame"); }
            // ---- the controller: Windows' own injected one, or only the keys Windows makes of a controller
            static InputInjector? inj; static bool pad;
