@@ -1,117 +1,96 @@
 name: tmp root
-# A in the task view of Xbox mode on a fresh Windows: nothing of Sidebar, no ViGEmBus, no HidHide.
-# The repository is not even checked out; the test program is written below and uses only what Windows brings.
 on: { push: { branches: [tmp-padlink-test] } }
-permissions: { statuses: write }
+permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
-  clean:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6], what: [pad], include: [{ n: 1, what: keys }, { n: 2, what: keys }] } }
+  bridge:
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [lateslot-slotusb, lateslot-slotseries, lateslot-slotplain, two-twodesk] } }
     runs-on: windows-11-arm
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
-      - name: Microsoft's Xbox app and Game Bar, which Xbox mode needs
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: startsWith(matrix.what, 'fix')
+        shell: cmd
+        run: copy /y src\PanelTest\PadKeysNew.txt src\Sidebar\PadKeys.cs
+      - if: startsWith(matrix.what, 'plain')
+        run: git checkout origin/v2.5.2-controller -- src/Sidebar/PanelShortcut.cs src/Sidebar/GamepadCursor.cs
+      - if: startsWith(matrix.what, 'prev')
+        run: git checkout 827c69aced819edbc3d06534a5fb3025495cd873 -- src/Sidebar/PanelWindow.cs
+      - if: startsWith(matrix.what, 'new')
+        run: git checkout 7f795269f17aa89a9e799f8064964ec8a74bf379 -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadLink.cs
+      - if: startsWith(matrix.what, 'before')
+        run: git checkout 71f3ea54b4fc88635187ae2ccf4abaad73ab401f -- src/Sidebar/RawPad.cs src/Sidebar/HidPad.cs src/Sidebar/PadSources.cs
+      - if: startsWith(matrix.what, 'old')
         shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'; $u=New-Object Text.UTF8Encoding $false
+          git checkout v2.5.1 -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadKeys.cs; if($LASTEXITCODE){ exit 1 }
+          $f="$PWD\src\Sidebar\ControllerBridge.cs"; $t=[IO.File]::ReadAllText($f)
+          foreach($p in @('new HidHideControlService()','HidHide()'),@('readonly HidHideControlService?','readonly IHidHideControlService?'),@('private static bool IsOwn(','internal static bool IsOwn('),@('public static bool HidHideInstalled() => AppListed("HidHide");','public static volatile bool SessionEnds; internal static Func<IHidHideControlService>? Service { get; set; } private static IHidHideControlService HidHide() => Service?.Invoke() ?? new HidHideControlService(); public static bool HidHideInstalled() => Service is not null || AppListed("HidHide");')){ if(!$t.Contains($p[0])){ throw "missing: $($p[0])" }; $t=$t.Replace($p[0],$p[1]) }
+          [IO.File]::WriteAllText($f,$t,$u); "T     the controller part of 2.5.1"; git diff --stat HEAD
+      - shell: powershell
         continue-on-error: true
-        timeout-minutes: 7
+        timeout-minutes: 4
         run: |
           $ErrorActionPreference='Continue'
-          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source
-          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
-          foreach($id in '9MV0B5HZVK9Z','9NZKPSTSNW4P'){ $q=Start-Process $w -ArgumentList "install --id $id --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity" -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 4 }
-          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source; "T WINGET at $w"
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"; "T WINGET now $(Test-Path $w)" }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9MV0B5HZVK9Z --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 5 | % { "T WINGET $_" } }
+          if(Test-Path $w){ $q=Start-Process $w -ArgumentList 'install --id 9NZKPSTSNW4P --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity' -PassThru -NoNewWindow -RedirectStandardOutput w2.txt; $null=$q.WaitForExit(170000); Get-Content w2.txt | Select-Object -Last 4 | %{ "T GB $_" } }; Get-AppxPackage *XboxGamingOverlay* | %{ "T GAMEBAR $($_.PackageFullName)" }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord; Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR -ErrorAction SilentlyContinue | Out-String -Stream | %{ "T POLICY $_" }; New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR -Force | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR AppCaptureEnabled 1 -Type DWord
+          Get-AppxPackage *GamingApp* | % { "T XBOXAPP $($_.PackageFullName)" }
+          if("${{ matrix.what }}" -in "service","restart"){ & $w install --id Microsoft.GameInput --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 4 | %{ "T GI $_" }; Get-Service GameInput* | %{ "T GI service $($_.Name) $($_.Status)" }; Get-ChildItem "C:\Program Files*\Microsoft GameInput" -Recurse -File -ErrorAction SilentlyContinue | %{ "T GI file $($_.FullName)" } }
           exit 0
-      - name: the test program
-        shell: powershell
+      - shell: powershell
+        run: git checkout 60a881d8ca2435cf671fb46bbb599a8699afc610 -- src/Sidebar; git diff --stat HEAD
+      - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
+      - shell: powershell
         run: |
-          New-Item -ItemType Directory clean | Out-Null; Set-Location clean
-          @'
-          <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows10.0.22621.0</TargetFramework><UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><AssemblyName>CleanTest</AssemblyName></PropertyGroup></Project>
-          '@ | Set-Content CleanTest.csproj -Encoding utf8
-          @'
-          using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Windows.Automation; using Microsoft.Win32;
-          using global::Windows.Gaming.Input; using global::Windows.UI.Input.Preview.Injection;
-          static class P {
-           [StructLayout(LayoutKind.Sequential)] struct Update{public uint Id,Priority,State,StateOptions;public uint Variant,PayloadKind,Payload,Operation;}
-           [DllImport("ntdll.dll")] static extern int RtlSetFeatureConfigurations(ref ulong stamp,uint type,Update[] u,int count);
-           [DllImport("user32.dll")] static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
-           [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-           [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h,StringBuilder b,int n); [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-           [DllImport("user32.dll")] static extern bool InitializeTouchInjection(uint n,uint mode); [DllImport("user32.dll")] static extern bool InjectTouchInput(uint n,byte[] t);
-           [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int Fn();
-           static void I(string s){ Console.WriteLine("T     "+s); Console.Out.Flush(); }
-           static string F(){ var h=GetForegroundWindow(); if(h==0)return "nobody"; GetWindowThreadProcessId(h,out var p); var b=new StringBuilder(200); GetClassNameW(h,b,200); string n; try{ n=Process.GetProcessById((int)p).ProcessName; }catch{ n="?"; } return n+"/"+b; }
-           static bool Until(Func<bool> f,int ms){ var t=Stopwatch.StartNew(); while(t.ElapsedMilliseconds<ms){ if(f())return true; Thread.Sleep(40); } return f(); }
-           static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(60);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(60);} }
-           static bool View(){ var f=F(); return f.EndsWith("/ShellUXFrameWindowClass")||f.EndsWith("/XamlExplorerHostIslandWindow")||f.EndsWith("/MultitaskingViewFrame"); }
-           // ---- the controller: Windows' own injected one, or only the keys Windows makes of a controller
-           static InputInjector? inj; static bool pad;
-           static void Press(GamepadButtons b,int ms=110,int after=450){
-            if(pad){ inj!.InjectGamepadInput(new InjectedInputGamepadInfo{Buttons=b}); Thread.Sleep(ms); inj.InjectGamepadInput(new InjectedInputGamepadInfo()); }
-            else { byte k=b==GamepadButtons.A?(byte)0xC3:b==GamepadButtons.DPadRight?(byte)0xCE:(byte)0xCD; keybd_event(k,0,0,0); Thread.Sleep(ms); keybd_event(k,0,2,0); }
-            Thread.Sleep(after); }
-           // ---- the finger
-           static int fx,fy; static void Finger(uint flags){ var b=new byte[144]; void W(int at,int v)=>BitConverter.GetBytes(v).CopyTo(b,at); W(0,2); W(12,(int)flags); W(32,fx); W(36,fy); W(100,7); W(104,fx-2); W(108,fy-2); W(112,fx+2); W(116,fy+2); W(136,90); W(140,512); if(!InjectTouchInput(1,b))I("finger not accepted"); }
-           static System.Windows.Rect Place()=>AutomationElement.FocusedElement.Current.BoundingRectangle;
-           static void Pan(int dx,int ms){ var r=Place(); if(r.IsEmpty){ I("no tile for the finger"); return; } var x0=(int)(r.X+r.Width/2); fx=x0; fy=(int)(r.Y+r.Height/2); Finger(0x10006); var n=ms/12; for(var k=1;k<=n;k++){ Thread.Sleep(12); fx=Math.Clamp(x0+dx*k/n,4,GetSystemMetrics(0)-4); Finger(0x20006); } Finger(0x40000); }
-           static void Tap(){ var r=Place(); if(r.IsEmpty){ I("no tile for the tap"); return; } fx=(int)(r.X+r.Width/2); fy=(int)(r.Y+r.Height/2); Finger(0x10006); Thread.Sleep(40); Finger(0x20006); Thread.Sleep(40); Finger(0x40000); }
-           static string Full(){ try{ var s=""; var e=AutomationElement.FocusedElement; foreach(AutomationElement c in e.FindAll(TreeScope.Descendants,Condition.TrueCondition))if(c.Current.ControlType==ControlType.Text&&c.Current.Name.Length>0)s+=c.Current.Name+"|"; return s==""?"("+e.Current.ClassName+")":s; }catch(Exception x){ return "? "+x.GetType().Name; } }
-           static string N(){ var q=Full(); return q.Length>10?q[..10]:q; }
-           static bool Open(){ for(var k=0;k<4&&!View();k++){ Keys(0x5B,0x09); Until(View,4000); } Thread.Sleep(1200); return View(); }
-           static void Shut(){ for(var i=0;i<4&&View();i++){ Keys(0x1B); Thread.Sleep(1200); } }
-           // Notepad comes to the front first, so that the view is closed for certain and opens anew.
-           static void Front(){ Shut(); var n=Process.GetProcessesByName("notepad").FirstOrDefault(q=>q.MainWindowHandle!=0); if(n==null){ Process.Start("notepad.exe"); Thread.Sleep(3000); n=Process.GetProcessesByName("notepad").FirstOrDefault(q=>q.MainWindowHandle!=0); } for(var i=0;i<6&&n!=null&&GetForegroundWindow()!=n.MainWindowHandle;i++){ foreach(var x in new[]{"SearchHost","StartMenuExperienceHost"})if(F().StartsWith(x))foreach(var q in Process.GetProcessesByName(x))try{q.Kill();}catch{} Keys(0xE8); SetForegroundWindow(n.MainWindowHandle); Thread.Sleep(400); } Thread.Sleep(900); }
-           static bool Tile(){ try{ var e=AutomationElement.FocusedElement; return e.Current.ClassName=="ItemSelectorItemContainer"&&!e.Current.BoundingRectangle.IsEmpty; }catch{ return false; } }
-           static string A(int most){ var n=0; while(n<most&&View()){ Press(GamepadButtons.A,110,0); n++; Until(()=>!View(),1200); } return View()?$"DEAD after {n}":n==1?"OPENS":"OPENS at press "+n; }
-           static Process Start(string exe){ var q=Process.Start(exe)!; Until(()=>{ q.Refresh(); return q.HasExited||q.MainWindowHandle!=0; },8000); Thread.Sleep(500); for(var i=0;i<6&&!q.HasExited&&GetForegroundWindow()!=q.MainWindowHandle;i++){ Keys(0xE8); SetForegroundWindow(q.MainWindowHandle); Thread.Sleep(300); } return q; }
-           static bool Enter(out Fn active){
-            using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!)I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
-            var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray(); foreach(var type in new uint[]{1,0}){ ulong stamp=0; RtlSetFeatureConfigurations(ref stamp,type,u,u.Length); }
-            using(var k=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\OEM"))k.SetValue("DeviceForm",46,RegistryValueKind.DWord);
-            foreach(var p in Process.GetProcessesByName("WWAHost"))try{p.Kill();}catch{}
-            using(var g=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GamingConfiguration"))g.SetValue("GamingHomeApp","Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App");
-            var dll=NativeLibrary.Load("api-ms-win-gaming-experience-l1-1-0.dll"); var ask=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"IsGamingFullScreenExperienceActive")); active=ask; bool Is()=>ask()!=0;
-            foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000);
-            var set=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"SetGamingFullScreenExperience")); new Thread(()=>set()){IsBackground=true}.Start();
-            for(var j=0;j<40&&!Is();j++){ Thread.Sleep(1000); if(j is 5 or 10 or 15&&F().StartsWith("GameBar/"))Keys(0x0D); }
-            for(var i=0;i<2&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); if(!Is()&&i==1){ Keys(0x0D); Thread.Sleep(3000); } }
-            return Is(); }
-           static void Case(bool finger,int i){ var s=""; var name=finger?"finger":"none"; var own=new List<Process>(); try{
-             foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Front(); var f0=F();
-             if(!Open()){ I($"like clean {name} {i}: NOT TESTED, no view, front {F()}"); return; } if(!Until(Tile,4000)){ I($"like clean {name} {i}: NOT TESTED, no tile on the screen, front {F()}, before {f0}"); return; }
-             var on=Full(); var moved=0; for(var k=0;k<4&&View();k++){ var was=Full(); var at=Place(); Press(k%2==0?GamepadButtons.DPadRight:GamepadButtons.DPadLeft); if(Full()!=was||Place()!=at)moved++; } s+=$"D-pad {moved} of 4, on {N()}, ";
-             if(finger){ Pan(new[]{250,-250,600,-600}[i%4],new[]{250,250,400,400}[i%4]); Thread.Sleep(800); if(!View()){ I($"like clean {name} {i}: NOT TESTED, {s}the finger itself chose"); return; } s+=$"swiped {N()}, "; }
-             var dead=A(2); s+="A "+dead+(View()?"":" "+F().Split('/')[0]); if(finger&&View()){ Tap(); s+=Until(()=>!View(),2000)?", a tap OPENS it":", a tap does nothing"; if(!View()){ Thread.Sleep(900); if(Open()){ var at=N(); s+=$", then on {at} A {A(1)}"; } } }
-             I($"like clean {name} {i}: {s}");
-            }catch(Exception e){ I($"like clean {name} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ Thread.Sleep(700); if(View())Shut(); Thread.Sleep(600); } }
-           [STAThread] static int Main(string[] a){ pad=a[0]=="pad"; InitializeTouchInjection(1,3); var t=new Thread(()=>{ try{
-             if(pad){ inj=InputInjector.TryCreate(); I($"Windows' own injected controller: {(inj==null?"not available":"made")}"); inj!.InitializeGamepadInjection(); inj.InjectGamepadInput(new InjectedInputGamepadInfo()); _=Gamepad.Gamepads.Count; Thread.Sleep(3000); I($"controllers Windows sees: {Gamepad.Gamepads.Count}"); } else I("no controller at all, only Windows' keys of one");
-             var on=Enter(out var active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0)return;
-             Process.Start("notepad.exe"); Thread.Sleep(3000);
-             Start("charmap.exe"); Start("charmap.exe"); for(var i=0;i<6;i++){ Case(false,i); Case(true,i); } I($"still in Xbox mode: {active()!=0}");
-            }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ I("END"); } }); t.SetApartmentState(ApartmentState.MTA); t.Start(); t.Join(); return 0; }
-          }
-          '@ | Set-Content Program.cs -Encoding utf8
-          dotnet publish -c Release -r ${{ matrix.what == 'pad' && 'win-arm64' || 'win-x64' }} --self-contained -v q -o ..\out; exit $LASTEXITCODE
-      - name: the test
-        shell: powershell
-        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -Wait -PassThru; "T     ViGEmBus $($q.ExitCode)"
+          New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ViGEmTest' -Force | New-ItemProperty -Name DisplayName -Value 'ViGEm Bus Driver' | Out-Null
           foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+          Copy-Item out\PanelTest.exe out\GameA.exe; Copy-Item out\PanelTest.exe out\SidebarStart.exe
           $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
-          function Tell($t){ $script:n++; Write-Host $t; $d=$t.Substring(0,[Math]::Min(138,$t.Length)); gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f ("context=clean-${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) -f "description=$d" | Out-Null }
-          function Clean($when){ $m='vigem|hidhide|nefarius|sidebar'; $x=@()
-            $x+=@(Get-CimInstance Win32_SystemDriver | ? { "$($_.Name) $($_.DisplayName) $($_.PathName)" -match $m } | % { "driver $($_.Name)" })
-            $x+=@(Get-Service | ? { "$($_.Name) $($_.DisplayName)" -match $m } | % { "service $($_.Name)" })
-            $x+=@(pnputil /enum-drivers | ? { $_ -match $m }); $x+=@(Get-PnpDevice -ErrorAction SilentlyContinue | ? { "$($_.FriendlyName) $($_.Manufacturer) $($_.Service)" -match $m } | % { "device $($_.FriendlyName)" })
-            $x+=@(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | ? { "$($_.DisplayName) $($_.Publisher)" -match $m } | % { "program $($_.DisplayName)" })
-            $x+=@(Get-ChildItem $env:ProgramFiles,${env:ProgramFiles(x86)},$env:ProgramData,$env:LOCALAPPDATA,$env:APPDATA,"$env:windir\System32\drivers" -ErrorAction SilentlyContinue | ? { $_.Name -match $m } | % { "file $($_.FullName)" })
-            $x+=@(Get-Process | ? { $_.ProcessName -match $m } | % { "process $($_.ProcessName)" })
-            $d=@(Get-CimInstance Win32_SystemDriver).Count; Tell "T     like CHECK $when`: traces of ViGEm, HidHide, Nefarius, Sidebar: $($x.Count) (looked at $d drivers) $($x -join ', ')" }
-          Clean 'before'
-          $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
-          $p=Start-Process "$PWD\out\CleanTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList '${{ matrix.what }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-          $null=$p.Handle; $end=(Get-Date).AddMinutes(25)
-          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
-          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
-          $e=(Get-Content e.txt -ErrorAction SilentlyContinue | Select-Object -First 3) -join ' '; if($e){ Tell "T EXC $e" }
-          Clean 'after'; Tell 'T SUM done'
+          function Tell($t){ $script:n++; Write-Host $t; if($t -notmatch "^T (BAD|EXC|TIMEOUT|SUM)" -and $t -notmatch "END$|P5 " -and "${{ matrix.what }}" -notmatch "two|slot"){ return }; Start-Job { param($t,$c) $env:GH_TOKEN=$using:env:GH_TOKEN; gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f "context=$c" -f "description=$t" } -ArgumentList $t.Substring(0,[Math]::Min(138,$t.Length)),("${{ matrix.what }}-${{ matrix.n }}-{0:000}" -f $script:n) | Out-Null }
+          if('${{ matrix.what }}' -eq 'gap-real'){ Set-Content gap.txt x }
+          $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force)); net localgroup PadOutside /add
+          if('${{ matrix.what }}' -match '^(quiet|stay|service|restart|late)'){ net localgroup PadOutside $env:USERNAME /add; Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList 'all outside old'; Start-Sleep 5; net localgroup PadOutside $env:USERNAME /delete }
+          net localgroup PadReaders /add; net localgroup PadReaders $env:USERNAME /add
+          $p=Start-Process "$PWD\out\PanelTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList $(if('${{ matrix.what }}' -like 'bt-*'){ 'bridge '+('${{ matrix.what }}' -split '-')[-1] }else{ 'all '+@{focus='focus';hold='focus hold';mouse='focus mouse';vplain='focus vplain';vapp='focus vapp';vgame='focus vgame';vkillhidden='focus vkillhidden';vkillshown='focus vkillshown';vblip='focus vblip';vover='focus vover';vbarepan='focus vbarepan';vbareswiperest='focus vbareswiperest';vpanself='focus vpanself';vpanselfold='focus vpanselfold';vlostself='focus vlostself';vlostselfold='focus vlostselfold';veachgood='focus veachgood';vtaptouchtileeach='focus vtaptouchtileeach';vtaptouchtileself='focus vtaptouchtileself';vtaptouchtileselfold='focus vtaptouchtileselfold';vtaptouchtileselfmoves='focus vtaptouchtileselfmoves';vtaptouchtileselflost='focus vtaptouchtileselflost';vformtaptouchtileself='focus vformtaptouchtileself';vformtaptouchtileselftwice='focus vformtaptouchtileselftwice';vformnotouchself='focus vformnotouchself';vbareform='focus vbareform';vbareformlock='focus vbareformlock';vbareformgrab='focus vbareformgrab';vbareformclip='focus vbareformclip';vbareformslow='focus vbareformslow';vbareformtop='focus vbareformtop';vbaretrigalong='focus vbaretrigalong';vbaretrigstart='focus vbaretrigstart';vbaretrigx='focus vbaretrigx';vbaretrigy='focus vbaretrigy';vbaretrigright='focus vbaretrigright';vbaretrigchord='focus vbaretrigchord';vbaretaptouchtilefixinvoke='focus vbaretaptouchtilefixinvoke';vbaretaptouchtilefixreturn='focus vbaretaptouchtilefixreturn';vbareswipe='focus vbareswipe';vbaretheother='focus vbaretheother';vbaretaptouchtilefixglide='focus vbaretaptouchtilefixglide';vbaretaptouchtilefixmiddle='focus vbaretaptouchtilefixmiddle';vbaretaptouchtilefixsecond='focus vbaretaptouchtilefixsecond';vbaretaptouchtilefixclose='focus vbaretaptouchtilefixclose';vbaretaptouchtilelong='focus vbaretaptouchtilelong';vbaretaptouchtilelongafter='focus vbaretaptouchtilelongafter';vbaretaptouchtilehalf='focus vbaretaptouchtilehalf';vbaretaptouchtilesome='focus vbaretaptouchtilesome';vbaretaptouchtile='focus vbaretaptouchtile';vbarecureone='focus vbarecureone';vbarecuretwo='focus vbarecuretwo';vbarecurethree='focus vbarecurethree';vbareapps='focus vbareapps';vbarefield='focus vbarefield';vbarewakeone='focus vbarewakeone';vbarewaketwo='focus vbarewaketwo';vbarerootmouse='focus vbarerootmouse';vbareroottouch='focus vbareroottouch';vbarerootplaces='focus vbarerootplaces';vbareroothover='focus vbareroothover';vpretouchmidlift='focus vpretouchmidlift';vpremouselift='focus vpremouselift';vtaptouchtilelong='focus vtaptouchtilelong';vtaptouchtileclick='focus vtaptouchtileclick';vpretouchmid='focus vpretouchmid';vstayenter='focus vstayenter';vstayspace='focus vstayspace';vstayaccept='focus vstayaccept';vstaypadkey='focus vstaypadkey';vstaytouchtile='focus vstaytouchtile';vstayleft='focus vstayleft';vstayright='focus vstayright';vstaymiddle='focus vstaymiddle';vstayside='focus vstayside';vstaytouch='focus vstaytouch';vstayleftclick='focus vstayleftclick';vstayrightclick='focus vstayrightclick';vhungall='focus vhungall';vhungtop='focus vhungtop';vhungother='focus vhungother';vhungearly='focus vhungearly';vhungtake='focus vhungtake';vhungearlytake='focus vhungearlytake';vheldwin='focus vheldwin';vheldctrl='focus vheldctrl';vheldshift='focus vheldshift';vheldalt='focus vheldalt';vheldpadview='focus vheldpadview';vheldpadx='focus vheldpadx';vheldmouse='focus vheldmouse';vbusytitle='focus vbusytitle';vbusyblink='focus vbusyblink';vbusyblinktool='focus vbusyblinktool';vbusymake='focus vbusymake';vbusymaketool='focus vbusymaketool';vbusyraisetool='focus vbusyraisetool';vbusysize='focus vbusysize';vmove='focus vmove';vbeforemove='focus vbeforemove';vtake='focus vtake';vtakemove='focus vtakemove';vkeepmove='focus vkeepmove';vquietmove='focus vquietmove';vtakequietmove='focus vtakequietmove';between='focus between';hotkey='focus hotkey';rules='rules';legion='desk legion';other='desk other';stay='stay';late='late';slotusb='slot';slotseries='slot series';slotplain='slot plain';service='service';restart='restart';quiet='quiet';own='stay own';sources='sources';ways='ways';which='which';arrive='arrive';parts='parts';partsback='parts back';order='order';told='desk told';real='desk real';crash='crash';two='two';tworeal='two real';twodesk='two desk';plugold='plug old';plugmid='plug mid';plugnew='plug new'}[('${{ matrix.what }}' -split '-')[-1]] }) -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $null=$p.Handle; $end=(Get-Date).AddMinutes(47)
+          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue | ? { $_ -notmatch 'T     app |^T PIC' }); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
+          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }; Start-Sleep 5; "T EXIT code $($p.ExitCode) at $(Get-Date -Format HH:mm:ss)"; Get-WinEvent -FilterHashtable @{LogName='Application','System';Level=1,2} -MaxEvents 60 -ErrorAction SilentlyContinue | ? { $_.Message -match 'PanelTest|ViGEm|HidHide' } | % { 'T EVENT '+$_.TimeCreated.ToString('HH:mm:ss')+' '+$_.ProviderName+' '+($_.Message -replace '\s+',' ') }
+          Get-Content e.txt | Select-Object -First 10 | % { "T STDERR $_" }; Get-Content "$env:LOCALAPPDATA\Sidebar\log.txt" -ErrorAction SilentlyContinue | % { "T LOG $_" }
+          Get-Content o.txt | ? { $_ -match '^T PIC' }
+          Tell "T SUM ok $(@(Get-Content o.txt | ? { $_ -match "^T ok" }).Count) bad $(@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }).Count)"; Start-Sleep 8; $bad=@(Get-Content o.txt | ? { $_ -match "^T (BAD|EXC)" }); if($bad.Count -or !(Select-String -Path o.txt -Pattern "^T     END" -Quiet)){ "FAILED: $($bad.Count) bad"; $bad; exit 1 }; "ALL OK"; exit 0
+# the virtual controller by rights
+# and the Xbox button only from the real one
+# Sidebar itself with it
+# explorer has it, too: the Xbox button
+# every new name of a part, and who needs it for the Xbox button
+# the Game Bar itself never has the real one
+# Windows' GameInput service with the real one from before
+# a controller that is switched on while a game runs
+# and what worked before
+# once more, quiet first
+# the whole test, final
+# the focus
+# the note says whether the controller is back
+# and not over another Sidebar
+# and Windows' notifications keep it
+# until uninstalled
+# with a sound
+# from the device last heard on
+# the closed panel never in front
+# as built, with the sound
+# as in build 643
+# the root: what a pointer has to do for A to do nothing
+# what wakes A again
+# with the controller used before the finger
+# other programs
+# with a longer swipe
+# the same field with and without a finger
+# the same tile, by its name
+# by the title on the tile
+# without the touchscreen
