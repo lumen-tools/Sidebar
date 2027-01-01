@@ -252,8 +252,8 @@ public sealed class App : Application
         _gameBar.Changed += open => _engines.GameBarChanged(open);
         _gameBar.Twice += () => Dispatcher.BeginInvoke(() => TogglePanel("the Xbox button, pressed twice"));
         _controller.ToggleRequested += () => Dispatcher.BeginInvoke(() => TogglePanel("the controller"));
-        PadKeys.Pressed += key => Dispatcher.BeginInvoke(() => { if (_panel?.IsOpen == true) _panel.Send(new { type = "nav", key }); });
-        _controller.Navigate += key => Dispatcher.BeginInvoke(() => { _panel?.HidePointer(); _panel?.Send(new { type = "nav", key }); });
+        PadKeys.Pressed += key => { var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); Dispatcher.BeginInvoke(() => { if (_panel?.IsOpen == true) _panel.Send(new { type = "nav", key, at, ui = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }); }); };
+        _controller.Navigate += key => { var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); Dispatcher.BeginInvoke(() => { var ui = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); _panel?.HidePointer(); _panel?.Send(new { type = "nav", key, at, ui }); }); };
 
         _engines.SetOverlayHidden(_profiles.OverlayHidden);
         ApplyCurrent();
@@ -511,6 +511,10 @@ public sealed class App : Application
                         bLeftTrigger = (byte)Math.Clamp(sticks[4].GetDouble() * 255, 0, 255), bRightTrigger = (byte)Math.Clamp(sticks[5].GetDouble() * 255, 0, 255),
                     });
                 }
+                break;
+            case "mess":
+                long M(string n) => msg.TryGetProperty(n, out var v) && v.TryGetInt64(out var l) ? l : 0;
+                Log.Info($"[measure] {(msg.TryGetProperty("key", out var mk) ? mk.GetString() : "")} read {DateTimeOffset.FromUnixTimeMilliseconds(M("at")).ToLocalTime():HH:mm:ss.fff}: window +{M("ui") - M("at")}, page +{M("page") - M("at")}, drawn +{M("drawn") - M("at")}, back +{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - M("at")} ms");
                 break;
             case "close":
                 ClosePanel();
