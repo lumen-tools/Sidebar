@@ -7,7 +7,7 @@ permissions: { statuses: write, actions: read, contents: read }
 concurrency: { group: "tmp-race-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   jump:
-    strategy: { fail-fast: false, matrix: { mode: [desktop, xbox], arm: [with, keep, kill], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { mode: [desktop, xbox], arm: [with, kill], n: [1, 2, 3] } }
     runs-on: windows-11-arm
     timeout-minutes: 60
     steps:
@@ -106,7 +106,7 @@ jobs:
              // From the moment the scaler is started, the same for all: a while later the view is opened.
              if(!with){ Thread.Sleep(700); Process.Start(LsExe); } else if(!Until(()=>Process.GetProcessesByName("LosslessScaling").Any(Fresh),9000)){ none++; if(none<4)I($"course {i}: Sidebar did not start the scaler, front {F()}"); Keys(0x5B,0x09); Thread.Sleep(1500); continue; }
              var wait=random.Next(0,1700); var w0=Stopwatch.StartNew(); while(w0.ElapsedMilliseconds<wait)Thread.Sleep(5);
-             var line=""; var was=F(); if(!was.StartsWith("GAME")&&!was.StartsWith("LS")){ none++; continue; }
+             var line=""; var was=F(); if(!was.StartsWith("GAME")&&!was.StartsWith("LS")){ none++; if(none<9)I($"course {i}: in front {was}"); continue; }
              var t=Stopwatch.StartNew(); long seen=-1,gone=-1,lsFront=-1,killed=-1; var press=new Thread(()=>Keys(0x5B,0x09)); press.Start();
              while(t.ElapsedMilliseconds<3600){ var e=t.ElapsedMilliseconds; var f=F(); if(f!=was){ if(line.Length<85)line+=$" {(IsView(f)?"VIEW":f.Split('/')[0])}@{e}"; was=f; }
               if(IsView(f)){ if(seen<0)seen=e; gone=-1; } else if(seen>=0&&gone<0)gone=e; if(f.StartsWith("LS")&&lsFront<0)lsFront=e;
@@ -145,15 +145,15 @@ jobs:
             return 0; }
           }
           '@ | Set-Content Program.cs -Encoding utf8
-          dotnet publish -c Release -r win-arm64 --self-contained -v q -o ..\out; exit $LASTEXITCODE
+          dotnet publish -c Release -r win-arm64 --self-contained -v q -o ..\out; if($LASTEXITCODE){ exit 1 }; Remove-Item obj,bin -Recurse -Force; dotnet publish -c Release -r win-arm64 --self-contained -v q -p:OutputType=WinExe -o ..\outw; exit $LASTEXITCODE
       - name: Sidebar 2.5.2 as it is in the draft, and the stand-ins
         shell: powershell
         timeout-minutes: 14
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           $ErrorActionPreference='Continue'
-          New-Item -ItemType Directory -Force C:\TestGame | Out-Null; Copy-Item out\* C:\TestGame -Recurse -Force; Rename-Item C:\TestGame\JumpTest.exe TheGame.exe
-          $ls='C:\FakeSteam\steamapps\common\Lossless Scaling'; New-Item -ItemType Directory -Force $ls | Out-Null; Copy-Item out\* $ls -Recurse -Force; Rename-Item "$ls\JumpTest.exe" LosslessScaling.exe; Set-Content "$ls\Lossless.dll" x; Set-Content C:\FakeSteam\steamapps\appmanifest_993090.acf '"AppState" { "appid" "993090" }'
+          New-Item -ItemType Directory -Force C:\TestGame | Out-Null; Copy-Item outw\* C:\TestGame -Recurse -Force; Rename-Item C:\TestGame\JumpTest.exe TheGame.exe
+          $ls='C:\FakeSteam\steamapps\common\Lossless Scaling'; New-Item -ItemType Directory -Force $ls | Out-Null; Copy-Item outw\* $ls -Recurse -Force; Rename-Item "$ls\JumpTest.exe" LosslessScaling.exe; Set-Content "$ls\Lossless.dll" x; Set-Content C:\FakeSteam\steamapps\appmanifest_993090.acf '"AppState" { "appid" "993090" }'
           if('${{ matrix.arm }}' -ne 'with'){ exit 0 }
           New-Item HKCU:\Software\Valve\Steam -Force | Set-ItemProperty -Name SteamPath -Value 'C:/FakeSteam'
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lossless Scaling","$env:LOCALAPPDATA\Sidebar" | Out-Null; $u=New-Object Text.UTF8Encoding($false)
