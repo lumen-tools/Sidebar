@@ -27,7 +27,7 @@ internal sealed class GamepadCursor : IDisposable
     public bool On
     {
         get => _on;
-        set { if (_on == value) return; _on = value; Log.Info("[cursor] gamepad cursor " + (value ? "on" : "off")); if (value) StuckTile.Prepare(); _wake.Set(); }
+        set { if (_on == value) return; _on = value; Log.Info("[cursor] gamepad cursor " + (value ? "on" : "off")); _wake.Set(); }
     }
 
     private const double DeadZone = 0.16;
@@ -77,9 +77,7 @@ internal sealed class GamepadCursor : IDisposable
                 wheel = scroll == 0 ? 0 : wheel + scroll * 1800 * seconds; // 15 notches a second at most
                 if (Math.Abs(wheel) >= 30) { var step = (int)(wheel / 30) * 30; wheel -= step; Send(0x0800 /* WHEEL */, data: step); }
 
-                var was = _left;
                 Button(ref _left, rightTrigger, 0x0002, 0x0004);
-                if (_left != was) StuckTile.Click(_left);
                 Button(ref _right, leftTrigger, 0x0008, 0x0010);
                 Thread.Sleep(x != 0 || y != 0 || scroll != 0 ? 4 : 8);
             }
