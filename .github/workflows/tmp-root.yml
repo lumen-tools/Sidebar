@@ -59,6 +59,9 @@ jobs:
            static string N(){ var q=Full(); return q.Length>10?q[..10]:q; }
            static bool Open(){ for(var k=0;k<4&&!View();k++){ Keys(0x5B,0x09); Until(View,4000); } Thread.Sleep(1200); return View(); }
            static void Shut(){ for(var i=0;i<4&&View();i++){ Keys(0x1B); Thread.Sleep(1200); } }
+           // Notepad comes to the front first, so that the view is closed for certain and opens anew.
+           static void Front(){ Shut(); var n=Process.GetProcessesByName("notepad").FirstOrDefault(q=>q.MainWindowHandle!=0); if(n==null){ Process.Start("notepad.exe"); Thread.Sleep(3000); n=Process.GetProcessesByName("notepad").FirstOrDefault(q=>q.MainWindowHandle!=0); } for(var i=0;i<6&&n!=null&&GetForegroundWindow()!=n.MainWindowHandle;i++){ foreach(var x in new[]{"SearchHost","StartMenuExperienceHost"})if(F().StartsWith(x))foreach(var q in Process.GetProcessesByName(x))try{q.Kill();}catch{} Keys(0xE8); SetForegroundWindow(n.MainWindowHandle); Thread.Sleep(400); } Thread.Sleep(900); }
+           static bool Tile(){ try{ var e=AutomationElement.FocusedElement; return e.Current.ClassName=="ItemSelectorItemContainer"&&!e.Current.BoundingRectangle.IsEmpty; }catch{ return false; } }
            static string A(int most){ var n=0; while(n<most&&View()){ Press(GamepadButtons.A,110,0); n++; Until(()=>!View(),1200); } return View()?$"DEAD after {n}":n==1?"OPENS":"OPENS at press "+n; }
            static Process Start(string exe){ var q=Process.Start(exe)!; Until(()=>{ q.Refresh(); return q.HasExited||q.MainWindowHandle!=0; },8000); Thread.Sleep(500); for(var i=0;i<6&&!q.HasExited&&GetForegroundWindow()!=q.MainWindowHandle;i++){ Keys(0xE8); SetForegroundWindow(q.MainWindowHandle); Thread.Sleep(300); } return q; }
            static bool Enter(out Fn active){
@@ -74,13 +77,13 @@ jobs:
             for(var i=0;i<2&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); if(!Is()&&i==1){ Keys(0x0D); Thread.Sleep(3000); } }
             return Is(); }
            static void Case(bool finger,int i){ var s=""; var name=finger?"finger":"none"; var own=new List<Process>(); try{
-             Shut(); foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{}
-             own.Add(Start("charmap.exe")); own.Add(Start("charmap.exe")); if(!Open()){ I($"like clean {name} {i}: NOT TESTED, no view, front {F()}"); return; }
+             foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{} Front(); var f0=F();
+             own.Add(Start("charmap.exe")); own.Add(Start("charmap.exe")); if(!Open()){ I($"like clean {name} {i}: NOT TESTED, no view, front {F()}"); return; } if(!Until(Tile,4000)){ I($"like clean {name} {i}: NOT TESTED, no tile on the screen, front {F()}, before {f0}"); return; }
              var on=Full(); var moved=0; for(var k=0;k<4&&View();k++){ var was=Full(); var at=Place(); Press(k%2==0?GamepadButtons.DPadRight:GamepadButtons.DPadLeft); if(Full()!=was||Place()!=at)moved++; } s+=$"D-pad {moved} of 4, on {N()}, ";
              if(finger){ Pan(new[]{250,-250,600,-600}[i%4],new[]{250,250,400,400}[i%4]); Thread.Sleep(800); if(!View()){ I($"like clean {name} {i}: NOT TESTED, {s}the finger itself chose"); return; } s+=$"swiped {N()}, "; }
              var dead=A(2); s+="A "+dead+(View()?"":" "+F().Split('/')[0]); if(finger&&View()){ Tap(); s+=Until(()=>!View(),2000)?", a tap OPENS it":", a tap does nothing"; if(!View()){ Thread.Sleep(900); if(Open()){ var at=N(); s+=$", then on {at} A {A(1)}"; } } }
              I($"like clean {name} {i}: {s}");
-            }catch(Exception e){ I($"like clean {name} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ Thread.Sleep(700); foreach(var q in own)try{q.Kill();}catch{} Shut(); } }
+            }catch(Exception e){ I($"like clean {name} {i}: {s} {e.GetType().Name} {e.Message}"); }finally{ Thread.Sleep(700); if(View())Shut(); foreach(var q in own)try{q.Kill();}catch{} Thread.Sleep(600); } }
            [STAThread] static int Main(string[] a){ pad=a[0]=="pad"; InitializeTouchInjection(1,3); var t=new Thread(()=>{ try{
              if(pad){ inj=InputInjector.TryCreate(); I($"Windows' own injected controller: {(inj==null?"not available":"made")}"); inj!.InitializeGamepadInjection(); inj.InjectGamepadInput(new InjectedInputGamepadInfo()); _=Gamepad.Gamepads.Count; Thread.Sleep(3000); I($"controllers Windows sees: {Gamepad.Gamepads.Count}"); } else I("no controller at all, only Windows' keys of one");
              var on=Enter(out var active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0)return;
@@ -89,7 +92,7 @@ jobs:
             }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ I("END"); } }); t.SetApartmentState(ApartmentState.MTA); t.Start(); t.Join(); return 0; }
           }
           '@ | Set-Content Program.cs -Encoding utf8
-          dotnet publish -c Release -r win-x64 --self-contained -v q -o ..\out; exit $LASTEXITCODE
+          dotnet publish -c Release -r ${{ matrix.what == 'pad' && 'win-arm64' || 'win-x64' }} --self-contained -v q -o ..\out; exit $LASTEXITCODE
       - name: the test
         shell: powershell
         run: |
