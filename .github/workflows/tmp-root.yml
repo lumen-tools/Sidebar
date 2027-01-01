@@ -4,7 +4,7 @@ permissions: { contents: read, statuses: write }
 concurrency: { group: "tmp-root-${{ github.run_id }}", cancel-in-progress: false }
 jobs:
   bridge:
-    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [lateslot-often, lateslot-oftenseries, lateslotfix-often, lateslotfix-oftenseries, lateslotfix-slotusb, lateslotfix-slotseries] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2], what: [lateslotfix-often, lateslotfix-oftenseries, lateslotfix-slotusb, lateslotfix-slotseries] } }
     runs-on: windows-11-arm
     timeout-minutes: 55
     steps:
@@ -46,7 +46,7 @@ jobs:
         run: git checkout 60a881d8ca2435cf671fb46bbb599a8699afc610 -- src/Sidebar; git checkout HEAD -- src/Sidebar/ControllerBridge.cs src/Sidebar/PadUsers.cs src/Sidebar/XboxMode.cs; git diff --stat HEAD
       - if: startsWith(matrix.what, 'lateslotfix')
         shell: cmd
-        run: copy /y src\PanelTest\ControllerBridgeNew.txt src\Sidebar\ControllerBridge.cs & copy /y src\PanelTest\DriverPadNew.txt src\Sidebar\DriverPad.cs
+        run: copy /y src\PanelTest\ControllerBridgeNew.txt src\Sidebar\ControllerBridge.cs
       - run: dotnet publish src/PanelTest -c Release -r win-x64 --self-contained -v q -o out
       - shell: powershell
         run: |
