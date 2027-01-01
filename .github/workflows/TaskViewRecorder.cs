@@ -1,6 +1,6 @@
 // Task View Recorder: writes down what happens around the Windows task view, to find out why it sometimes closes by itself.
 // It only watches. It records which window comes to the front, which programs start and end, and of the keyboard only
-// Windows, Tab, Alt and Esc. Nothing leaves the computer. Built with the compiler that is part of Windows (C# 5).
+// Windows, Tab, Alt and Esc; of a controller the buttons, while the task view is open. Nothing leaves the computer. Built with the compiler that is part of Windows (C# 5).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -40,7 +40,7 @@ static class TaskViewRecorder
             if (!first) return;
             Application.EnableVisualStyles();
             pretendXbox = Array.IndexOf(args, "--pretend-xbox") >= 0;
-            Write("START version 4, Windows " + Environment.OSVersion.Version);
+            Write("START version 5, Windows " + Environment.OSVersion.Version);
             var menu = new ContextMenuStrip();
             state = new ToolStripMenuItem("Running") { Enabled = false };
             menu.Items.Add(state);
@@ -54,6 +54,7 @@ static class TaskViewRecorder
                 // The keyboard is watched on a thread of its own, so that nothing here can ever hold a key up.
                 new Thread(WatchKeys) { IsBackground = true, Priority = ThreadPriority.Highest }.Start();
                 new Thread(WatchPrograms) { IsBackground = true }.Start();
+                try { listener = new Listener(); } catch (Exception ex) { Write("controllers: " + ex.Message); }
                 Front(GetForegroundWindow(), 0);
                 // Besides the events: a change that Windows does not tell of.
                 var look = new System.Windows.Forms.Timer { Interval = 100 };
@@ -147,8 +148,11 @@ static class TaskViewRecorder
 
     static void OnFront(IntPtr hook, uint what, IntPtr window, int obj, int child, uint thread, uint time)
     {
-        if (window != front) Front(window, time);
-        if (GetForegroundWindow() != window) Front(GetForegroundWindow(), 0);
+        var now = GetForegroundWindow();
+        if (now == window) { Front(window, time); return; }
+        // Told of, but another window is in front by now, or still: written down, and not taken for the one in front.
+        if (window != front && ClassOf(window) != "ForegroundStaging") Write((IsView(window) ? "VIEW TOLD OF, but not in front: " : "PASSED BY   ") + Describe(window) + ", in front is " + Describe(now));
+        Front(now, 0);
     }
 
     static void Front(IntPtr window, uint time)
@@ -162,7 +166,8 @@ static class TaskViewRecorder
         var late = time == 0 ? "" : " (event " + unchecked(now - (int)time) + " ms ago)";
         if (isView && !view)
         {
-            view = true; viewSince = Stopwatch.GetTimestamp(); opened++;
+            view = true; viewSince = Stopwatch.GetTimestamp(); viewTick = Environment.TickCount; opened++;
+            lock (held) held.Clear();
             Write("VIEW OPEN   " + (InXboxMode() ? "Xbox mode, " : "desktop, ") + name + late + ", last key: " + Ago(lastKey, lastKeyText));
         }
         else if (!isView && view && window == IntPtr.Zero) { Write("FRONT       nobody, under the view"); front = IntPtr.Zero; }
@@ -171,11 +176,14 @@ static class TaskViewRecorder
             view = false;
             var open = Ms(viewSince);
             var keySince = lastKey > viewSince;
+            var back = lastBack > viewSince; // A or B since it opened: they close it, often more than a second later
             var input = SinceInput();
-            var odd = !keySince && input > 400;
+            var touched = input >= 0 && unchecked(Environment.TickCount - viewTick) - input > 150; // any other input since it opened
+            var odd = !keySince && !back && !touched;
             if (odd) suspicious++;
             Write("VIEW CLOSED " + (odd ? "BY ITSELF? " : "") + "after " + open + " ms, now " + name + late
                 + ", key since it opened: " + (keySince ? Ago(lastKey, lastKeyText) : "none")
+                + ", controller since it opened: " + (lastPad > viewSince ? Ago(lastPad, lastPadText) + (back ? ", last A or B " + Ms(lastBack) + " ms ago" : "") : "none")
                 + ", last touch, mouse or key: " + input + " ms ago");
         }
         else Write("FRONT       " + name + late);
@@ -259,6 +267,11 @@ static class TaskViewRecorder
         {
             var vk = Marshal.ReadInt32(data);
             string key = vk == 0x5B || vk == 0x5C ? "Win" : vk == 0x09 ? "Tab" : vk == 0x12 || vk == 0xA4 || vk == 0xA5 ? "Alt" : vk == 0x1B ? "Esc" : null;
+            if (vk >= 0xC3 && vk <= 0xDA) // a controller's button, as Windows gives it to its own surfaces
+            {
+                var gone = (Marshal.ReadInt32(data, 8) & 0x80) != 0;
+                if (gone ? down.Remove(vk) : down.Add(vk)) Pad((vk == 0xC3 ? "A" : vk == 0xC4 ? "B" : "key " + vk.ToString("X2")) + (gone ? " up" : " down") + " (Windows)", vk <= 0xC4);
+            }
             if (key != null)
             {
                 var flags = Marshal.ReadInt32(data, 8);
@@ -275,6 +288,63 @@ static class TaskViewRecorder
             }
         }
         return CallNextHookEx(keyHook, code, what, data);
+    }
+
+    // ---------- the buttons of a controller, while the view is open ----------
+
+    static long lastPad, lastBack; static int viewTick; static string lastPadText = "none"; static Listener listener;
+    static readonly Dictionary<IntPtr, HashSet<ushort>> held = new Dictionary<IntPtr, HashSet<ushort>>();
+    static readonly Dictionary<IntPtr, IntPtr> described = new Dictionary<IntPtr, IntPtr>();
+
+    static void Pad(string text, bool back)
+    {
+        lastPadText = text; lastPad = Stopwatch.GetTimestamp(); if (back) lastBack = lastPad;
+        if (view) ThreadPool.QueueUserWorkItem(delegate { Write("CONTROLLER  " + text); });
+    }
+
+    /// <summary>Hears every controller Windows shows to this program, without having the focus. It only listens.</summary>
+    sealed class Listener : NativeWindow
+    {
+        public Listener()
+        {
+            CreateHandle(new CreateParams { Parent = new IntPtr(-3) });
+            var size = Marshal.SizeOf(typeof(RAWINPUTDEVICE));
+            var ok = RegisterRawInputDevices(new[] { new RAWINPUTDEVICE { page = 1, usage = 5, flags = 0x100, window = Handle }, new RAWINPUTDEVICE { page = 1, usage = 4, flags = 0x100, window = Handle } }, 2, (uint)size);
+            if (!ok) Write("the controllers cannot be heard");
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0xFF && view) try { Heard(m.LParam); } catch { }
+            base.WndProc(ref m);
+        }
+    }
+
+    static void Heard(IntPtr input)
+    {
+        var head = 8 + 2 * IntPtr.Size; uint size = 0;
+        GetRawInputData(input, 0x10000003, null, ref size, (uint)head);
+        if (size == 0 || size > 4096) return;
+        var raw = new byte[size];
+        if (GetRawInputData(input, 0x10000003, raw, ref size, (uint)head) != size || BitConverter.ToInt32(raw, 0) != 2) return;
+        var device = IntPtr.Size == 8 ? new IntPtr(BitConverter.ToInt64(raw, 8)) : new IntPtr(BitConverter.ToInt32(raw, 8));
+        int length = BitConverter.ToInt32(raw, head), count = BitConverter.ToInt32(raw, head + 4);
+        if (length <= 0 || count <= 0 || head + 8 + length * count > raw.Length) return;
+        IntPtr about;
+        if (!described.TryGetValue(device, out about))
+        {
+            uint n = 0; GetRawInputDeviceInfo(device, 0x20000005, IntPtr.Zero, ref n);
+            if (n > 0) { about = Marshal.AllocHGlobal((int)n); GetRawInputDeviceInfo(device, 0x20000005, about, ref n); }
+            described[device] = about;
+        }
+        if (about == IntPtr.Zero) return;
+        var report = new byte[length]; Array.Copy(raw, head + 8 + length * (count - 1), report, 0, length);
+        var list = new ushort[64]; uint pressed = 64;
+        if (HidP_GetUsages(0, 9, 0, list, ref pressed, about, report, (uint)length) != 0x00110000) return;
+        HashSet<ushort> before; var now = new HashSet<ushort>();
+        for (var i = 0; i < pressed; i++) now.Add(list[i]);
+        lock (held) { if (!held.TryGetValue(device, out before)) before = new HashSet<ushort>(); held[device] = now; }
+        foreach (var b in now) if (!before.Contains(b)) Pad("button " + b + " down", b <= 2); // 1 and 2 are A and B
+        foreach (var b in before) if (!now.Contains(b)) Pad("button " + b + " up", b <= 2);
     }
 
     // ---------- programs that start and end ----------
@@ -363,6 +433,11 @@ static class TaskViewRecorder
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT r);
     [DllImport("api-ms-win-gaming-experience-l1-1-0.dll")] static extern int IsGamingFullScreenExperienceActive();
+    [StructLayout(LayoutKind.Sequential)] struct RAWINPUTDEVICE { public ushort page, usage; public uint flags; public IntPtr window; }
+    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterRawInputDevices([In] RAWINPUTDEVICE[] devices, uint count, uint size);
+    [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr input, uint what, [Out] byte[] data, ref uint size, uint header);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint GetRawInputDeviceInfo(IntPtr device, uint what, IntPtr data, ref uint size);
+    [DllImport("hid.dll")] static extern int HidP_GetUsages(int type, ushort page, ushort collection, [In, Out] ushort[] list, ref uint count, IntPtr about, byte[] report, uint length);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
