@@ -1,0 +1,191 @@
+name: tmp race
+# The task view opened just while the scaling program comes up: with the real Sidebar 2.5.2 (Build 648), without it and the scaler
+# left alone (keep), without it and the scaler ended as soon as the view is there, as Sidebar does it (kill).
+# The game and Lossless Scaling are stand-ins; Sidebar starts and ends the stand-in as it does the real one.
+on: { push: { branches: [tmp-jump-race] } }
+permissions: { statuses: write, actions: read, contents: read }
+concurrency: { group: "tmp-race-${{ github.run_id }}", cancel-in-progress: false }
+jobs:
+  jump:
+    strategy: { fail-fast: false, matrix: { mode: [desktop, xbox], arm: [with, keep, kill], n: [1, 2] } }
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - name: Microsoft's Xbox app and Game Bar, which Xbox mode needs
+        if: matrix.mode == 'xbox'
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 7
+        run: |
+          $ErrorActionPreference='Continue'
+          $w=(Get-Command winget -ErrorAction SilentlyContinue).Source
+          if(!$w){ Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue; $w="$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
+          foreach($id in '9MV0B5HZVK9Z','9NZKPSTSNW4P'){ $q=Start-Process $w -ArgumentList "install --id $id --source msstore --accept-source-agreements --accept-package-agreements --disable-interactivity" -PassThru -NoNewWindow -RedirectStandardOutput w.txt; $null=$q.WaitForExit(170000); Get-Content w.txt | Select-Object -Last 4 }
+          New-Item HKCU:\Software\Microsoft\GameBar -Force | Out-Null; foreach($n in 'UseNexusForGameBarEnabled','AutoGameModeEnabled'){ Set-ItemProperty HKCU:\Software\Microsoft\GameBar $n 1 -Type DWord }; Set-ItemProperty HKCU:\Software\Microsoft\GameBar ShowStartupPanel 0 -Type DWord
+          exit 0
+      - name: the test program
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory jump | Out-Null; Set-Location jump
+          @'
+          <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><AssemblyName>JumpTest</AssemblyName></PropertyGroup></Project>
+          '@ | Set-Content JumpTest.csproj -Encoding utf8
+          @'
+          using System.Diagnostics; using System.Drawing; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms; using Microsoft.Win32;
+          static class P {
+           [StructLayout(LayoutKind.Sequential)] struct Update{public uint Id,Priority,State,StateOptions;public uint Variant,PayloadKind,Payload,Operation;}
+           [StructLayout(LayoutKind.Sequential)] struct Gui{public int cb,flags;public IntPtr active,focus,capture,menu,move,caret;public int l,t,r,b;}
+           [DllImport("ntdll.dll")] static extern int RtlSetFeatureConfigurations(ref ulong stamp,uint type,Update[] u,int count);
+           [DllImport("user32.dll")] static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
+           [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+           [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h,StringBuilder b,int n);
+           [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t,ref Gui g); [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int c);
+           [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string? d,IntPtr m,IntPtr h,uint f,IntPtr l);
+           [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int Fn();
+           static void I(string s){ Console.WriteLine("T     "+s); Console.Out.Flush(); }
+           static string F(){ var h0=GetForegroundWindow(); if(h0!=0){ GetWindowThreadProcessId(h0,out var p0); try{ var n0=Process.GetProcessById((int)p0).ProcessName; if(n0=="TheGame")return "GAME/"; if(n0=="LosslessScaling")return "LS/"; }catch{} } return F0(); }
+           static string F0(){ var h=GetForegroundWindow(); if(h==0)return "nobody"; GetWindowThreadProcessId(h,out var p); var b=new StringBuilder(200); GetClassNameW(h,b,200); string n; try{ n=Process.GetProcessById((int)p).ProcessName; }catch{ n="?"; } if(n=="JumpTest")n=p==(uint)(game?.Id??0)?"GAME":p==(uint)(ls?.Id??0)?"LS":"other"; return n+"/"+b; }
+           static bool Until(Func<bool> f,int ms){ var t=Stopwatch.StartNew(); while(t.ElapsedMilliseconds<ms){ if(f())return true; Thread.Sleep(20); } return f(); }
+           static void Keys(params byte[] k){ foreach(var b in k){keybd_event(b,0,0,0);Thread.Sleep(50);} foreach(var b in Enumerable.Reverse(k)){keybd_event(b,0,2,0);Thread.Sleep(50);} }
+           static bool IsView(string f)=>f.EndsWith("/ShellUXFrameWindowClass")||f.EndsWith("/XamlExplorerHostIslandWindow")||f.EndsWith("/MultitaskingViewFrame");
+           static bool View()=>IsView(F());
+           [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a,uint b,bool on); [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId(); [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint a,uint b,IntPtr c,uint d); [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] static extern bool GetLock(uint a,uint b,out uint c,uint d);
+           static readonly string note=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"jump-note.txt"); static void Did(bool ok,string more=""){ try{ System.IO.File.WriteAllText(note,(ok?" yes":" no")+more); }catch{} }
+           static string Note(){ try{ var s=System.IO.File.ReadAllText(note); System.IO.File.Delete(note); return s; }catch{ return ""; } }
+           static IntPtr Focus(){ var g=new Gui{cb=Marshal.SizeOf<Gui>()}; return GetGUIThreadInfo(0,ref g)?g.focus:0; }
+
+           // ---------- the parts that are played: the game, the scaling program, another program ----------
+           sealed class Quiet:Form{ protected override bool ShowWithoutActivation=>true; }
+           sealed class Picture:Form{ protected override bool ShowWithoutActivation=>true; protected override CreateParams CreateParams{ get{ var c=base.CreateParams; c.ExStyle|=0x8|0x20|0x80000|0x08000000; return c; } } }
+           static void Role(string what){
+            Form main=what=="ls"?new Quiet{Text="Scaler",Size=new Size(700,500)}:new Form{Text=what=="game"?"The Game":"Another Program",Size=new Size(700,500)};
+            if(what=="game"){ main.FormBorderStyle=FormBorderStyle.None; main.StartPosition=FormStartPosition.Manual; main.Bounds=Screen.PrimaryScreen!.Bounds; var n=0; var t=new System.Windows.Forms.Timer{Interval=16}; t.Tick+=(_,_)=>{ n=(n+3)%255; main.BackColor=Color.FromArgb(n,60,255-n); }; t.Start(); }
+            _=main.Handle; var extra=new List<Form>();
+            void Say(string c){ switch(c){
+              case "show": main.Show(); break; case "activate": main.Show(); main.Activate(); break; case "hide": ShowWindow(main.Handle,0); break;
+              case "front": Did(SetForegroundWindow(main.Handle)); break; case "force": keybd_event(0xE8,0,0,0); keybd_event(0xE8,0,2,0); Did(SetForegroundWindow(main.Handle)); BringWindowToTop(main.Handle); break;
+              case "attached": { var its=GetWindowThreadProcessId(GetForegroundWindow(),out _); var own=GetCurrentThreadId(); var at=AttachThreadInput(own,its,true); var ok=SetForegroundWindow(main.Handle); BringWindowToTop(main.Handle); AttachThreadInput(own,its,false); Did(ok,at?" attached":" not attached"); break; }
+              case "free": Did(SystemParametersInfoW(0x2001,0,0,2)); break; case "lock": Did(SystemParametersInfoW(0x2001,0,200000,2)); break;
+              case "picture": { var p=new Picture{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=Screen.PrimaryScreen!.Bounds,Opacity=0.5,BackColor=Color.Black}; extra.Add(p); p.Show(); break; }
+              case "another": { var p=new Form{Text="Second Window",Size=new Size(500,400)}; extra.Add(p); p.Show(); break; }
+              case "size": main.SetBounds(0,0,main.Width-80,main.Height-80); main.SetBounds(0,0,main.Width+80,main.Height+80); break;
+              case "display": ChangeDisplaySettingsExW(null,0,0,0,0); break;
+              case "down": ShowWindow(main.Handle,6); break; case "up": ShowWindow(main.Handle,9); break;
+              case "close": main.Close(); break; } }
+            if(what!="ls")main.Show();
+            new Thread(()=>{ string? l; while((l=Console.ReadLine())!=null){ var c=l; try{ main.BeginInvoke(()=>Say(c)); }catch{} } Environment.Exit(0); }){IsBackground=true}.Start();
+            Application.Run(new ApplicationContext()); }
+           static Process? game,ls,other;
+           static Process Play(string what){ var q=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,what){RedirectStandardInput=true,UseShellExecute=false})!; Thread.Sleep(900); return q; }
+           static void Tell(Process? q,string c){ try{ q!.StandardInput.WriteLine(c); q.StandardInput.Flush(); }catch{} }
+           static void End(ref Process? q){ try{ q?.Kill(); q?.WaitForExit(2000); }catch{} q=null; }
+
+           // ---------- the stand-in for Lossless Scaling: comes up after a moment, takes the front, then shows its picture ----------
+           static void Scaler(){
+            Thread.Sleep(900); var main=new Form{Text="Lossless Scaling",Size=new Size(900,600)};
+            main.Shown+=(_,_)=>{ SetForegroundWindow(main.Handle); var t=new System.Windows.Forms.Timer{Interval=6000}; t.Tick+=(_,_)=>{ t.Stop(); new Picture{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=Screen.PrimaryScreen!.Bounds,Opacity=0.3,BackColor=Color.Black}.Show(); }; t.Start(); };
+            Application.Run(main); }
+
+           // ---------- the course ----------
+           const string GameExe=@"C:\TestGame\TheGame.exe", LsExe=@"C:\FakeSteam\steamapps\common\Lossless Scaling\LosslessScaling.exe";
+           static bool xbox,with; static string how=""; static readonly string log=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Sidebar","log.txt");
+           static string[] Log(){ try{ using var s=new System.IO.FileStream(log,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.ReadWrite|System.IO.FileShare.Delete); using var r=new System.IO.StreamReader(s); return r.ReadToEnd().Split('\n',StringSplitOptions.RemoveEmptyEntries); }catch{ return []; } }
+           static void Panel(){ keybd_event(0x2D,0x52,1,0); Thread.Sleep(60); keybd_event(0x2D,0x52,3,0); }
+           static void Shut(){ for(var i=0;i<8&&View();i++){ if(i%3==0)Keys(0x1B); else if(i%3==1)Keys(0xC4); else Keys(0x5B,0x09); Until(()=>!View(),1200); } }
+           static void NewGame(){ End(ref game); foreach(var q in Process.GetProcessesByName("TheGame"))try{q.Kill();}catch{} game=Process.Start(new ProcessStartInfo(GameExe,"game"){RedirectStandardInput=true,UseShellExecute=false})!; Thread.Sleep(1500); }
+           static bool GameFront(){ for(var i=0;i<8&&!F().StartsWith("GAME");i++){ foreach(var x in new[]{"SearchHost","StartMenuExperienceHost"})if(!xbox&&F().StartsWith(x))foreach(var q in Process.GetProcessesByName(x))try{q.Kill();}catch{} Tell(game,"force"); Thread.Sleep(450); } return F().StartsWith("GAME"); }
+           static void NoScaler(){ foreach(var q in Process.GetProcessesByName("LosslessScaling"))try{q.Kill();}catch{} }
+
+           static void Course(){
+            var random=new Random(); var clock=Stopwatch.StartNew(); int tried=0,jumps=0,none=0,lsWas=0; var per=new SortedDictionary<string,(int N,int J)>();
+            if(with){ Process.Start(new ProcessStartInfo(@"C:\Program Files\Sidebar\SidebarStart.exe","--autostart"){UseShellExecute=true}); Until(()=>Log().Any(l=>l.Contains(" started")),90000); Thread.Sleep(8000); foreach(var l in Log().Where(l=>l.Contains("started")||l.Contains("Error",StringComparison.OrdinalIgnoreCase)).Take(4))I("LOG "+l.Trim()); }
+            NewGame(); GameFront(); if(with){ var seen=Until(()=>Log().Any(l=>l.Contains("Game: TheGame")),100000); I("Sidebar sees the game: "+seen); var ran=Until(()=>Process.GetProcessesByName("LosslessScaling").Length>0,20000); I("Sidebar starts the scaler: "+ran); if(!ran)foreach(var l in Log().TakeLast(12))I("LOG "+l.Trim()); }
+            for(var i=0;clock.Elapsed.TotalMinutes<20;i++){
+             foreach(var n in new[]{"wsl","WindowsTerminal","OpenConsole","WWAHost"})foreach(var q in Process.GetProcessesByName(n))try{q.Kill();}catch{}
+             Shut(); if(!with)NoScaler(); if(i%25==0)NewGame(); if(!GameFront()){ none++; if(none%5==0)NewGame(); continue; }
+             // From the moment the scaler is started, the same for all: a while later the view is opened.
+             if(!with){ Thread.Sleep(700); Process.Start(LsExe); } else if(!Until(()=>Process.GetProcessesByName("LosslessScaling").Any(Fresh),9000)){ none++; if(none<4)I($"course {i}: Sidebar did not start the scaler, front {F()}"); Keys(0x5B,0x09); Thread.Sleep(1500); continue; }
+             var wait=random.Next(0,1700); var w0=Stopwatch.StartNew(); while(w0.ElapsedMilliseconds<wait)Thread.Sleep(5);
+             var line=""; var was=F(); if(!was.StartsWith("GAME")&&!was.StartsWith("LS")){ none++; continue; }
+             var t=Stopwatch.StartNew(); long seen=-1,gone=-1,lsFront=-1,killed=-1; var press=new Thread(()=>Keys(0x5B,0x09)); press.Start();
+             while(t.ElapsedMilliseconds<3600){ var e=t.ElapsedMilliseconds; var f=F(); if(f!=was){ if(line.Length<85)line+=$" {(IsView(f)?"VIEW":f.Split('/')[0])}@{e}"; was=f; }
+              if(IsView(f)){ if(seen<0)seen=e; gone=-1; } else if(seen>=0&&gone<0)gone=e; if(f.StartsWith("LS")&&lsFront<0)lsFront=e;
+              if(how=="kill"&&seen>=0&&killed<0){ killed=e; NoScaler(); } Thread.Sleep(3); }
+             press.Join(); tried++; if(lsFront>=0)lsWas++;
+             var end=IsView(was)?"stays":seen>=0?"CLOSED":"NEVER"; if(end!="stays")jumps++;
+             var bucket=$"{wait/300*300,4}"; per.TryGetValue(bucket,out var c); per[bucket]=(c.N+1,c.J+(end!="stays"?1:0));
+             if(end!="stays"){ I($"RACE {i} {end} opened {wait} ms after the scaler, ends with {was.Split('/')[0]}:{line}"); if(with&&jumps<7)foreach(var l in Log().TakeLast(7))I("  LOG "+l.Trim()); }
+             if(i%30==29)I($"SO FAR {tried} opened, {jumps} failed, scaler in front meanwhile {lsWas}, left out {none}");
+            }
+            I($"SUM {tried} opened, {jumps} failed, scaler in front meanwhile {lsWas}, left out {none}"); foreach(var (n,c) in per)I($"SUM from {n} ms: {c.J} of {c.N}");
+           }
+           static bool Fresh(Process q){ try{ return (DateTime.Now-q.StartTime).TotalMilliseconds<250; }catch{ return false; } }
+           static void NoViewEnd(){ if(!with)NoScaler(); Thread.Sleep(500); }
+           static bool Enter(out Fn active){
+            using(var v=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")!)I($"Windows {v.GetValue("CurrentBuild")}.{v.GetValue("UBR")} {v.GetValue("EditionID")}");
+            var u=new uint[]{52580392,50902630,59765208}.Select(i=>new Update{Id=i,Priority=8,State=2,Operation=3}).ToArray(); foreach(var type in new uint[]{1,0}){ ulong stamp=0; RtlSetFeatureConfigurations(ref stamp,type,u,u.Length); }
+            using(var k=Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\OEM"))k.SetValue("DeviceForm",46,RegistryValueKind.DWord);
+            foreach(var p in Process.GetProcessesByName("WWAHost"))try{p.Kill();}catch{}
+            using(var g=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\GamingConfiguration"))g.SetValue("GamingHomeApp","Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App");
+            var dll=NativeLibrary.Load("api-ms-win-gaming-experience-l1-1-0.dll"); var ask=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"IsGamingFullScreenExperienceActive")); active=ask; bool Is()=>ask()!=0;
+            foreach(var p in Process.GetProcessesByName("explorer"))try{p.Kill();}catch{} Thread.Sleep(4000); if(Process.GetProcessesByName("explorer").Length==0)Process.Start("explorer.exe"); Thread.Sleep(9000);
+            var set=Marshal.GetDelegateForFunctionPointer<Fn>(NativeLibrary.GetExport(dll,"SetGamingFullScreenExperience")); new Thread(()=>set()){IsBackground=true}.Start();
+            for(var j=0;j<40&&!Is();j++){ Thread.Sleep(1000); if(j is 5 or 10 or 15&&F().StartsWith("GameBar/"))Keys(0x0D); }
+            for(var i=0;i<2&&!Is();i++){ Keys(0x5B,0x7A); Thread.Sleep(6000); if(!Is()&&i==1){ Keys(0x0D); Thread.Sleep(3000); } }
+            return Is(); }
+           [STAThread] static int Main(string[] a){
+            if(Process.GetCurrentProcess().ProcessName=="LosslessScaling"){ Scaler(); return 0; }
+            if(a[0] is "game" or "app"){ Role(a[0]); return 0; }
+            xbox=a[0]=="xbox"; how=a[1]; with=how=="with"; Fn? active=null;
+            try{
+             if(xbox){ var on=Enter(out active); Thread.Sleep(6000); I($"Windows is in real Xbox mode: {on&&active()!=0}, front {F()}"); if(active()==0){ I("END"); return 0; } }
+             else I($"desktop, front {F()}");
+             Course(); if(xbox)I($"still in Xbox mode: {active!()!=0}");
+            }catch(Exception e){ I("EXC "+e.GetType().Name+" "+e.Message); }finally{ End(ref game); NoScaler(); I("END"); }
+            return 0; }
+          }
+          '@ | Set-Content Program.cs -Encoding utf8
+          dotnet publish -c Release -r win-arm64 --self-contained -v q -o ..\out; exit $LASTEXITCODE
+      - name: Sidebar 2.5.2 as it is in the draft, and the stand-ins
+        shell: powershell
+        timeout-minutes: 14
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $ErrorActionPreference='Continue'
+          New-Item -ItemType Directory -Force C:\TestGame | Out-Null; Copy-Item out\* C:\TestGame -Recurse -Force; Rename-Item C:\TestGame\JumpTest.exe TheGame.exe
+          $ls='C:\FakeSteam\steamapps\common\Lossless Scaling'; New-Item -ItemType Directory -Force $ls | Out-Null; Copy-Item out\* $ls -Recurse -Force; Rename-Item "$ls\JumpTest.exe" LosslessScaling.exe; Set-Content "$ls\Lossless.dll" x; Set-Content C:\FakeSteam\steamapps\appmanifest_993090.acf '"AppState" { "appid" "993090" }'
+          if('${{ matrix.arm }}' -ne 'with'){ exit 0 }
+          New-Item HKCU:\Software\Valve\Steam -Force | Set-ItemProperty -Name SteamPath -Value 'C:/FakeSteam'
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Lossless Scaling","$env:LOCALAPPDATA\Sidebar" | Out-Null; $u=New-Object Text.UTF8Encoding($false)
+          [IO.File]::WriteAllText("$env:LOCALAPPDATA\Lossless Scaling\Settings.xml",'<?xml version="1.0" encoding="utf-8"?><Settings><Hotkey>S</Hotkey><HotkeyModifierKeys>Alt Control</HotkeyModifierKeys><GameProfiles><Profile><Title>Default</Title></Profile></GameProfiles></Settings>',$u)
+          [IO.File]::WriteAllText("$env:LOCALAPPDATA\Sidebar\profiles.json",'{"Version":11,"Global":{"LsEnabled":true,"FrameGen":"x2"},"Games":{}}',$u); Set-Content "$env:LOCALAPPDATA\Sidebar\setup-done" done
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile v.exe; $q=Start-Process .\v.exe -ArgumentList '/exenoui /qn /norestart' -PassThru; $null=$q.WaitForExit(120000)
+          New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HidHideTest' -Force | New-ItemProperty -Name DisplayName -Value HidHide | Out-Null
+          $run=0; foreach($p in 1..3){ foreach($r in (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/build.yml/runs?per_page=100&page=$p" | ConvertFrom-Json).workflow_runs){ if($r.run_number -eq 648){ $run=$r.id } }; if($run){break} }; "run of build 648: $run"
+          gh run download $run -R $env:GITHUB_REPOSITORY -n Sidebar-Setup -D setup; $s=(Get-ChildItem setup -Filter *.exe | Select-Object -First 1).FullName
+          "same file as in the draft: $((Get-FileHash $s).Hash -eq '7BDEB756C9E2B0DC953BA46C792070A5E8722092075A0F720384DD34DE6FAEDB')"
+          $q=Start-Process $s -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; if(!$q.WaitForExit(360000)){ 'setup hangs'; exit 1 }; "setup $($q.ExitCode)"
+          # The frames are not counted on this machine: Sidebar then takes the window in front for the game.
+          Get-ChildItem 'C:\Program Files\Sidebar' -Recurse -Filter LTMangoHudWindows.exe | Rename-Item -NewName off.bin
+          Test-Path 'C:\Program Files\Sidebar\SidebarStart.exe'
+      - name: the test
+        shell: powershell
+        run: |
+          foreach($n in 'wsl.exe','wslinstaller.exe'){ New-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n" -Force | Set-ItemProperty -Name Debugger -Value 'systray.exe' }; Get-Process wsl,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
+          $env:GH_TOKEN='${{ github.token }}'; $n=0; $seen=0
+          function Tell($t){ $script:n++; Write-Host $t; $d=$t.Substring(0,[Math]::Min(138,$t.Length)); gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f ("context=race-${{ matrix.mode }}-${{ matrix.arm }}-${{ matrix.n }}-{0:000}" -f $script:n) -f "description=$d" | Out-Null }
+          $w='Aa1!'+[guid]::NewGuid().ToString('N'); "::add-mask::$w"; net user $env:USERNAME $w | Out-Null; $cred=New-Object PSCredential("$env:COMPUTERNAME\$env:USERNAME",(ConvertTo-SecureString $w -AsPlainText -Force))
+          $p=Start-Process "$PWD\out\JumpTest.exe" -Credential $cred -WorkingDirectory $PWD -ArgumentList '${{ matrix.mode }} ${{ matrix.arm }}' -PassThru -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+          $null=$p.Handle; $end=(Get-Date).AddMinutes(34)
+          while((Get-Date) -lt $end){ $gone=$p.HasExited; $l=@(Get-Content o.txt -ErrorAction SilentlyContinue); while($seen -lt $l.Count){ Tell $l[$seen]; $seen++ }; if($gone){break}; Start-Sleep 3 }
+          if(!$p.HasExited){ Tell 'T TIMEOUT'; $p.Kill() }
+          $e=(Get-Content e.txt -ErrorAction SilentlyContinue | Select-Object -First 3) -join ' '; if($e){ Tell "T EXC $e" }
+          Tell 'T DONE'; Copy-Item "$env:LOCALAPPDATA\Sidebar\log.txt" sidebar-log.txt -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-${{ matrix.mode }}-${{ matrix.arm }}-${{ matrix.n }}
+          if-no-files-found: ignore
+          path: |
+            o.txt
+            sidebar-log.txt
