@@ -315,7 +315,7 @@ public sealed class PanelWindow : Window
     /// </summary>
     private void LetGo()
     {
-        if (_open || _dialogOpen || _minimizing || _restoring || Native.GetForegroundWindow() != _hwnd) return;
+        if (_open || _dialogOpen || _minimizing || _restoring || _waitsForFocus != IntPtr.Zero || Native.GetForegroundWindow() != _hwnd) return;
         var next = NextProgram();
         var desktop = next == IntPtr.Zero;
         if (desktop) next = Native.GetShellWindow();
@@ -671,6 +671,7 @@ public sealed class PanelWindow : Window
     {
         if (_open || _minimizing) return;
         if (!_uiReady) Log.Info("[panel] opening, but the web UI is not ready yet");
+        if (_waitsForFocus is var waits && waits != IntPtr.Zero) { _waitsForFocus = IntPtr.Zero; GiveFocus(waits); } // opened anew before it was back
         _returnFocusTo = Native.GetForegroundWindow();
         _taskView = Native.IsTaskView(_returnFocusTo, RealPad.InXboxMode) ? _returnFocusTo : IntPtr.Zero;
         _openedOverGame = gameWindow != IntPtr.Zero && Native.PidOf(gameWindow) is var gamePid && gamePid != 0 && gamePid == Native.PidOf(_returnFocusTo);
@@ -973,9 +974,26 @@ public sealed class PanelWindow : Window
         var back = _returnFocusTo;
         if (_openedOverGame && !Native.IsWindow(back)) back = GameWindow?.Invoke() ?? IntPtr.Zero;
         if (back == IntPtr.Zero || !Native.IsWindow(back) || Native.IsShellSurface(back)) return; // Windows picks the next window
+        if (_openedOverGame && RealPad.InXboxMode && PadUsers.GoesByFront(back)) { GiveBackOnceLetGo(back); return; }
         if (_openedOverGame) RestoreGame(back);
         GiveFocus(back);
         KeepFocusOnGame(back, _openedOverGame);
+    }
+
+    private IntPtr _waitsForFocus; // gets it as soon as the button that closed the panel is let go
+
+    /// <summary>In front again, such a program would take the button that closed the panel for a press of its own.</summary>
+    private async void GiveBackOnceLetGo(IntPtr game)
+    {
+        _waitsForFocus = game;
+        for (var i = 0; i < 100 && _waitsForFocus == game && !_open && RealPad.ButtonHeld; i++) await Task.Delay(20);
+        if (_waitsForFocus != game) return; // the panel was opened again meanwhile
+        _waitsForFocus = IntPtr.Zero;
+        var front = Native.GetForegroundWindow();
+        if (_open || !Native.IsWindow(game) || front != IntPtr.Zero && front != _hwnd && front != game && HelperInFront() is null) return; // the user went elsewhere
+        RestoreGame(game);
+        GiveFocus(game);
+        KeepFocusOnGame(game, true);
     }
 
     private IntPtr _taskView; // the panel was opened from it

@@ -114,7 +114,7 @@ public sealed class App : Application
         _cursor = new GamepadCursor();
         // Only for a game that has the real controller (it was there before Sidebar); others have the virtual one.
         _cursorTimer.Tick += (_, _) => CheckCursor();
-        _padFocus = new PadFocus { Game = () => !PanelInUse && _cursor?.On == true ? CursorProgram() : _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) ? pid : 0 };
+        _padFocus = new PadFocus { Game = () => !PanelInUse && _cursor?.On == true ? CursorProgram() : _games?.Current is { } g && Native.PidOf(g.Window) is var pid and not 0 && _bridge.HoldsReal(pid) && !PadUsers.GoesByFront(g.Window) ? pid : 0 };
         _autostartOn = Autostart.IsEnabled();
         RtssEngine.RecoverAtStart(System.IO.Path.Combine(AppPaths.DataDir, "rtss"));
         FrameGen.CursorControl.RecoverAtStart(); // pointer speed / pointers after an engine that did not end cleanly
@@ -219,7 +219,7 @@ public sealed class App : Application
             if (_cursor is not null) _cursor.PanelOpen = open;
             UpdateCursor();
         };
-        _panel.PadReachesGame = game => _bridge?.Reaches(Native.PidOf(game)) == true;
+        _panel.PadReachesGame = game => _bridge?.Reaches(Native.PidOf(game)) == true || RealPad.InXboxMode && PadUsers.GoesByFront(game);
         if (_cursor is not null) _cursor.InGame = () => _games?.Current is { } g && Native.InFront(Native.PidOf(g.Window));
         _panel.Scaling = () => _engines.FrameGenActive;
         _panel.CloseScaling = () => _engines.CloseScalingForPanel();

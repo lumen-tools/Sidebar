@@ -48,6 +48,27 @@ internal static class PadUsers
         catch { return false; }
     }
 
+    private sealed record Known(uint Pid, IntPtr Window);
+    private static volatile Known? _byFront; // the last one found; asked from two threads
+
+    /// <summary>
+    /// A program that takes the controller for as long as its window is the one in front, whoever has the keyboard focus: SDL
+    /// reads controllers past Windows and asks for the window in front only (WIN_UpdateFocus). Many launchers and emulators use
+    /// it, EmulationStation among them. Told by SDL's own windows, not by names: the one to be seen, or the unseen one with
+    /// which SDL waits for controllers (also in programs that have SDL built in). The program itself is not touched.
+    /// </summary>
+    public static bool GoesByFront(IntPtr window)
+    {
+        var pid = Native.PidOf(window);
+        if (pid == 0) return false;
+        if (_byFront is { } known && known.Pid == pid && known.Window == window) return true;
+        var yes = Native.ClassOf(window) == "SDL_app";
+        for (var h = IntPtr.Zero; !yes && (h = FindWindowExW(new IntPtr(-3) /* HWND_MESSAGE */, h, "SDL_HIDAPI_DEVICE_DETECTION", null)) != IntPtr.Zero;)
+            yes = Native.PidOf(h) == pid;
+        if (yes) { _byFront = new(pid, window); Log.Once("by-front-" + pid, "[controller] the program in front takes the controller for as long as it is there (SDL): in Xbox mode the panel takes the front from it"); }
+        return yes;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? name, string? title);
     /// <summary>A window one works in. The makers' tools of handhelds wait in the background with none, or a hidden one.</summary>
     private static bool IsProgramWindow(IntPtr window)
     {
