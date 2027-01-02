@@ -800,7 +800,8 @@ internal sealed class ControllerBridge : IDisposable
             if (_virtual[place] is null) { _alone[place] = false; _absent[place] = true; _arrived[place] = 0; return; }
             // Away for a moment (Windows sets it up anew): the virtual one stays, with nothing pressed, or a game would lose it.
             if (_missingSince[place] == 0) { _missingSince[place] = now; Neutral(_virtual[place]!); _virtual[place]!.SubmitReport(); _packet[place] = 0; }
-            else if (now - _missingSince[place] > 5000) Remove(place);
+            // While a game runs it stays for longer, too: plugged in anew, another program may give it another number first, and the game keeps that.
+            else if (now - _missingSince[place] > 5000 && !_gameKnown) Remove(place);
             return;
         }
         if (_missingSince[place] != 0 && _virtual[place] is not null) TellWindowsHas(place);
